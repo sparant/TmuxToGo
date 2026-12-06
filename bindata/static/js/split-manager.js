@@ -589,8 +589,7 @@ export class SplitManager {
     let pasted = 0;
     for (const image of list) {
       try {
-        const path = await uploadPastedImage(image, { base: this._transferBase(), win });
-        unit.terminal.paste(pastedPathText(path));
+        unit.terminal.paste(await this._uploadImageText(image, win));
         pasted++;
       } catch (e) {
         this.showNotice(e?.message || String(e));
@@ -598,6 +597,33 @@ export class SplitManager {
       }
     }
     return pasted > 0;
+  }
+
+  // One image to the machine tmux runs on; resolves to the text that stands for it in a
+  // paste (its path, shell-safe, one space after).
+  async _uploadImageText(image, win) {
+    return pastedPathText(await uploadPastedImage(image, { base: this._transferBase(), win }));
+  }
+
+  // A native host's picture (host bridge `pasteImage`, feature pasteImage): the same
+  // upload and path as a pasted image above, into the pane focused when it was asked
+  // for. `draft`: nothing is typed, the host puts the answered text into its draft.
+  // Resolves to { ok: true, text } or { ok: false, error }; shows no notice (the host does).
+  async hostPasteImage(image, { draft = false } = {}) {
+    const unit = this.focusedUnit;
+    if (!unit?.terminal) return { ok: false, error: 'there is no terminal to paste into' };
+    if (this.readOnly) return { ok: false, error: 'the server is read-only, so nothing can be pasted into it' };
+    let text;
+    try {
+      text = await this._uploadImageText(image, unit.layout?.activeWindowId || '');
+    } catch (e) {
+      return { ok: false, error: e?.reason || e?.message || String(e) };
+    }
+    if (draft) return { ok: true, text };
+    if (!this.units.includes(unit)) return { ok: false, error: 'the terminal closed before the picture arrived' };
+    if (unit.inCopyMode) unit.exitCopyMode();
+    unit.terminal.paste(text);
+    return { ok: true, text };
   }
 
   // Type text the user just selected and copied into `unit`: no clipboard read.
@@ -4564,10 +4590,13 @@ export class SplitManager {
     return typeof a?.key === 'string' && a.key ? { key: a.key, label: a.label || a.key } : null;
   }
 
-  // Save the layer (a write; every device gets it back on the layout push). True when sent.
-  saveApplications(layer) {
-    if (!layer || this.readOnly) return false;
-    return this.hostSetSequenceGroups(layer);
+  // Send edits of this server's applications (applications.js: one change each, applied to
+  // what the machine holds then; a write; every device gets the result on the layout push).
+  // True when sent.
+  saveApplications(edits) {
+    if (!edits || this.readOnly) return false;
+    const unit = this.focusedUnit && this.focusedUnit.isConnected() ? this.focusedUnit : this.units.find((u) => u.isConnected());
+    return !!unit && unit.sendMessage(MSG.TmuxEditApplications, JSON.stringify({ edits })) !== false;
   }
 
   // The bridge command setApplicationProse: one application's override ('follow' | 'mono').

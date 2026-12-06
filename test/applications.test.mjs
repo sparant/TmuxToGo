@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BUILTIN_APPS, appList, monoOverride, paneAppKey, setProse, setSuggestions, setPatterns, rename,
-  enableGroup, moveGroup, addApp, deleteApp, isMonoProse, patternLines,
+  enableGroup, moveGroup, addApp, deleteApp, editsArg, isMonoProse, patternLines,
 } from '../resources/js/applications.js';
 import { screenGate } from '../resources/js/prose-classify.js';
 import { createProseMode, PROSE_KEY } from '../resources/js/prose-mode.js';
@@ -47,7 +47,7 @@ test('the switch wins: off is monospace whatever any application says; no per-ap
 });
 
 test('per-application override: the focused pane\'s application decides, over the prose-program exception', () => {
-  const l = setProse({ applications: [] }, 'claude', 'mono');
+  const l = { applications: [{ key: 'claude', match: [], prose: 'mono' }] };
   const g = gateFor(l, { app: 'claude', command: 'claude' }, { altScreen: true, mouse: true, gate: true });
   assert.equal(g.mono, true);
   assert.match(g.reason, /Claude is set to Always monospace/);
@@ -61,34 +61,45 @@ test('per-application override: the focused pane\'s application decides, over th
   assert.equal(paneAppKey({ app: 'claude', command: 'docker' }), 'claude');
 });
 
-test('a built-in given the override is stored as an entry; follow is sent as null', () => {
-  const l = setProse({ applications: [] }, 'claude', 'mono');
-  assert.deepEqual(l, { applications: [{ key: 'claude', match: [], prose: 'mono' }] });
-  assert.ok(!('groups' in l), 'groups never written stay unwritten');
-  assert.deepEqual(get(setProse(l, 'claude', 'follow'), 'claude').prose, null);
+test('an edit is one change, not the layer: it may make the entry only for a built-in or an unsaved one', () => {
+  assert.deepEqual(setProse({ applications: [] }, 'claude', 'mono'), [{ op: 'prose', key: 'claude', prose: 'mono', create: true }]);
+  assert.deepEqual(setProse(layer(), 'logs', 'follow'), [{ op: 'prose', key: 'logs', prose: 'follow' }], 'an own entry: no create, a delete wins');
+  assert.deepEqual(setProse(layer(), 'htop', 'mono'), [{ op: 'prose', key: 'htop', prose: 'mono', create: true }]);
+  assert.equal(setProse(layer(), 'a b', 'mono'), null);
+});
+
+test('two edits made before the layout push comes back are each whole by themselves (item 302)', () => {
+  const seen = layer();
+  const sent = [...setProse(seen, 'logs', 'mono'), ...setSuggestions(seen, 'logs', true)];
+  assert.deepEqual(sent, [{ op: 'prose', key: 'logs', prose: 'mono' }, { op: 'suggestions', key: 'logs', on: true }]);
+  assert.deepEqual(seen, layer(), 'nothing is built on the layer as seen');
 });
 
 test('add, rename, delete; built-ins are not deletable', () => {
-  const made = addApp(layer(), 'My Logs');
-  assert.equal(made.key, 'my-logs');
-  assert.equal(addApp(made.layer, 'My Logs').key, 'my-logs-2');
+  assert.deepEqual(addApp(layer(), 'My Logs'), { key: 'my-logs', edits: [{ op: 'add', key: 'my-logs', name: 'My Logs' }] });
+  assert.equal(addApp({ applications: [{ key: 'my-logs' }] }, 'My Logs').key, 'my-logs-2');
   assert.equal(addApp(layer(), 'vim').key, 'vim-2', "a built-in's key is taken");
   assert.equal(addApp(layer(), '  '), null);
-  assert.equal(get(rename(layer(), 'logs', 'Tail'), 'logs').name, 'Tail');
+  assert.deepEqual(rename(layer(), 'logs', ' Tail '), [{ op: 'name', key: 'logs', name: 'Tail' }]);
   assert.equal(rename(layer(), 'logs', ''), null);
-  assert.equal(get(rename(layer(), 'vim', ''), 'vim').name, undefined);
+  assert.equal(rename(layer(), 'vim', '')[0].name, '');
+  assert.equal(rename(layer(), 'vim', 'Vim')[0].name, '', "a built-in's own name is stored as none");
   assert.equal(deleteApp(layer(), 'vim'), null);
-  assert.deepEqual(deleteApp(layer(), 'logs').applications.map((a) => a.key), ['vim']);
-  assert.deepEqual(get(setPatterns(layer(), 'logs', patternLines('^tail\n\n^less\n')), 'logs').match, ['^tail', '^less']);
-  assert.equal(get(setSuggestions(layer(), 'logs', true), 'logs').suggestions, true);
-  assert.deepEqual(rename(layer(), 'logs', 'T').groups, layer().groups);
+  assert.deepEqual(deleteApp(layer(), 'logs'), [{ op: 'delete', key: 'logs' }]);
+  assert.deepEqual(setPatterns(layer(), 'logs', patternLines('^tail\n\n^less\n'))[0].match, ['^tail', '^less']);
 });
 
-test('groups: enable at the end, disable, reorder; an unknown id keeps its place', () => {
-  assert.deepEqual(get(enableGroup(layer(), 'logs', 'g2', true), 'logs').groups, ['g2']);
-  assert.deepEqual(get(enableGroup(layer(), 'vim', 'g1', false), 'vim').groups, ['gone', 'g2']);
-  assert.deepEqual(get(moveGroup(layer(), 'vim', 'g2', -1), 'vim').groups, ['g2', 'gone', 'g1']);
+test('groups: one toggle or one move; no move past an end, an unknown id is not counted', () => {
+  assert.deepEqual(enableGroup(layer(), 'logs', 'g2', true), [{ op: 'group', key: 'logs', id: 'g2', on: true }]);
+  assert.deepEqual(moveGroup(layer(), 'vim', 'g2', -1), [{ op: 'move', key: 'vim', id: 'g2', by: -1, create: true }]);
   assert.equal(moveGroup(layer(), 'vim', 'g1', -1), null);
+  assert.equal(moveGroup(layer(), 'vim', 'g2', 1), null);
+});
+
+test('host bridge: editApplications takes edits only', () => {
+  assert.deepEqual(editsArg([{ op: 'order', key: 'vim', ids: ['b', 'a'], junk: 1 }]), [{ op: 'order', key: 'vim', ids: ['b', 'a'] }]);
+  for (const bad of [null, [], [{}], [{ op: 'layer', key: 'a' }], [{ op: 'add', key: 'a b' }], [{ op: 'move', key: 'a', by: 2 }],
+    [{ op: 'prose', key: 'a', prose: 'smart' }], Array(201).fill({ op: 'delete', key: 'a' })]) assert.equal(editsArg(bad), null);
 });
 
 test('host bridge: the profile flag, the command argument, and prose carried through the layer', () => {

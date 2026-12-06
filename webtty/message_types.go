@@ -305,4 +305,8 @@ const (
 	// @wt_services. The launcher reads it over SSH and forwards each port; the
 	// page's Services group is the editor. Needs write access.
 	TmuxSetServices = 'n'
+	// Change single things of THIS SERVER's applications (payload JSON: {"edits":[…]};
+	// 64 KB cap). A write like TmuxSetSequenceGroups, but each edit is applied to what the
+	// file holds now, so two edits never replace each other. See pkg/tmux/appedit.go.
+	TmuxEditApplications = 'o'
 )

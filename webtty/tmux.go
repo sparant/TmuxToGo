@@ -480,6 +480,9 @@ func (wt *WebTTY) handleTmuxMessage(msgType byte, payload []byte) error {
 	case TmuxSetSequenceGroups:
 		return wt.handleSequenceGroups(payload)
 
+	case TmuxEditApplications:
+		return wt.handleAppEdits(payload)
+
 	case TmuxAppTraceRequest:
 		return wt.handleAppTrace(payload)
 
@@ -979,7 +982,8 @@ func isTmuxMessage(msgType byte) bool {
 		TmuxSetSessionCmds, TmuxFindRequest, TmuxFindReveal, TmuxReaderRequest,
 		TmuxPan, TmuxFitWindow, TmuxBufferRequest, TmuxBufferAction, TmuxMarksAction,
 		TmuxSetCommonState, TmuxSetAppRules, TmuxSetAppLayerRules, TmuxSetServerSequences,
-		TmuxSetSequenceGroups, TmuxAppTraceRequest, TmuxSetServices:
+		TmuxSetSequenceGroups, TmuxAppTraceRequest, TmuxSetServices,
+		TmuxEditApplications:
 		return true
 	default:
 		return false
@@ -1104,6 +1108,23 @@ func (wt *WebTTY) handleSequenceGroups(payload []byte) error {
 	if err != nil {
 		wt.sendTmuxError(fmt.Errorf("groups and applications refused: %v", err))
 		return nil
+	}
+	return wt.SendTmuxLayout()
+}
+
+// handleAppEdits applies single edits of this server's applications. Refused like a save
+// of the layer (handleSequenceGroups); the layout sent back carries what is stored.
+func (wt *WebTTY) handleAppEdits(payload []byte) error {
+	edits, err := tmux.ParseAppEdits(payload)
+	if err == nil {
+		if c, ok := wt.tmuxCtrl.(interface {
+			EditApplications(edits []tmux.AppEdit) error
+		}); ok {
+			err = c.EditApplications(edits)
+		}
+	}
+	if err != nil {
+		wt.sendTmuxError(fmt.Errorf("application change refused: %v", err))
 	}
 	return wt.SendTmuxLayout()
 }

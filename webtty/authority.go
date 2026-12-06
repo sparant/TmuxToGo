@@ -149,6 +149,9 @@ func authorityOf(msgType byte) msgAuthority {
 		// Rewrites the server's applications and groups (the sequences file and
 		// @wt_app_rules), which every client recognises apps by and shows.
 		return authWrite
+	case TmuxEditApplications:
+		// The same file and option as TmuxSetSequenceGroups, one change at a time.
+		return authWrite
 	case TmuxAppTraceRequest:
 		// Changes nothing, but answers with the active pane's COMMAND LINE, which can
 		// hold a secret (`mysql -p…`, a token in an env word). Only a connection that may

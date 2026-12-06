@@ -120,14 +120,19 @@ const J = (v) => String(JSON.stringify(v)).slice(0, 300);
   check('a built-in given the override is stored as an entry', !!(await until(() => entry('claude')?.prose === 'mono' && entry('claude').match.length === 0)), J(doc().applications));
   check('…which does not change another application\'s pane', !!(await drawn()));
 
-  // groups (this save carries the whole layer, so the page must have the built-in's entry first)
-  await until(() => ev(() => window.splitManager.applicationsLayer().applications.some((a) => a.key === 'claude' && a.prose === 'mono')));
-  await ev(() => window.splitManager.saveApplications({ applications: window.splitManager.applicationsLayer().applications, groups: [{ id: 'g1', name: 'First' }, { id: 'g2', name: 'Second' }] }));
+  // two changes made before the first came back both hold (item 302: each save carried the
+  // whole layer from the last push, so the second replaced the first)
+  await ev(() => { const m = window.splitManager; m.setApplicationProse('vim', 'mono'); m.setApplicationProse('ssh', 'mono'); });
+  const both = await until(() => entry('vim')?.prose === 'mono' && entry('ssh')?.prose === 'mono' && entry('claude')?.prose === 'mono');
+  check('two changes at once are both kept', !!both, J(doc().applications));
+
+  // groups (written by a host's sequence editor, which sends the layer: wait until it holds the above)
+  await until(() => ev(() => window.splitManager.applicationsLayer().applications.filter((a) => a.prose === 'mono').length === 3));
+  await ev(() => window.splitManager.hostSetSequenceGroups({ applications: window.splitManager.applicationsLayer().applications, groups: [{ id: 'g1', name: 'First' }, { id: 'g2', name: 'Second' }] }));
   await panel().locator('[data-app="naps"]').click();
   await until(() => ev(() => window.splitManager.applications.renderRoot.querySelectorAll('.group[data-group]').length === 2));
+  // both ticked without waiting for the first to come back
   await panel().locator('.group[data-group="g1"] input').check();
-  await until(() => entry('naps')?.groups?.length === 1);
-  await until(() => ev(() => window.splitManager.applicationsLayer().applications.find((a) => a.key === 'naps')?.groups?.length === 1));
   await panel().locator('.group[data-group="g2"] input').check();
   await until(() => ev(() => window.splitManager.applicationsLayer().applications.find((a) => a.key === 'naps')?.groups?.length === 2));
   await panel().locator('.group[data-group="g2"] .up').click();
@@ -160,6 +165,12 @@ const J = (v) => String(JSON.stringify(v)).slice(0, 300);
   check('…and the hosted pane turns monospace', !!(await until(() => host.page.evaluate(() => window.webtmuxHost.getState().prose !== undefined && document.querySelectorAll('.wt-prose-row').length === 0))));
   await host.page.evaluate(() => window.webtmuxHost.command('setApplicationProse', { key: 'sleep', prose: 'follow' }));
   check('…follow gives the prose back', !!(await until(() => host.page.evaluate(() => document.querySelectorAll('.wt-prose-row').length > 0))));
+  const edited = await host.page.evaluate(() => [
+    window.webtmuxHost.command('editApplications', { edits: [{ op: 'add', key: 'phone', name: 'Phone app' }] }),
+    window.webtmuxHost.command('editApplications', { edits: [{ op: 'suggestions', key: 'phone', on: true }] }),
+    window.webtmuxHost.command('editApplications', { edits: [{ op: 'layer', key: 'phone' }] }),
+  ]);
+  check('editApplications: two quick changes are both stored, a non-edit is refused', J(edited) === J([true, true, false]) && !!(await until(() => entry('phone')?.name === 'Phone app' && entry('phone').suggestions === true)), J({ edited, a: doc().applications }));
   await host.page.evaluate(() => window.webtmuxHost.setProfile({ toolbar: 'recents', proseText: true }));
   const off = await host.page.evaluate(() => ({ s: 'applications' in window.webtmuxHost.getState(), c: window.webtmuxHost.command('setApplicationProse', { key: 'sleep', prose: 'mono' }) }));
   check('without the profile field: no state.applications and the command is refused', off.s === false && off.c === false, J(off));

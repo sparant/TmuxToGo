@@ -89,6 +89,12 @@ export function pasteImageUrl(base, win) {
   return `${base}paste/image${win ? `?win=${encodeURIComponent(win)}` : ''}`;
 }
 
+// An upload's error: `message` is the page's notice, `reason` the bare sentence a native
+// host puts under its own words (host bridge `pasteImage`).
+function failure(message, reason) {
+  return Object.assign(new Error(message), { reason });
+}
+
 // Upload one image; resolves to the path to paste, rejects with the sentence to
 // show. `fetchFn` is window.fetch (the route sits beside the page, so the page's
 // Basic auth rides along).
@@ -109,11 +115,14 @@ export async function uploadPastedImage(blob, { base, win, origin = globalThis.l
       credentials: 'same-origin',
     });
   } catch (e) {
-    throw new Error(`Image paste failed: ${e?.message || e}`);
+    throw failure(`Image paste failed: ${e?.message || e}`, 'the connection to the server failed');
   }
   let reply = null;
   try { reply = await res.json(); } catch { reply = null; }
-  if (!reply) throw new Error(`Image paste failed (HTTP ${res.status}).`);
-  if (!reply.ok || !reply.path) throw new Error(`Image paste failed: ${reply.error || 'no path came back'}`);
+  if (!reply) throw failure(`Image paste failed (HTTP ${res.status}).`, `the server answered with error ${res.status}`);
+  if (!reply.ok || !reply.path) {
+    const why = reply.error || 'no path came back';
+    throw failure(`Image paste failed: ${why}`, why);
+  }
   return reply.path;
 }

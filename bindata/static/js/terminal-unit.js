@@ -169,6 +169,9 @@ export const MSG = {
   // The remote services list (item 106, a write): a JSON array of {name, port, path?},
   // stored in @wt_services; the launcher forwards each port. See services.js.
   TmuxSetServices: 'n',
+  // Single edits of this server's applications (a write): {edits}; each applied to what the
+  // file holds then. Back on the layout push. See pkg/tmux/appedit.go.
+  TmuxEditApplications: 'o',
 
   // Output (server -> client)
   Output: '1',

@@ -224,7 +224,7 @@ func (s *RulesStore) Set(in []Rule) (string, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.refresh()
+	defer s.lockApps()()
 	return s.write(mergeRules(s.apps, rules), s.seqGroups, false)
 }
 
@@ -238,7 +238,7 @@ func (s *RulesStore) SetApplications(apps []Application, seqGroups json.RawMessa
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.refresh()
+	defer s.lockApps()()
 	withGroups := seqGroups != nil
 	if !withGroups {
 		seqGroups = s.seqGroups
@@ -274,6 +274,7 @@ func (s *RulesStore) write(apps []Application, seqGroups json.RawMessage, withGr
 func writeFileKeys(path string, keys map[string]json.RawMessage) (os.FileInfo, error) {
 	fileMu.Lock()
 	defer fileMu.Unlock()
+	defer lockFile(path + ".lock")()
 	doc := map[string]json.RawMessage{}
 	if _, readPath, err := statSettings(path); err == nil {
 		if b, err := os.ReadFile(readPath); err == nil {
