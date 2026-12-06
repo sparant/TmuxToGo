@@ -33,7 +33,7 @@ import { FONT_SIZE_DEFAULT, loadFontSize } from './font-size.js';
 import { fontStack, loadFontFamily } from './font-family.js';
 import { ResizeSettle, saneSize } from './resize-settle.js';
 import { renameSessionPayload, sessionCmdsPayload, newWindowPayload } from './tmux-payloads.js';
-import { planReconnectLanding } from './restore-view.js';
+import { planReconnectLanding, reconnectReturnPending } from './restore-view.js';
 import {
   normalizeMouseMode, resolvePress, needsForcedSelection, forceSelectionModifier,
   movedEnough, leaveCopyModeFirst, PressArbiter,
@@ -3168,6 +3168,11 @@ export class TerminalUnit {
         return;   // the resulting layout re-remembers the restored view
       }
     }
+    // A second layout of the parking spot, the return not landed yet: keep waiting.
+    if (reconnectReturnPending({
+      returnTo: this._returnTo, parked: this._parkedWindowId, active, target: this._targetWindowId,
+      windows: (this.layout.windows || []).map((w) => w.id),
+    })) return;
     // Reached on every layout that is NOT an in-flight restore hop — including the
     // one the hop above lands on — so the parked marker clears itself the moment the
     // region is genuinely showing something.

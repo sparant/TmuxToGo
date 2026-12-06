@@ -13,7 +13,7 @@
 // base session puts you. The first two tests are the before/after of exactly that.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveRestoreView, planRestoreLanding, planReconnectLanding } from '../resources/js/restore-view.js';
+import { resolveRestoreView, planRestoreLanding, planReconnectLanding, reconnectReturnPending } from '../resources/js/restore-view.js';
 
 // A pane freshly re-attached to the shared base session, with a server holding windows
 // in three sessions. `windows` is deliberately only the base session's list — that
@@ -337,4 +337,16 @@ test('nothing remembered (a drop before the first layout) never moves the pane',
 test('planReconnectLanding is total for no input at all', () => {
   assert.deepEqual(planReconnectLanding(),
     { markSeen: null, park: null, hop: null, select: null });
+});
+
+// Item 304: the layout events of item 246 push more than one layout of the parking spot after a
+// reconnect; the second one ended the return, and the landing then counted as a visit.
+test('a reconnect return waits through further layouts of the parking spot, and no longer', () => {
+  const on = { returnTo: '@3', parked: '@0', active: '@0', target: '@3', windows: ['@0', '@3'] };
+  assert.equal(reconnectReturnPending(on), true);
+  assert.equal(reconnectReturnPending({ ...on, active: '@3' }), false, 'landed');
+  assert.equal(reconnectReturnPending({ ...on, target: '@2' }), false, 'a newer switch was asked for');
+  assert.equal(reconnectReturnPending({ ...on, windows: ['@0'] }), false, 'the window is gone');
+  assert.equal(reconnectReturnPending({ ...on, returnTo: null }), false, 'no reconnect');
+  assert.equal(reconnectReturnPending({ ...on, parked: null }), false);
 });

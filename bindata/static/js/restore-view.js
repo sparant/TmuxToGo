@@ -75,6 +75,15 @@ export function resolveRestoreView({
   return candidates.sort((a, b) => recency(b.id) - recency(a.id))[0];
 }
 
+// Is a reconnect's return still on its way? After the first post-reconnect layout asked for
+// the window the view showed before the drop (`returnTo`), tmux may push further layouts that
+// still show the parking spot (`parked`) before the select lands. Those are not a window the
+// view is showing: nothing is remembered from them. Over once the layout shows anything else,
+// a newer switch was asked for (`target`), or the window is gone (item 304).
+export function reconnectReturnPending({ returnTo = null, parked = null, active = '', target = null, windows = [] } = {}) {
+  return !!returnTo && !!parked && active === parked && target === returnTo && windows.includes(returnTo);
+}
+
 // planReconnectLanding — the same question as planRestoreLanding, asked for the OTHER
 // way a pane loses its view: a websocket drop (close the laptop lid, sleep the machine,
 // a tty loss) rather than a page reload. Nothing here is read from storage; the unit
