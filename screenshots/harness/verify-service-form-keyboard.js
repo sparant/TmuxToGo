@@ -16,6 +16,9 @@
 //     each in view the same way; focus leaving the form takes the added room away.
 //   Part B — the same profile without a keyboard space: focusing Path moves nothing.
 //   Part C — no host (a desktop browser, same size): focusing Path moves nothing, no room.
+//   Part D — Return in the Path field saves: under a name already registered the form stays and
+//     says why (what a UI run saw on a remote that kept an earlier run's service); under a free
+//     name it saves and the form closes.
 // BREAK=nolift serves field-lift.js with hostKeyboardSpace() always 0: part A must fail.
 //
 // Run exactly like run.sh does, with DRIVER=verify-service-form-keyboard.js.
@@ -192,6 +195,34 @@ const inView = (m, k, kbTop) => !!m[k] && m[k].top >= m.headBottom - 1 && m[k].b
     check('C: no host: focusing Path moves nothing, adds no room',
       after.active === 'svc-in-path' && after.scrollTop === before.scrollTop && after.pad === '' && !!after.path && after.path.top === before.path.top,
       JSON.stringify({ before, after }));
+    await ctx.close();
+  }
+
+  // -- Part D: Return in Path --
+  {
+    const { ctx, page } = await open({ ...FULL, fieldKeyboard: KB, insets: { ...Z, bottom: KB } });
+    const fill = (name, port) => page.evaluate(async ({ name, port }) => {
+      const sb = document.querySelector('webtmux-sidebar');
+      for (const [sel, v] of [['.svc-in-name', name], ['.svc-in-port', port]]) {
+        const el = sb.shadowRoot.querySelector(sel);
+        el.value = v;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    }, { name, port });
+    const form = () => page.evaluate(() => {
+      const sr = document.querySelector('webtmux-sidebar').shadowRoot;
+      return { open: !!sr.querySelector('.svc-form'), err: sr.querySelector('.svc-err')?.textContent || '' };
+    });
+    await fill('grafana', '18799');
+    await focus(page, '.svc-in-path');
+    await page.keyboard.press('Enter');
+    const dup = await until(form, (v) => !!v.err);
+    check('D: Return in Path under a registered name: the form stays and says why', dup.open && dup.err === 'duplicate name: grafana', JSON.stringify(dup));
+    await fill('x1', '18799');
+    await focus(page, '.svc-in-path');
+    await page.keyboard.press('Enter');
+    const free = await until(form, (v) => !v.open);
+    check('D: Return in Path under a free name: saved, the form closes', !free.open, JSON.stringify(free));
     await ctx.close();
   }
 
