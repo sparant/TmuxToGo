@@ -50,7 +50,7 @@ test('?prose=1 / ?prose=0 override for the page; choosing ends the override', ()
   assert.equal(pm.get(), 'smart');
 });
 
-test('Terminal > Smart text: one switch through the manager, off with WebGL with the reason', () => {
+test('Terminal > Prose text: one switch through the manager, off with WebGL with the reason', () => {
   const pm = createProseMode({ storage: fakeStorage(), search: '' });
   const calls = [];
   const manager = { setProseText(v) { calls.push(v); pm.set(v); } };
@@ -60,7 +60,7 @@ test('Terminal > Smart text: one switch through the manager, off with WebGL with
   assert.equal(s.set('terminal.text', false), true);
   assert.deepEqual(calls, ['mono']);
   assert.equal(s.get('terminal.text'), false);
-  assert.equal(s.snapshot().entries.filter((e) => /Smart text|^Text$/.test(e.label)).length, 1, 'one prose switch');
+  assert.equal(s.snapshot().entries.filter((e) => /Prose text|^Text$/.test(e.label)).length, 1, 'one prose switch');
   const entry = s.snapshot().entries.find((e) => e.id === 'terminal.text');
   assert.equal(entry.kind, 'toggle');
   assert.notEqual(entry.applies, false);
@@ -78,7 +78,7 @@ test('the Tools entry toggles through the manager; tray only (the phone gets it 
   assert.equal(t.run(deps), true);
   assert.equal(mode, 'smart');
   assert.equal(t.on(deps), true);
-  assert.match(t.label(deps), /Smart/);
+  assert.match(t.label(deps), /Prose/);
   assert.ok(SURFACES.tray.includes('tools.proseText'));
   assert.ok(!SURFACES.host.includes('tools.proseText') && EXCLUDED.host['tools.proseText']);
 });

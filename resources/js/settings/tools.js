@@ -248,7 +248,7 @@ export const TOOLS = Object.freeze([
     {
       // The one prose switch (items 278, 302) in one click: Terminal > Smart text on ⇄ off.
       id: 'tools.proseText', kind: 'action', scope: 'device', symbol: 'textformat',
-      label: (deps) => (mOf(deps)?.proseText?.() === 'smart' ? 'Smart text: On (turn off)' : 'Smart text: Off (turn on)'),
+      label: (deps) => (mOf(deps)?.proseText?.() === 'smart' ? 'Prose text: On (turn off)' : 'Prose text: Off (turn on)'),
       help: 'On: prose in the system font, monospace where alignment matters. Off: monospace everywhere.',
       on: (deps) => mOf(deps)?.proseText?.() === 'smart',
       run: call((deps) => {

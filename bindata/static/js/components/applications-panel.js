@@ -327,10 +327,10 @@ class WebtmuxApplications extends LitElement {
         </div>
 
         <h3>Text</h3>
-        ${[['follow', 'Follow the Smart text switch'], ['mono', 'Always monospace']].map(([v, label]) => html`
+        ${[['follow', 'Follow the Prose text switch'], ['mono', 'Always monospace']].map(([v, label]) => html`
           <label class="opt"><input type="radio" name="prose" value=${v} data-on=${String(r.prose === v)} ?disabled=${ro}
             @change=${() => this._save(setProse(this._layer(), r.key, v))}><span>${label}</span></label>`)}
-        ${off ? html`<div class="note prose-off">Smart text is off, so everything is monospace now.</div>` : nothing}
+        ${off ? html`<div class="note prose-off">Prose text is off, so everything is monospace now.</div>` : nothing}
 
         <h3>How it is recognised</h3>
         ${how ? html`<div class="note">Built in: ${how}.</div>` : nothing}

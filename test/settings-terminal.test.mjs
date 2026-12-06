@@ -82,7 +82,7 @@ test('the twelve entries, then the Scrollback section: ids, kinds, scopes, limit
   assert.deepEqual([e[5].min, e[5].max, e[5].step], [FONT_SIZE_MIN, FONT_SIZE_MAX, 1]);
   assert.deepEqual([e[7].min, e[7].max, e[7].step], [0, SPACING_MAX, SPACING_STEP]);
   assert.match(e[10].help, /reload/);
-  assert.equal(e[11].label, 'Smart text', 'the one prose switch (items 278, 302)');
+  assert.equal(e[11].label, 'Prose text', 'the one prose switch (items 278, 302)');
 });
 
 test("the scroll modes are terminal-unit.js's list", () => {

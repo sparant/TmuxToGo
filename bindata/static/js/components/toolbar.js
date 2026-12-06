@@ -2434,7 +2434,7 @@ class WebtmuxToolbar extends LitElement {
       <button class="mitem" data-smart-text aria-pressed=${smart ? 'true' : 'false'} ?disabled=${webgl && !smart}
         @click=${() => settings.set('terminal.text', !smart)}>
         <span class="mark">${smart ? '✓' : ''}</span>
-        <span class="mtext"><b>Smart text</b><span class="mhint">prose in the system font; tables and boxes stay monospace. Off: monospace everywhere</span></span>
+        <span class="mtext"><b>Prose text</b><span class="mhint">prose in the system font; tables and boxes stay monospace. Off: monospace everywhere</span></span>
       </button>
       ${webgl ? html`<div class="mprev">${WEBGL_REASON}</div>` : ''}
       <button class="mitem" data-applications @click=${() => { this.mouseMenuOpen = false; settings.run('terminal.applications'); }}>
@@ -4945,9 +4945,9 @@ class WebtmuxToolbar extends LitElement {
           <button
             data-tool="tools.proseText"
             class="tbtn ${smart ? 'on' : ''}"
-            aria-label=${smart ? 'Smart text on — turn off' : 'Smart text off — turn on'}
+            aria-label=${smart ? 'Prose text on — turn off' : 'Prose text off — turn on'}
             aria-pressed=${smart ? 'true' : 'false'}
-            @mouseenter=${(e) => this._tipEnter(e, `Smart text: ${smart ? 'on' : 'off'}.\n\nOn: prose (answers, messages, logs) in the system font, monospace where alignment matters: tables, boxes, columns, applications set to Always monospace. Off: monospace everywhere. Copying is unchanged.\n\nClick to turn it ${smart ? 'off' : 'on'}.\n\nShortcut: ${chord('T')}`)}
+            @mouseenter=${(e) => this._tipEnter(e, `Prose text: ${smart ? 'on' : 'off'}.\n\nOn: prose (answers, messages, logs) in the system font, monospace where alignment matters: tables, boxes, columns, applications set to Always monospace. Off: monospace everywhere. Copying is unchanged.\n\nClick to turn it ${smart ? 'off' : 'on'}.\n\nShortcut: ${chord('T')}`)}
             @mouseleave=${() => this._tipLeave()}
             @click=${() => { this._tipLeave(); toolDef('tools.proseText').run({ manager: this.manager }); }}
           >Aa</button>`;

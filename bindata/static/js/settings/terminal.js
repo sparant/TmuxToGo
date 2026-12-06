@@ -297,7 +297,7 @@ export const terminalGroup = Object.freeze({
       {
         // The one prose switch (items 278, 302; prose-mode.js): on by default.
         id: 'terminal.text',
-        label: 'Smart text',
+        label: 'Prose text',
         help: 'On: prose (answers, messages, logs) is drawn in the system font, and monospace is kept where alignment matters: tables, boxes, columns, and applications set to Always monospace (Applications). Off: monospace everywhere. Every piece of text still starts on its column; copying is unchanged.',
         // The desktop's: the iPhone app has its own switch (the profile's proseText).
         present: () => !globalThis.webtmuxHost,
@@ -332,14 +332,14 @@ export const terminalGroup = Object.freeze({
         // it can go without turning Smart off.
         id: 'terminal.proseMarks',
         label: 'Markdown marks',
-        help: 'With Smart text on: `code` in raw Markdown is drawn in the terminal font on a faint tint and **bold** in bold. The backticks and asterisks stay, dimmed; copying is unchanged.',
+        help: 'With Prose text on: `code` in raw Markdown is drawn in the terminal font on a faint tint and **bold** in bold. The backticks and asterisks stay, dimmed; copying is unchanged.',
         present: () => !globalThis.webtmuxHost,
         kind: 'toggle',
         scope: 'device',
         read: () => (env.proseMode ?? proseMode).md(),
         write: (deps, v) => (env.proseMode ?? proseMode).setMd(!!v) === !!v,
         applies: (deps) => (readWebgl(deps, W()) ? { applies: false, reason: WEBGL_REASON }
-          : (env.proseMode ?? proseMode).get() !== 'smart' ? { applies: false, reason: 'Only with Smart text on.' } : { applies: true }),
+          : (env.proseMode ?? proseMode).get() !== 'smart' ? { applies: false, reason: 'Only with Prose text on.' } : { applies: true }),
       },
       {
         // option-alt.js: on a Mac the left Option sends Alt (ESC + key), the right one keeps

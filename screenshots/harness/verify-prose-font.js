@@ -848,7 +848,7 @@ async function main() {
   await sleep(400);
 
   // ---- on by default (item 302); then off ----
-  check('Smart text is on by default', (await ev(() => window.splitManager.proseText())) === 'smart');
+  check('Prose text is on by default', (await ev(() => window.splitManager.proseText())) === 'smart');
   await ev(() => window.splitManager.setProseText('mono'));
   await waitFor(async () => { const v = await snap(); return v && v.anyLayer === 0 && v.anyHide === 0 ? v : null; });
   s = await snap();
@@ -1304,7 +1304,7 @@ async function main() {
   await page.evaluate(() => { const tb = document.querySelector('webtmux-toolbar'); tb.toolsOpen = true; tb.mouseMenuOpen = true; });
   await sleep(300);
   const menuRows = await page.evaluate(() => [...document.querySelector('webtmux-toolbar').renderRoot.querySelectorAll('.mouse-menu [data-smart-text]')].map((b) => b.getAttribute('aria-pressed')));
-  check('the 🖱 menu offers the one Smart text switch (off)', JSON.stringify(menuRows) === '["false"]', JSON.stringify(menuRows));
+  check('the 🖱 menu offers the one Prose text switch (off)', JSON.stringify(menuRows) === '["false"]', JSON.stringify(menuRows));
   await page.evaluate(() => document.querySelector('webtmux-toolbar').renderRoot.querySelector('.mouse-menu [data-smart-text]').click());
   await sleep(300);
   check('…and picking Smart there turns it on', (await ev(() => window.splitManager.proseText())) === 'smart');
