@@ -2757,8 +2757,8 @@ entry points in `split-manager.js` (`hostFindOpen`, `hostFindSet`, `hostFindStep
   `{ on, panX, panY, inView, cols, rows, resizes }`: the pan, whether the current match was shown
   (`null` before one), the focused terminal's size and how many times it was resized. For the
   iPhone app's order (enter cover first, leave vacate first) see webtmux-ios item 245.
-- *The Capture pill* (floating over a live pane in copy mode, and over the focused pane while
-  a host-driven find searches its screen) captures the window's whole buffer into a capture view,
+- *The Capture pill* (floating over the focused pane only while a host-driven find searches its
+  screen; never for copy mode alone, item 323) captures the window's whole buffer into a capture view,
   focuses it, and asks the host for its find (the `find` message; it reads "Find in capture"
   while a find is open): the find then searches the
   capture (`scope` turns to `scrollback`), keeping a query already typed.
@@ -2766,7 +2766,7 @@ entry points in `split-manager.js` (`hostFindOpen`, `hostFindSet`, `hostFindStep
   itself when something lands in it (a capture taken, a mark added); the page posts
   `{ "type": "peek", "tag": "buffer captured" | "marked" }` instead, and the host says so briefly.
 - *The page's own find field* follows the same rule: on a live pane it searches the screen ("Find
-  on screen"), in a capture the whole capture; while the field is up the Capture pill reads "Find in
+  on screen"), in a capture the whole capture; while the field is up the pill reads "Find in
   capture".
 - *Focus.* While a host-driven find is open nothing of the page keeps the DOM focus
   (`findOpen` blurs it): the host's field has the keyboard, and the page never bids for it.

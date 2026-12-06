@@ -1,4 +1,5 @@
-// Verification driver: the floating "Capture" pill over a terminal in copy mode.
+// Verification driver: the floating pill over a terminal (item 323): none in copy mode, nothing
+// floating over the terminal's top-right; "Find in capture" while the page's find searches the screen.
 // Chromium mouse and touch (hasTouch). Run with DRIVER=verify-capture-button.js.
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
@@ -49,12 +50,33 @@ async function run(label, ctxOpts, tap) {
   for (const b of caps()) tmux('delete-buffer', '-b', b);
   check(`${label}: no button outside copy mode`, (await pill(p)) === null);
   await mgr(p, (m) => m.toggleCopyMode());
+  await until(() => mgr(p, (m) => !!m.focusedUnit.inCopyMode));
+  await sleep(1500);
+  // Item 323: copy mode alone floats nothing over the terminal: no pill element is shown, and
+  // every point of the terminal's top-right corner belongs to the terminal itself.
+  const quiet = await p.evaluate(() => {
+    const t = window.splitManager.focusedUnit.terminalEl, r = t.getBoundingClientRect();
+    const shown = [...document.querySelectorAll('.wt-capture-button')].filter((b) => b.style.display !== 'none' && b.offsetParent).length;
+    const foreign = [];
+    for (const dx of [12, 40, 90, 160]) for (const dy of [12, 30, 50]) {
+      const e = document.elementFromPoint(r.right - dx, r.top + dy);
+      if (!e || !t.contains(e)) foreign.push(e ? (e.className || e.tagName) : 'none');
+    }
+    return { copy: !!window.splitManager.focusedUnit.inCopyMode, shown, foreign };
+  });
+  check(`${label}: in copy mode no pill shows and nothing floats over the terminal's top-right (item 323)`,
+    quiet.copy && quiet.shown === 0 && quiet.foreign.length === 0, JSON.stringify(quiet));
+  await mgr(p, (m) => m.focusedUnit.exitCopyMode());
+  await until(() => mgr(p, (m) => !m.focusedUnit.inCopyMode && !m.focusedUnit.layout?.activePaneInMode));
+  // The screen-find form stays: while the page's find searches the live screen the pill reads "Find in capture".
+  await p.click('.xterm-screen');
+  await p.keyboard.press('Control+Alt+KeyS');
   const s = await until(() => pill(p));
   // Item 192: the full label where the terminal region is wide (>= 600 px), "Capture now" on a phone width.
-  const wantText = s && s.paneW >= 600 ? 'Capture current window now' : 'Capture now';
-  check(`${label}: button visible in copy mode, text "${wantText}"`, !!s && s.text === wantText, JSON.stringify(s));
+  const wantText = s && s.paneW >= 600 ? 'Find in capture' : 'Find';
+  check(`${label}: button visible while the find searches the screen, text "${wantText}"`, !!s && s.text === wantText, JSON.stringify(s));
   if (label === 'touch') check(`${label}: the phone pill stays narrow (item 192)`, !!s && s.w < 140, s && String(s.w));
-  check(`${label}: spoken name starts with the label (item 183)`, !!s && s.aria.startsWith('Capture current window now. '), s && s.aria);
+  check(`${label}: spoken name starts with the label (item 183)`, !!s && s.aria.startsWith('Find in capture'), s && s.aria);
   check(`${label}: translucent`, !!s && s.alpha < 1, s && String(s.alpha));
   check(`${label}: inside the pane, top-right`, !!s && s.inside && s.topRight);
   const hit = await p.evaluate(() => { const b = document.querySelector('.wt-capture-button').getBoundingClientRect(); const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!e && e.classList.contains('wt-capture-button'); });
@@ -78,22 +100,13 @@ async function run(label, ctxOpts, tap) {
       ? { copy: m.units.map((u) => !!u.inCopyMode), n: all.length } : null;
   }));
   check(`${label}: no button while a capture view is focused (item 183)`, !!hidden, JSON.stringify(hidden));
-  // back to the live view and out of copy mode: the button is gone
   // The live view under a capture: shown again, then focused (focus() on a covered view focuses its capture).
   await mgr(p, (m) => { m.showLiveView(m.focusedUnit); m.focus(m.focusedUnit); });
-  await sleep(500);
-  const still = await mgr(p, (m) => !!m.focusedUnit?.layout?.activePaneInMode);
-  if (!still) await mgr(p, (m) => m.focusedUnit.enterCopyMode());
   const back = await until(() => pill(p));
-  check(`${label}: button back once the live window is focused again (item 183)`, !!back);
-  // The tap started a find; on the live view it searches tmux's copy mode, so it ends first.
-  const findWasOpen = await mgr(p, (m) => { const was = !!m._findShown; m.closeFind(); return was; });
-  console.log(`INFO  ${label}: find open before leaving copy mode: ${findWasOpen}`);
-  await mgr(p, (m) => m.focusedUnit.exitCopyMode());
+  check(`${label}: button back once the live window is focused again with the find still open (item 183)`, !!back);
+  await mgr(p, (m) => m.closeFind());
   const gone = await until(async () => (await pill(p)) === null);
-  const why = gone ? '' : JSON.stringify(await mgr(p, (m) => ({ copy: m.focusedUnit.inCopyMode, screenFind: !!m.focusedUnit.screenFind,
-    inMode: !!m.focusedUnit.layout?.activePaneInMode, find: !!m._findShown, focusedLive: m.units.includes(m.focusedView) })));
-  check(`${label}: button gone after leaving copy mode`, !!gone, why);
+  check(`${label}: button gone once the find is closed`, !!gone);
   await browser.close();
 }
 

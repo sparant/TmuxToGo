@@ -29,9 +29,8 @@ const mgr = (p, fn, arg) => p.evaluate(([f, a]) => eval(f)(window.splitManager, 
   await sleep(1500);
   tmux('send-keys', '-t', 'scratch:0', 'echo CAPHEAD-LINE', 'Enter');
   await sleep(800);
-  await mgr(p, (m) => m.toggleCopyMode());
-  await until(() => p.$('.wt-capture-button'));
-  await p.click('.wt-capture-button');
+  // Item 323: no pill in copy mode; the capture opens from Tools > Capture and View's own path (the reader chord's).
+  await mgr(p, (m) => m.openReader());
   await until(() => mgr(p, (m) => m.readers.includes(m.focusedView)));
   const head = () => mgr(p, (m) => {
     const h = m.focusedView?.head;

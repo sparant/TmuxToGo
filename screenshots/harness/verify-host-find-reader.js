@@ -9,8 +9,8 @@
 //   • a tap on the pill opens a focused reader of the window's whole buffer and posts
 //     { type: 'find' } (the host's field opens with the keyboard); the open find follows into
 //     the reader: scope 'scrollback', and the history-only line is found (count 1);
-//   • with no find open, the pill in copy mode does the same: reader + { type: 'find' }, and
-//     the host's findOpen/findSet then find the history-only line;
+//   • with no find open, copy mode alone shows no pill (item 323) and
+//     the host is not asked for its find;
 //   • a tap in the reader focuses its input; findOpen blurs it (nothing of the page keeps
 //     the focus while the host's field has the keyboard), and over the next seconds with the
 //     find open, stepping, nothing in the page takes the focus and inputTarget never leaves
@@ -151,26 +151,17 @@ const backToLive = (page) => page.evaluate(() => {
   check('no state message reports another input target', stateFlips === 0, String(stateFlips));
   await cmd(page, 'findClose');
 
-  // ---- 3. no find open: the pill in copy mode captures and asks for the find ----
+  // ---- 3. copy mode alone floats no pill (item 323) ----
   await backToLive(page);
   await sleep(600);
   check('back on the live window', !(await readerFocused(page)));
   await page.evaluate(() => window.splitManager.focusedUnit.enterCopyMode());
-  p = await until(() => pill(page));
-  check('copy mode: the Capture pill shows', !!p);
+  await sleep(1500);
+  p = await pill(page);
+  check('copy mode: no Capture pill shows (item 323)', !p, JSON.stringify(p));
   const n1 = await findMsgs(page);
-  if (p) await page.touchscreen.tap(p.x, p.y);
-  check('copy mode pill: a focused reader', !!(await until(() => readerFocused(page))));
-  const asked = await until(async () => (await findMsgs(page)) > n1, 4000);
-  check('copy mode pill: the host is asked for its find', !!asked);
-  if (asked) {
-    // The host answers as the app does: its find opens and the typed query is set.
-    await cmd(page, 'findOpen');
-    await cmd(page, 'findSet', { query: 'zzhistonly' });
-  }
-  f = await findUntil(page, (s) => s.open && s.query === 'zzhistonly' && !s.reading && s.count > 0);
-  check('the find in the capture finds the history-only line', f?.scope === 'scrollback' && f.count === 1, JSON.stringify(f));
-  await cmd(page, 'findClose');
+  await sleep(500);
+  check('copy mode: the host is not asked for its find', (await findMsgs(page)) === n1);
 
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await page.screenshot({ path: '/src/screenshots/verify/host-find-reader.png' }).catch(() => {});

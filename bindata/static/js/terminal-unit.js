@@ -609,8 +609,8 @@ export class TerminalUnit {
     this._pan = new PanView(this);
     // "Live ↓" over the terminal while it is scrolled back or panned (back-to-live.js).
     this._live = new LiveButton(this, { touch: () => isCoarsePointer() || !!globalThis.webtmuxHost });
-    // "Capture" over the terminal while it is in copy mode (capture-button.js): the
-    // reader chord's path, so the tip names the chord.
+    // "Find in capture" over the terminal while a host's find searches its screen
+    // (capture-button.js): the reader chord's path, so the tip names the chord.
     this._capture = new CaptureButton(this, {
       touch: () => isCoarsePointer() || !!globalThis.webtmuxHost,
       tip: `Open this window's buffer as a read-only capture (${chord('R')}), and find in it`,

@@ -735,7 +735,7 @@ export class SplitManager {
     // Route this unit's capture replies into the shared cache, and give the unit
     // read access for optimistic paint on window switch.
     unit.captureCache = this.captureCache;
-    // The floating Capture pill: focus this pane, the reader chord's own path, and a find in
+    // The floating Find-in-capture pill: focus this pane, the reader chord's own path, and a find in
     // the capture at once (worklist item 164).
     unit.onCaptureRequest = (u) => this.captureAndFind(u);
     unit.onCaptureData = (payload) => this.captureCache.ingest(payload);
@@ -3243,7 +3243,7 @@ export class SplitManager {
     for (const v of this._allViews()) {
       v.region.classList.toggle('focused', v === f);
       if (v.head) v.head.focused = v === f;
-      // The Capture pill shows only over the focused live terminal (item 183).
+      // The pill shows only over the focused live terminal (item 183).
       v._capture?.render();
     }
     // The Captures panel's Capture takes the focused window: none while a capture is focused.
@@ -4380,9 +4380,9 @@ export class SplitManager {
   // live pane's whole history.
   get _findScope() { return findScopeOf({ reader: !!this.findReader }); }
 
-  // The focused live terminal shows its Capture pill, reading "Find in scrollback", while a find
+  // The focused live terminal shows its pill, reading "Find in capture", while a find
   // searches its screen (capture-button.js): the way to the whole scrollback. Every other
-  // terminal shows it only in copy mode.
+  // terminal, and copy mode alone (item 323), shows none.
   _syncScreenFind() {
     const on = this._findShown && this._findScope === FIND_SCOPE_SCREEN ? this.focusedUnit : null;
     for (const u of this.units || []) {
