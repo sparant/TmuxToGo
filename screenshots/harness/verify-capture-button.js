@@ -60,7 +60,10 @@ async function run(label, ctxOpts, tap) {
     const foreign = [];
     for (const dx of [12, 40, 90, 160]) for (const dy of [12, 30, 50]) {
       const e = document.elementFromPoint(r.right - dx, r.top + dy);
-      if (!e || !t.contains(e)) foreign.push(e ? (e.className || e.tagName) : 'none');
+      // The sidebar overlay legitimately sits over the terminal's right edge on a wide screen.
+      let side = false;
+      for (let n = e; n && !side; n = n.parentElement || n.getRootNode?.().host) side = /sidebar/i.test(n.tagName || '') || !!n.classList?.contains('overlay');
+      if (!side && (!e || !t.contains(e))) foreign.push(e ? (e.className || e.tagName) : 'none');
     }
     return { copy: !!window.splitManager.focusedUnit.inCopyMode, shown, foreign };
   });
@@ -80,7 +83,7 @@ async function run(label, ctxOpts, tap) {
   check(`${label}: translucent`, !!s && s.alpha < 1, s && String(s.alpha));
   check(`${label}: inside the pane, top-right`, !!s && s.inside && s.topRight);
   const hit = await p.evaluate(() => { const b = document.querySelector('.wt-capture-button').getBoundingClientRect(); const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!e && e.classList.contains('wt-capture-button'); });
-  check(`${label}: nothing covers the button (sidebar overlay etc.)`, hit);
+  check(`${label}: nothing covers the button (sidebar overlay etc.)`, hit, await p.evaluate(() => { const b = document.querySelector('.wt-capture-button').getBoundingClientRect(); const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return e ? `${e.tagName}.${e.className}` : 'none'; }));
   check(`${label}: clear of the toolbar`, !!s && s.clearOfBar);
   check(`${label}: tooltip`, !!s && s.title.startsWith("Open this window's buffer as a read-only capture"), s && s.title);
   if (ctxOpts.hasTouch) check(`${label}: touch target >= 44px`, !!s && s.h >= 44, s && String(s.h));
