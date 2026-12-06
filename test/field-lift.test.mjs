@@ -154,6 +154,25 @@ test('installFieldLift: a tap\'s focus is lifted at its click, not under the fin
   h.stop();
 });
 
+test('installFieldLift: an answer shown under the focused field is brought above the keyboard (item 312)', () => {
+  const { sb, field } = sidebar();
+  const f = field(300);
+  const form = el('div', { parent: sb });
+  form.closest = (sel) => (sel === '[data-wt-lift-form]' ? form : null);
+  f.closest = (sel) => (sel === '[data-wt-lift-form]' ? form : null);
+  let noteOn = false;
+  const note = { getBoundingClientRect: () => ({ top: 420 - sb.scrollTop, bottom: 440 - sb.scrollTop }) };
+  form.querySelector = (sel) => (sel === '[data-wt-lift-note]' && noteOn ? note : null);
+  const h = harness({ insets: { bottom: 300 } });
+  h.fire('focusin', { target: f });
+  assert.equal(sb.scrollTop, 0, 'the field is above the keyboard: nothing moves');
+  noteOn = true;
+  h.fire('webtmux-lift-note');
+  assert.ok(note.getBoundingClientRect().bottom <= 400, JSON.stringify(note.getBoundingClientRect()));
+  assert.ok(f.getBoundingClientRect().top >= 0, 'the field stays in view');
+  h.stop();
+});
+
 test('installFieldLift: no host (no profile) changes nothing', () => {
   const { sb, field } = sidebar();
   const f = field(600);

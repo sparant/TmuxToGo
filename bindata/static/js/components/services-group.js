@@ -61,6 +61,12 @@ export const SERVICES_STYLE = `
 
 const draftOf = (host) => host._svcDraft || null;
 const setDraft = (host, d) => { host._svcDraft = d; host.requestUpdate(); };
+// A refusal is shown under the fields: on the phone that sits under the keyboard, so once it is
+// drawn the field lift (field-lift.js) brings it into view (item 312).
+const showRefusal = (host, d) => {
+  setDraft(host, d);
+  Promise.resolve(host.updateComplete).then(() => window.dispatchEvent(new CustomEvent('webtmux-lift-note')));
+};
 
 // Open the editor: `name` an existing service's, '' for a new one (`seed` prefills it).
 export function editService(host, name = '', seed = {}) {
@@ -78,9 +84,9 @@ export function saveService(host) {
   const m = host.services.model;
   try {
     const ok = d.was ? m.edit(d.was, svc) : m.add(svc);
-    if (!ok) { setDraft(host, { ...d, err: 'Not connected: try again in a moment.' }); return false; }
+    if (!ok) { showRefusal(host, { ...d, err: 'Not connected: try again in a moment.' }); return false; }
   } catch (e) {
-    setDraft(host, { ...d, err: String(e.message || e) });
+    showRefusal(host, { ...d, err: String(e.message || e) });
     return false;
   }
   setDraft(host, null);
@@ -213,7 +219,7 @@ export async function detectServices(host) {
 function form(host, d) {
   const field = (k) => (e) => { d[k] = e.target.value; };
   return html`
-    <div class="svc-form" @click=${(e) => e.stopPropagation()} @keydown=${(e) => {
+    <div class="svc-form" data-wt-lift-form @click=${(e) => e.stopPropagation()} @keydown=${(e) => {
       e.stopPropagation();
       if (e.key === 'Enter') saveService(host);
       if (e.key === 'Escape') setDraft(host, null);
@@ -233,7 +239,7 @@ function form(host, d) {
           <span class="svc-why">Other apps on this device can reach it at 127.0.0.1:${publicPortHint(host, d)}.</span></label>
       </fieldset>
       ${fixSetting(host, d)}
-      ${d.err ? html`<span class="svc-err">${d.err}</span>` : ''}
+      ${d.err ? html`<span class="svc-err" data-wt-lift-note>${d.err}</span>` : ''}
       <div class="svc-buttons">
         <button class="svc-save" type="button" @click=${() => saveService(host)}>Save</button>
         <button class="svc-cancel" type="button" @click=${() => setDraft(host, null)}>Cancel</button>

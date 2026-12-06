@@ -10,7 +10,11 @@
 // reports such a space, the box is scrolled so the field sits above the keyboard's top
 // (rename-lift.js keyboardTop), with room added at the box's end when it cannot scroll so far.
 // Again on every new profile ('webtmux-full-layout') while the field has focus, and for each
-// field focus moves to. The room goes when focus leaves the box's fields. No timers.
+// field focus moves to. A form may mark an answer under its fields (an error the save was refused
+// with): the form carries data-wt-lift-form, the answer data-wt-lift-note, and when the answer
+// appears the form dispatches 'webtmux-lift-note' on the window: the box is then scrolled so
+// the focused field down to the answer sits above the keyboard (item 312: Return seemed to do
+// nothing, the reason sat under the keyboard). The room goes when focus leaves the box's fields. No timers.
 //
 // A tap focuses its field on mousedown, before its mouseup and click: scrolling then moves the
 // box under the finger, the click lands on whatever slid there (the list's bare background, which
@@ -105,7 +109,10 @@ export function installFieldLift(profile, { win = globalThis.window, doc = globa
     const b = box.getBoundingClientRect();
     const top = b.top + (parseFloat(win.getComputedStyle(box).scrollPaddingTop) || 0);
     const r = el.getBoundingClientRect();
-    const { scroll, pad } = fieldLift({ field: { top: r.top, bottom: r.bottom }, kbTop,
+    // An answer the form shows under its fields stays in view with the field (item 312).
+    const note = el.closest?.('[data-wt-lift-form]')?.querySelector?.('[data-wt-lift-note]');
+    const nb = note ? note.getBoundingClientRect().bottom : r.bottom;
+    const { scroll, pad } = fieldLift({ field: { top: r.top, bottom: Math.max(r.bottom, nb) }, kbTop,
       box: { top, scrollTop: box.scrollTop, scrollHeight: box.scrollHeight, clientHeight: box.clientHeight } });
     if (pad > 0) {
       if (!padded) padded = { el: box, base: parseFloat(win.getComputedStyle(box).paddingBottom) || 0, extra: 0, prev: box.style.paddingBottom, prevTransition: box.style.transition };
@@ -144,6 +151,7 @@ export function installFieldLift(profile, { win = globalThis.window, doc = globa
   doc.addEventListener('focusin', onFocusIn, true);
   doc.addEventListener('focusout', onFocusOut, true);
   win.addEventListener('webtmux-full-layout', lift);
+  win.addEventListener('webtmux-lift-note', lift);
   // On the window, capturing: before anything that stops the event on its way (the form does).
   win.addEventListener('mousedown', onMouseDown, true);
   win.addEventListener('click', onPressEnd, true);
@@ -152,6 +160,7 @@ export function installFieldLift(profile, { win = globalThis.window, doc = globa
     doc.removeEventListener('focusin', onFocusIn, true);
     doc.removeEventListener('focusout', onFocusOut, true);
     win.removeEventListener('webtmux-full-layout', lift);
+    win.removeEventListener('webtmux-lift-note', lift);
     win.removeEventListener('mousedown', onMouseDown, true);
     win.removeEventListener('click', onPressEnd, true);
     win.removeEventListener('pointercancel', onPressEnd, true);
