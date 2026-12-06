@@ -1749,6 +1749,10 @@ nothing version 1 defined. This page says `bridge: 2`.
   - `exposeFilter` (feature `hostExposeFilter`, profile `hostExposeFilter: true`), when the
     user taps the phrase in Exposé's header: `{ "type": "exposeFilter" }`. Bring up the host's
     filter field. See *Exposé filter typed by the host*.
+  - `notice` (feature `hostNotice`, profile `hostNotice: true`), when the page has a one-line
+    note for the user (a refusal such as a window that is not available, a read-only note):
+    `{ "type": "notice", "text": "..." }`. Show it briefly; the page's toolbar draws no line.
+    Without the profile field the toolbar line is drawn as before.
   - `paste` (feature `compose`, profile `pasteToHost: true`), when the user pastes in the
     page: `{ "type": "paste", "text": "make test" }` (`null` text: the system clipboard).
     See *Compose*.

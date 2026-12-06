@@ -306,6 +306,9 @@ export const HOST_EXPOSE_FILTER_FEATURE = 'hostExposeFilter';
 // profile field proseText (only `true`) turns Smart text on, with Markdown marks; the state
 // field prose ('on' | 'off') says whether the focused terminal's prose layer is drawing.
 export const PROSE_TEXT_FEATURE = 'proseText';
+// The page's one-line notices (a refusal, a read-only note) go to the host as `{ type: 'notice',
+// text }` when the profile asks (profile field hostNotice), and the toolbar draws no line (item 318).
+export const HOST_NOTICE_FEATURE = 'hostNotice';
 export const HOST_EXPOSE_FILTER_COMMANDS = Object.freeze(['exposeFilterOpen', 'exposeFilterSet', 'exposeFilterMove', 'exposeFilterAccept', 'exposeFilterClose']);
 // At most this many blocked rectangles are kept (the first ones that are valid).
 export const MAX_BLOCKED = 8;
@@ -380,7 +383,7 @@ function rect(r) {
 //
 // `prose` (the page has the proseText feature) adds the field proseText: only `true` turns
 // Smart text on (prose-mode.js setHost); anything else keeps Monospace.
-export function normalizeProfile(p, settingsGroups = null, { views = false, compose = false, hostFind = false, hostExposeFilter = false, handles = null, twoViews = false, prose = false } = {}) {
+export function normalizeProfile(p, settingsGroups = null, { views = false, compose = false, hostFind = false, hostExposeFilter = false, handles = null, twoViews = false, prose = false, hostNotice = false } = {}) {
   const out = normalizeProfileV2(p);
   const strip = barStrip(p);
   if (strip) out.barStrip = strip;
@@ -395,6 +398,7 @@ export function normalizeProfile(p, settingsGroups = null, { views = false, comp
   if (compose) out.pasteToHost = isObj(p) && p.pasteToHost === true;
   if (hostFind) out.hostFind = isObj(p) && p.hostFind === true;
   if (hostExposeFilter) out.hostExposeFilter = isObj(p) && p.hostExposeFilter === true;
+  if (hostNotice) out.hostNotice = isObj(p) && p.hostNotice === true;
   // `twoViews` (the page has the other terminal) adds the field views: 'two' caps the page
   // at the main terminal and the other terminal; anything else is null (generic views).
   if (twoViews) out.views = isObj(p) && p.views === 'two' ? 'two' : null;
@@ -798,7 +802,7 @@ export function findHandler(win) {
 // page's hostInput flag the profile sets.
 export function createHostBridge({
   handler, init = null, schedule = (fn) => setTimeout(fn, 16), root = null, panels = null, input = null, flag = hostInput,
-  settings = null, theme = null, views = null, compose = false, hostFind = false, hostExposeFilter = false,
+  settings = null, theme = null, views = null, compose = false, hostFind = false, hostExposeFilter = false, hostNotice = false,
   vp = pageViewProfile, otherTerminal = false, prose = null,
 }) {
   let manager = null;
@@ -832,11 +836,12 @@ export function createHostBridge({
   const composeOn = compose === true;
   const findOn = hostFind === true;
   const exFilterOn = hostExposeFilter === true;
+  const noticeOn = hostNotice === true;
   const otherOn = otherTerminal === true;
   // Feature proseText: `prose` is { mode (prose-mode.js), state() → 'on' | 'off' }.
   const proseOn = isObj(prose) && typeof prose.mode?.setHost === 'function';
   const proseState = () => { try { return prose.state(manager) === 'on' ? 'on' : 'off'; } catch { return 'off'; } };
-  const profileOpts = { views: viewsOn, compose: composeOn, hostFind: findOn, hostExposeFilter: exFilterOn, handles, twoViews: otherOn, prose: proseOn };
+  const profileOpts = { views: viewsOn, compose: composeOn, hostFind: findOn, hostExposeFilter: exFilterOn, handles, twoViews: otherOn, prose: proseOn, hostNotice: noticeOn };
   let profile = normalizeProfile(isObj(init) ? init.profile : null, settingsGroups, profileOpts);
   // The state, with the views' counts when there is a views source (state.views).
   const stateNow = () => {
@@ -1149,6 +1154,7 @@ export function createHostBridge({
     // Find keeps the terminal's size (find-keep.js): the host's find, and a panel host to keep it.
     if (findOn && panels) hello.features.push(FIND_KEEP_FEATURE);
     if (exFilterOn) hello.features.push(HOST_EXPOSE_FILTER_FEATURE);
+    if (noticeOn) hello.features.push(HOST_NOTICE_FEATURE);
     if (otherOn) hello.features.push(OTHER_TERMINAL_FEATURE, VIEW_OTHER_TERMINAL_FEATURE, VIEW_FOCUS_FEATURE);
     if (proseOn) hello.features.push(PROSE_TEXT_FEATURE);
     // Only a driven page says so (the app set `driven` in its init); the ladder's asks are there either way.
@@ -1908,6 +1914,15 @@ export function createHostBridge({
       return true;
     },
 
+    // A one-line notice of the page (feature hostNotice): posted to the host as
+    // { type: 'notice', text }, and true, only when the profile asks (hostNotice) once hello
+    // has gone; false otherwise, and the toolbar draws its line as before.
+    noticeRequested(text) {
+      if (!noticeOn || !announced || !profile.hostNotice || typeof text !== 'string' || !text) return false;
+      post({ type: 'notice', text });
+      return true;
+    },
+
     // Exposé's host-typed filter changed (phrase, tiles, highlight): the state follows.
     exposeFilterChanged() { scheduleState(); },
 
@@ -2000,6 +2015,8 @@ export function installHostBridge(win = globalThis) {
     hostFind: true,
     // Exposé's filter typed in the host's field (WebtmuxExpose hostFilter*).
     hostExposeFilter: true,
+    // The page's one-line notices (SplitManager showNotice, the webtmux-host-notice event).
+    hostNotice: true,
     // The other terminal and the two-views cap (SplitManager otherTerminal, setViewsCap).
     otherTerminal: true,
     // Prose text, the phone preview: the profile's proseText drives the switch; the state says
@@ -2045,6 +2062,9 @@ export function installHostBridge(win = globalThis) {
   });
   // A paste action of the page (the touch Paste, a clip's Paste, Ctrl/Cmd+V): to the
   // host's compose bar when its profile asks, and the page does not paste.
+  win.addEventListener?.('webtmux-host-notice', (ev) => {
+    if (bridge.noticeRequested(ev?.detail?.text)) ev.preventDefault?.();
+  });
   win.addEventListener?.('webtmux-host-paste', (ev) => {
     if (bridge.pasteToHost(ev?.detail?.text ?? null)) ev.preventDefault?.();
   });

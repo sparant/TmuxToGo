@@ -236,6 +236,7 @@ Accepted on `webtmuxHost`:
 | `raiseKeyboard` | Raises the keyboard |
 | `cursorTap` | A tap at a point on the terminal's cursor |
 | `exposeFilter` | Opens the app's Exposé filter field |
+| `notice` | Shows the page's one-line note as a card over the terminal for a few seconds (feature hostNotice) |
 | `paste` | Text the person pasted in the page, into the app's compose field (not sent anywhere else) |
 | `state` | The page's state (panel, input target, link, ...), for the app's view |
 | `profile` | The page's echo of the layout profile it applied |

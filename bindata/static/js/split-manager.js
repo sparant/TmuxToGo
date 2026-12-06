@@ -452,8 +452,15 @@ export class SplitManager {
   // One transient line in the toolbar. Used for the read-only refusal and for the
   // controller's "refuse, don't guess" errors (TmuxError) — the two cases where an
   // action did nothing for a reason the user cannot see in the terminal.
+  // A host that draws notices itself (bridge feature hostNotice, profile hostNotice) takes the
+  // text through the cancelable 'webtmux-host-notice' event, and the toolbar draws no line.
   showNotice(text) {
-    if (!this.toolbar || !text) return;
+    if (!text) return;
+    try {
+      const ev = new CustomEvent('webtmux-host-notice', { cancelable: true, detail: { text: String(text) } });
+      if (!globalThis.dispatchEvent(ev)) return;
+    } catch { /* no host: the toolbar line */ }
+    if (!this.toolbar) return;
     this.toolbar.notice = String(text);
     clearTimeout(this._noticeTimer);
     this._noticeTimer = setTimeout(() => {
