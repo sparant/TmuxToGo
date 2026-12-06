@@ -448,7 +448,15 @@ async function main() {
   const last = await mgr((m) => ({ n: m.units.length, primary: m.units[0].primary, id: m.units[0]._targetWindowId || m.units[0].layout?.activeWindowId }));
   check('✕ on the first view closes it too', last.n === 1 && last.primary === true, JSON.stringify(last));
   check('…leaving the other view\'s window on screen', last.id === keep, `${last.id} vs ${keep}`);
-  check('one view left: no header, no frame', (await head(0)).shown === false && (await framed()).every((f) => !f));
+  // Item 293: a lone view wears the frame exactly while the keys go to it, and only then.
+  const ringed = () => mgr(() => [...document.querySelectorAll('#app .region')].map((r) => r.classList.contains('has-keys') && r.contains(document.activeElement)));
+  const lone = { shown: (await head(0)).shown, frames: await framed(), keys: await ringed() };
+  check('one view left: no header, no split frame (a frame only while the keys are in it)',
+    lone.shown === false && JSON.stringify(lone.frames) === JSON.stringify(lone.keys), JSON.stringify(lone));
+  await mgr(() => document.activeElement?.blur());
+  await sleep(300);
+  const away = await framed();
+  check('…and with the keys elsewhere the lone view has no frame', away.every((f) => !f), JSON.stringify(away));
 
   await browser.close();
   const bad = results.filter((r) => !r.ok);
