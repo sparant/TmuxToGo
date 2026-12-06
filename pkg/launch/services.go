@@ -75,6 +75,8 @@ import (
 
 	"webtmux/pkg/launch/ladder"
 	"webtmux/pkg/launchauth"
+
+	"webtmux/pkg/tmuxtext"
 )
 
 // ServicesOption is the tmux option (global) holding the service list.
@@ -208,11 +210,11 @@ func ReadServices(ctx context.Context, tr Transport, tmuxPath string) ([]Service
 	if tmuxPath == "" {
 		tmuxPath = "tmux"
 	}
-	out, _, err := tr.Run(ctx, ShellQuote(tmuxPath)+" show-options -gqv "+ServicesOption)
+	out, _, err := tr.Run(ctx, ShellQuote(tmuxPath)+" -u show-options -gqv "+ServicesOption)
 	if err != nil {
 		return nil, err
 	}
-	return ParseServices(out)
+	return ParseServices(tmuxtext.JSON(strings.TrimSpace(out)))
 }
 
 // Frameable says whether a response with these headers may be shown in an

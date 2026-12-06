@@ -21,9 +21,8 @@ type BufferRef struct {
 	Size    int    `json:"size"`
 }
 
-// MaxSharedBuffer is the largest clip webtmux WRITES into tmux. set-buffer takes
-// the text as one argv element, and Linux caps a single argument at 128 KiB
-// (MAX_ARG_STRLEN). Bigger copies stay in the browser tab that made them.
+// MaxSharedBuffer is the largest clip webtmux WRITES into tmux. Bigger copies stay
+// in the browser tab that made them.
 const MaxSharedBuffer = 100 * 1024
 
 // MaxReadBuffer is the largest buffer webtmux READS back for the panel. tmux's own
@@ -106,8 +105,7 @@ func (c *Controller) SetBuffer(text string) (BufferRef, error) {
 			}
 		}
 	}
-	// `--` so a clip that starts with "-" is data, not a flag.
-	if _, err := c.runTmux("set-buffer", "--", text); err != nil {
+	if err := c.setBuffer("", text); err != nil {
 		return BufferRef{}, err
 	}
 	refs, err := c.ListBuffers()

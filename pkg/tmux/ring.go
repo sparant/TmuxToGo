@@ -155,8 +155,7 @@ func (c *Controller) putBuffer(name, text string) (BufferRef, error) {
 	if len(text) > MaxSharedBuffer {
 		return BufferRef{}, fmt.Errorf("buffer too large to share (%d bytes, cap %d)", len(text), MaxSharedBuffer)
 	}
-	// `--` so a clip that starts with "-" is data, not a flag.
-	if _, err := c.runTmux("set-buffer", "-b", name, "--", text); err != nil {
+	if err := c.setBuffer(name, text); err != nil {
 		return BufferRef{}, err
 	}
 	return c.bufferRefNamed(name)

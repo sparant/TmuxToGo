@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os/exec"
 	"sort"
@@ -12,6 +13,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"webtmux/pkg/tmuxtext"
 )
 
 // Every tmux -F format in this package follows one rule, because tmux SANITIZES
@@ -311,6 +314,8 @@ type Controller struct {
 	// NewController; injectable so tests can drive the controller without a
 	// tmux server (see newControllerWithRunner).
 	run tmuxRunner
+	// runIn runs a command that reads stdin; nil under an injected runner.
+	runIn func(stdin string, args ...string) (string, error)
 	// socket is the tmux socket run is bound to ("" for tmux's default); the
 	// layout watcher's control client attaches through it (events.go).
 	socket string
@@ -381,6 +386,9 @@ func NewController(sessionName string, socket string, follow bool, groupBase str
 		return runTmuxOn(socket, args...)
 	})
 	c.socket = socket
+	c.runIn = func(stdin string, args ...string) (string, error) {
+		return execTmux(socket, strings.NewReader(stdin), args...)
+	}
 	return c, nil
 }
 
@@ -871,7 +879,7 @@ func (c *Controller) RefreshLayout() error {
 			if i >= len(parts) {
 				break
 			}
-			if s := strings.TrimSpace(parts[i]); s != "" && json.Valid([]byte(s)) {
+			if s := tmuxtext.JSON(strings.TrimSpace(parts[i])); s != "" && json.Valid([]byte(s)) {
 				layout.State = json.RawMessage(s)
 				if o != c.stateOption {
 					layout.StateFrom = o
@@ -880,12 +888,12 @@ func (c *Controller) RefreshLayout() error {
 			}
 		}
 		if len(parts) > len(stateOpts) {
-			if s := strings.TrimSpace(parts[len(stateOpts)]); s != "" && json.Valid([]byte(s)) {
+			if s := tmuxtext.JSON(strings.TrimSpace(parts[len(stateOpts)])); s != "" && json.Valid([]byte(s)) {
 				layout.Common = json.RawMessage(s)
 			}
 		}
 		if len(parts) > len(stateOpts)+1 {
-			if s := strings.TrimSpace(parts[len(stateOpts)+1]); s != "" && json.Valid([]byte(s)) {
+			if s := tmuxtext.JSON(strings.TrimSpace(parts[len(stateOpts)+1])); s != "" && json.Valid([]byte(s)) {
 				layout.Marks = json.RawMessage(s)
 			}
 		}
@@ -1196,7 +1204,7 @@ func (c *Controller) NewSession() error {
 		encoded, eerr := encodeNewCmds(inherited)
 		if eerr != nil {
 			log.Printf("new session %q did not inherit its menu: %v", name, eerr)
-		} else if _, serr := c.runTmux("set-option", "-t", sessID, newCmdsOption, encoded); serr != nil {
+		} else if serr := c.setUserOption([]string{"-t", sessID}, newCmdsOption, encoded); serr != nil {
 			log.Printf("new session %q did not inherit its menu: %v", name, serr)
 		} else {
 			// The FIRST entry, which is the menu's default — the same thing the
@@ -1526,7 +1534,7 @@ func (c *Controller) SetSessionNewCmds(session string, cmds []NewCmd) error {
 		if _, err := c.runTmux("set-option", "-t", id, "-u", newCmdsOption); err != nil {
 			return err
 		}
-	} else if _, err := c.runTmux("set-option", "-t", id, newCmdsOption, encoded); err != nil {
+	} else if err := c.setUserOption([]string{"-t", id}, newCmdsOption, encoded); err != nil {
 		return err
 	}
 	// Retire the legacy single-command option whenever a menu is written, so the
@@ -1805,9 +1813,9 @@ func (c *Controller) RenameSession(oldName, newName string) error {
 // persist the shared UI visual-state blob in @wt_state: it lives in the tmux server
 // process, so it survives client detach/reattach and webtmux restarts (but not
 // kill-server — by design, since the sessions it describes are gone then too). The
-// value passes as a single argv element (exec, no shell), so no escaping is needed.
+// value passes as argv elements (exec, no shell), in pieces when long (largevalue.go).
 func (c *Controller) SetGlobalOption(key, val string) error {
-	_, err := c.runTmux("set-option", "-g", key, val)
+	err := c.setUserOption([]string{"-g"}, key, val)
 	if err == nil {
 		// Every connection in this process carries the shared options in its
 		// layout; tell their watchers now rather than at tmux's next once-a-second
@@ -1817,10 +1825,10 @@ func (c *Controller) SetGlobalOption(key, val string) error {
 	return err
 }
 
-// GlobalOption reads a global (-g) user option ("" when unset).
+// GlobalOption reads a global (-g) user option ("" when unset), trimmed.
 func (c *Controller) GlobalOption(key string) (string, error) {
 	out, err := c.runTmux("show-options", "-gqv", key)
-	return strings.TrimSpace(out), err
+	return tmuxtext.JSON(strings.TrimSpace(out)), err
 }
 
 // exactSession renders a session name as a tmux EXACT-match target: `=name`.
@@ -1875,14 +1883,24 @@ func (c *Controller) runTmux(args ...string) (string, error) {
 	return c.run(args...)
 }
 
-// runTmuxOn is the one place a tmux command is exec'd (argv, never a shell):
-// against the given socket path, or tmux's default when empty. Shared with the
-// CaptureStore so the two can't drift on socket/exec/error handling.
+// runTmuxOn runs a tmux command against the given socket path, or tmux's default
+// when empty. Shared with the CaptureStore so the two can't drift on
+// socket/exec/error handling.
 func runTmuxOn(socket string, args ...string) (string, error) {
+	return execTmux(socket, nil, args...)
+}
+
+// execTmux is the one place a tmux command is exec'd (argv, never a shell). -u: in a
+// POSIX locale tmux would otherwise print '_' for every non-ASCII character, so a
+// stored value would not read back as written (item 310).
+func execTmux(socket string, stdin io.Reader, args ...string) (string, error) {
+	base := []string{"-u"}
 	if socket != "" {
-		args = append([]string{"-S", socket}, args...)
+		base = append(base, "-S", socket)
 	}
-	output, err := exec.Command("tmux", args...).Output()
+	cmd := exec.Command("tmux", append(base, args...)...)
+	cmd.Stdin = stdin
+	output, err := cmd.Output()
 	if err != nil {
 		return "", fmt.Errorf("tmux command failed: %w", err)
 	}

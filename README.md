@@ -367,6 +367,14 @@ holds with several webtmux processes on one tmux server.
 - A blob over about 16 KB does not fit tmux's command limit and is refused (as before); the
   page keeps the change and tries again later.
 
+**Long values (item 310).** One tmux command holds at most 16 KiB, so a longer user option is built
+in pieces in a scratch option (`set-option -a`) and copied to its name in one step
+(`set-option -F`), and a longer paste buffer goes in on stdin (`load-buffer -`)
+(`pkg/tmux/largevalue.go`). This covers the state blobs and their compare-and-swap,
+`@wt_services` (still one line), the marks, the application rules, a session's new-window menu and
+shared clips. Every tmux invocation runs with `-u`, so a POSIX locale prints stored text as it is,
+and tmux 3.4's added `\` before `$` is removed from JSON values (`pkg/tmuxtext`).
+
 ### Copy Buffers
 
 Copy several things, then paste them one at a time — instead of each copy silently destroying the last.

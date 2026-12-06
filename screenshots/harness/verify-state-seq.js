@@ -11,7 +11,9 @@
 //   2. one unpins while the other pins: the removal holds, the addition holds;
 //   3. one closes its service while the other renames its own;
 //   4. rounds of it: nothing is ever lost;
-//   5. a third browser sees the same, and idle pages do not churn the blobs.
+//   5. a third browser sees the same, and idle pages do not churn the blobs;
+//   6. a state past the 16 KB one tmux command holds is stored byte for byte, with two
+//      clients writing it at once (item 310).
 //
 // Run exactly like run.sh does, with DRIVER=verify-state-seq.js.
 const { chromium } = require('playwright');
@@ -157,6 +159,21 @@ async function main() {
   const r2 = [profile().rev, common().rev];
   check('idle browsers do not churn the blobs', r2[0] - r1[0] <= 3 && r2[1] - r1[1] <= 2, `${r1} -> ${r2}`);
   check('no write field is left in a stored blob', ![profile(), common()].some((b) => 'casBase' in b || 'casId' in b));
+
+  // Past 16 KB: non-ASCII, and what a command, a format or tmux 3.4's printing could mangle.
+  const text = (tag) => `${tag} café ◍ \u{1F600} #{pane_id} $HOME \${X} ; \\ ' " `.repeat(500);
+  const big = ([k, v]) => window.__stores[0].patchSection(k, { v });
+  const a = text('a'); const b = text('b');
+  await atOnce(A, B, { fn: big, arg: ['big310a', a] }, { fn: big, arg: ['big310b', b] });
+  const both = () => profile().big310a?.v === a && profile().big310b?.v === b;
+  await until(both);
+  const size = Buffer.byteLength(tmux('show-options', '-gqv', stateOption()));
+  check('a state past 16 KB, written by two at once, is stored byte for byte', both() && size > 40000, `${size} bytes`);
+  await calm([A, B]);
+  check('...and nothing is left to send', await quiet(A) && await quiet(B));
+  const D = await client();
+  const got = await until(() => D.evaluate(([x, y]) => window.__stores[0].state.big310a?.v === x && window.__stores[0].state.big310b?.v === y, [a, b]));
+  check('...and a new browser reads it', got);
 
   await browser.close();
   stub.close();
