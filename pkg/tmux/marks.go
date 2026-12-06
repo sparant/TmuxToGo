@@ -22,6 +22,8 @@ package tmux
 import (
 	"encoding/json"
 	"sync"
+
+	"webtmux/pkg/tmuxtext"
 )
 
 // marksMu serialises PatchMarks. Package-level, not per Controller: every browser
@@ -34,8 +36,7 @@ const MarksOption = "@webtmux-marks"
 const (
 	// MaxMarks mirrors the page's MAX_MARKS: the oldest marks go first.
 	MaxMarks = 100
-	// MaxMarksBytes keeps the option under one argv element (Linux caps one at
-	// 128 KiB) and the layout push small; the oldest marks go until it fits.
+	// MaxMarksBytes keeps the layout push small; the oldest marks go until it fits.
 	MaxMarksBytes = 96 * 1024
 )
 
@@ -126,13 +127,12 @@ func (c *Controller) PatchMarks(put []json.RawMessage, remove []string) error {
 	if err != nil {
 		return err
 	}
-	next := applyMarksPatch(trimNL(cur), put, remove)
+	next := applyMarksPatch(tmuxtext.JSON(trimNL(cur)), put, remove)
 	if next == "" {
 		_, err = c.runTmux("set-option", "-su", MarksOption)
 		return err
 	}
-	_, err = c.runTmux("set-option", "-s", MarksOption, next)
-	return err
+	return c.setUserOption([]string{"-s"}, MarksOption, next)
 }
 
 func trimNL(s string) string {

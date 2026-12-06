@@ -367,6 +367,14 @@ holds with several webtmux processes on one tmux server.
 - A blob over about 16 KB does not fit tmux's command limit and is refused (as before); the
   page keeps the change and tries again later.
 
+**Long values (item 310).** One tmux command holds at most 16 KiB, so a longer user option is built
+in pieces in a scratch option (`set-option -a`) and copied to its name in one step
+(`set-option -F`), and a longer paste buffer goes in on stdin (`load-buffer -`)
+(`pkg/tmux/largevalue.go`). This covers the state blobs and their compare-and-swap,
+`@wt_services` (still one line), the marks, the application rules, a session's new-window menu and
+shared clips. Every tmux invocation runs with `-u`, so a POSIX locale prints stored text as it is,
+and tmux 3.4's added `\` before `$` is removed from JSON values (`pkg/tmuxtext`).
+
 ### Copy Buffers
 
 Copy several things, then paste them one at a time — instead of each copy silently destroying the last.
@@ -2676,6 +2684,21 @@ Code: `resources/js/host-bridge.js`, the entry points in `split-manager.js` (`pa
   clipboard, which the host reads itself (the page does not read it then). Only `true`
   turns it on; left out, or `false`, the page pastes as before. Never before `hello`. Since
   `setProfile` replaces the whole profile, send it in every profile while the host wants it.
+
+**Pictures from the host** (feature `pasteImage`, still `bridge: 2`). For a host that reads a
+picture itself (its clipboard, its photo picker) and wants it pasted as a pasted image is
+pasted in the browser. Code: `resources/js/host-bridge.js`, `SplitManager.hostPasteImage`,
+`image-paste.js`.
+
+- *Discovery.* `hello.features` has `pasteImage`, `hello.commands` ends with `pasteImage`.
+- *`command('pasteImage', { id, type, data, draft })`*: `type` is `image/png`, `image/jpeg`,
+  `image/gif` or `image/webp`, `data` the file in base64, `id` a string of at most 64. The
+  picture is uploaded to the machine tmux runs on (`POST paste/image`, 32 MB at most) and its
+  path pasted, bracketed, into the pane focused when asked. With `draft: true` nothing is
+  typed. `true` when taken; `false` for a bad argument or before the page is up.
+- *The answer*, once per command taken: `{ "type": "pasteImageResult", "id", "ok": true,
+  "text": "/…/paste-….png " }` (`text` is what was, or with `draft` is to be, pasted) or
+  `{ …, "ok": false, "error": "<reason>" }`. The page shows no notice of its own.
 
 **Find driven by the host** (feature `hostFind`, still `bridge: 2`). For a host that draws
 the find field itself (the iPhone app's compose bar in find mode) and drives the page's find

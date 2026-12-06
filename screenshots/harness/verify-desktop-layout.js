@@ -54,11 +54,7 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 90
 // passes); an entry whose checks ALL pass in a run prints "FAIL  stale KNOWN" so the entry
 // goes when its fix lands.
 // Never add an entry to make a new branch pass: only a failure local-main already has.
-const KNOWN = [
-  // Every size: whether 1440 shows it depends on how many recents tabs the toolbar holds.
-  { re: /^\d+x\d+ toolbar with the find row: its controls are visible and hit-testable/,
-    item: 'found by item 254 on local-main f837b16 (to be filed): with the find row open in a crowded toolbar (always at 1280px and narrower, once at 1440px), the toolbar tool buttons (⊞, ⇄, ⤓, the pinned toggle) are drawn over the find field\'s own buttons (Aa, .*, ↑, ↓, ✎) and its "no matches" count; desktop-layout-1024x700-find.png' },
-];
+const KNOWN = [];
 const results = [];
 function check(name, ok, detail = '') {
   const k = KNOWN.find((e) => e.re.test(name));
@@ -85,6 +81,7 @@ const OVERLAYS = [
   { sel: '.wt-confirm', why: 'the kill confirmation: position:fixed at the × that asked' },
   { sel: '.wt-imenu', why: "a row's touch ⋯ menu: position:fixed at the row" },
   { sel: '.wt-grip', why: "an armed row's drag grip (touch): sits on the row's edge" },
+  { sel: '.find.hung', why: 'the find field in a toolbar row too crowded to hold it: it hangs under the row (item 255); findChecks holds its controls and the toolbar buttons hit-testable' },
   { sel: '.grip', why: "the pinned bar's resize grip: straddles the bar's inner edge by a few px so it can be grabbed" },
 ];
 // Declared page-level overlay pairs: [a, b, when, why].
@@ -406,6 +403,80 @@ async function sbToggle(page, word) {
   await settle(page);
 }
 
+// The find field with a query typed (item 255): every one of its controls and its match
+// count is whole, inside the field and on top; every toolbar button is still on top; and a
+// hung field leaves the capture pill alone. `tools`: where the tool buttons sit, so the
+// caller can hold that a field leaving the row moves none of them.
+async function findChecks(page, label) {
+  await settle(page);
+  const r = await page.evaluate(() => {
+    const li = window.__li, tb = window.splitManager.toolbar, sr = tb.shadowRoot;
+    const find = sr.querySelector('.find');
+    if (!find) return { missing: true };
+    const fb = li.box(find);
+    const parts = [...find.querySelectorAll(':scope > .find-q, :scope > .find-b, :scope > .find-n')];
+    const bad = parts.map((e) => {
+      const b = li.box(e), cx = b.x + b.w / 2, cy = b.y + b.h / 2, at = li.deepAt(cx, cy);
+      const inside = b.x >= fb.x - 1 && b.r <= fb.r + 1;
+      return { el: li.describe(e), ok: inside && b.w > 0 && (at === e || e.contains(at)), inside, at: li.describe(at) };
+    }).filter((x) => !x.ok);
+    const btns = [...sr.querySelectorAll('.tbtn, .mode, .sidebar-toggle')].filter((e) => li.painted(e));
+    const covered = btns.map((e) => ({ el: e.getAttribute('aria-label'), ...li.hit(e) })).filter((x) => !x.ok);
+    const pill = [...document.querySelectorAll('.wt-capture-button')].find((e) => li.painted(e));
+    const pillOk = !pill || li.hit(pill).ok;
+    return { n: parts.length, count: !!find.querySelector(':scope > .find-n'), bad, covered, nbtns: btns.length, pillOk,
+      hung: find.classList.contains('hung'), width: Math.round(fb.w) };
+  });
+  if (r.missing) { check(`${label}: the find field is drawn`, false); return null; }
+  check(`${label}: the find field's input, buttons and count are whole and on top (${r.n}, ${r.hung ? 'hung' : 'in the row'}, ${r.width}px)`, r.bad.length === 0 && r.count && r.n >= 8, J(r));
+  check(`${label}: every toolbar button is still on top (${r.nbtns})`, r.covered.length === 0 && r.nbtns >= 8, J(r.covered));
+  check(`${label}: the capture pill is not covered`, r.pillOk);
+  return r;
+}
+
+// A hung field (item 255): its match list opens on screen and on top, and closing the
+// field (the tools stay out) leaves every toolbar button exactly where it was.
+async function hungChecks(page, label) {
+  const places = () => page.evaluate(() => JSON.stringify([...window.splitManager.toolbar.shadowRoot.querySelectorAll('.tbtn, .mode, .sidebar-toggle')]
+    .map((e) => { const b = window.__li.box(e); return [e.getAttribute('aria-label'), Math.round(b.x), Math.round(b.y)]; })));
+  const press = (name) => page.evaluate((name) => window.splitManager.toolbar.shadowRoot.querySelector(`.find [aria-label="${name}"]`).click(), name);
+  await press('Every match, and the find options');
+  await settle(page);
+  const m = await page.evaluate(() => {
+    const li = window.__li, el = window.splitManager.toolbar.shadowRoot.querySelector('.find-menu');
+    return el ? { on: li.onScreen(el), hit: li.hit(el.querySelector('.find-opts label')) } : null;
+  });
+  check(`${label}: the hung field's match list opens on screen and on top`, !!m && m.on && m.hit.ok, J(m));
+  await press('Every match, and the find options');
+  await settle(page);
+  const open = await places();
+  await page.evaluate(() => window.splitManager.closeFind());
+  await page.waitForFunction(() => !window.splitManager.toolbar.findVisible, null, { timeout: 5000 }).catch(() => {});
+  await settle(page);
+  const closed = await places();
+  check(`${label}: a hung field moves no toolbar button`, open === closed && await page.evaluate(() => window.splitManager.toolbar.toolsOpen), J([open, closed]));
+}
+
+// Every width from 1024 to 1920 in steps, down and back up in one page: the field's place
+// follows the width alone (the same answer both ways), and it fits at each.
+async function findSweep(page, vp) {
+  const widths = [];
+  for (let w = 1920; w >= 1024; w -= 64) widths.push(w);
+  const seen = new Map();
+  for (const w of [...widths, ...[...widths].reverse()]) {
+    await page.setViewportSize({ width: w, height: vp.height });
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const r = await findChecks(page, `find sweep at ${w}`);
+    if (!r) break;
+    if (seen.has(w)) check(`find sweep at ${w}: widening and narrowing put the field in the same place`, seen.get(w) === r.hung, J([seen.get(w), r.hung]));
+    else seen.set(w, r.hung);
+  }
+  const places = new Set(seen.values());
+  check('find sweep: the field is in the row at some widths and hung at others', places.size === 2, J([...seen]));
+  await page.setViewportSize(vp);
+  await settle(page);
+}
+
 // ---- the self-proof -----------------------------------------------------------------------
 async function selfProof(browser) {
   const { ctx, page } = await newPage(browser, { width: 1280, height: 800 });
@@ -480,8 +551,11 @@ async function desktopSize(browser, vp) {
     await page.waitForFunction(() => window.splitManager.toolbar.findVisible, null, { timeout: 5000 }).catch(() => {});
     await page.keyboard.type('plan');
     await panelChecks(page, `${tag} toolbar with the find row`, 'window.splitManager.toolbar', { headSel: '.find-q, .find-b', min: 1, what: 'controls' });
+    const found = await findChecks(page, `${tag} find open`);
     await pageChecks(page, `${tag} find open`);
     await page.screenshot({ path: `${SHOTS}/desktop-layout-${tag}-find.png` });
+    if (vp.width === 1920) await findSweep(page, vp);
+    if (found?.hung) await hungChecks(page, `${tag} find open`);
     await page.evaluate(() => window.splitManager.closeFind());
     await proseChecks(page, tag);
   }

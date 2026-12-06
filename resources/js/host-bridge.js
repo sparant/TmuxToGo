@@ -11,6 +11,8 @@
 //                               (after a relayout for a resize: the new viewport, nothing new applied)
 //                             { type: 'openSettings', group }   (feature openSettings)
 //                             { type: 'paste', text }   (feature compose, profile pasteToHost)
+//                             { type: 'pasteImageResult', id, ok, text } or { …, ok: false, error }
+//                               (feature pasteImage: the answer to the host's pasteImage command, once)
 //                             { type: 'find' }   (feature hostFind, profile hostFind)
 //                             { type: 'exposeFilter' }   (feature hostExposeFilter, profile hostExposeFilter)
 //                             { type: 'swipe', dir, where }   (feature twoFingerSwipe, profile twoFingerSwipe)
@@ -110,12 +112,20 @@
 // `feeds` says which live screens are wanted; applying reconciles the page's captures and tile
 // terminals to that set, keyed by window id (view-feeds.js).
 //
+// Pictures (feature `pasteImage`, still bridge 2): the command pasteImage { id, type,
+// data (base64), draft? } is a picture the host read itself (its clipboard, its photo
+// picker). It goes the way a picture pasted here goes (image-paste.js: uploaded to the
+// machine tmux runs on, its path pasted into the focused pane); with draft nothing is
+// typed and the answer's `text` goes into the host's draft. Types: PNG, JPEG, GIF,
+// WebP. The answer is posted once per accepted command: pasteImageResult.
+//
 // Version 2 adds input (host-input.js): the commands key, text and paste, the
 // profile flag hostInput and the state field inputTarget. Nothing version 1
 // defined changed. The DOM side of key delivery and focus tracking is injected as
 // `input`.
 import { installFieldLift } from './field-lift.js';
 import { createPanelHost } from './panel-host.js';
+import { isPasteImageType } from './image-paste.js';
 import { TOOLBAR_PLACES } from './panel-region.js';
 import { hostInput, keyEventInit, createInputHost } from './host-input.js';
 import { SIDEBAR_MODES } from './hosted-sidebar.js';
@@ -279,6 +289,10 @@ export const SERVICES_COMMANDS = Object.freeze(['openService', 'openServiceInsta
 // profile.pasteToHost and the `paste` message come with it).
 export const COMPOSE_FEATURE = 'compose';
 export const COMPOSE_COMMANDS = Object.freeze(['pasteDraft']);
+// With a manager that takes a host's pictures (SplitManager hostPasteImage): the feature
+// and its command.
+export const PASTE_IMAGE_FEATURE = 'pasteImage';
+export const PASTE_IMAGE_COMMANDS = Object.freeze(['pasteImage']);
 // With a host-find source: a host draws the find field itself and drives the page's find
 // in scrollback (README § Host bridge, "Find driven by the host"): the commands, state.find,
 // the profile field hostFind and the `find` message.
@@ -551,6 +565,24 @@ function applicationsArg(list) {
   const out = list.map(applicationArg);
   if (out.some((a) => a === null) || out.reduce((n, a) => n + a.match.length, 0) > 500) return null;
   return out;
+}
+
+// pasteImage's argument: { id (a string of at most 64), type (an image type the upload
+// takes), data (base64), draft? }, or null.
+export function pasteImageArg(args) {
+  if (!isObj(args)) return null;
+  const { id, type, data } = args;
+  if (typeof id !== 'string' || !id || id.length > 64) return null;
+  if (!isPasteImageType(type)) return null;
+  if (typeof data !== 'string' || !data || data.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return null;
+  return { id, type: type.toLowerCase(), data, draft: args.draft === true };
+}
+
+function imageBlob({ type, data }) {
+  const bin = atob(data);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type });
 }
 
 // appTrace's argument: { id (a string of at most 64, or a finite number), mine, server? }.
@@ -895,6 +927,16 @@ export function createHostBridge({
     else post({ type: 'appTrace', id: r.id, error: typeof r.error === 'string' && r.error ? r.error : 'no trace' });
   };
 
+  // Feature pasteImage: the picture goes to the manager; its answer is posted once.
+  const pasteImage = (a) => {
+    const reply = (r) => post(r?.ok === true
+      ? { type: 'pasteImageResult', id: a.id, ok: true, text: String(r.text ?? '') }
+      : { type: 'pasteImageResult', id: a.id, ok: false, error: String(r?.error || 'the picture could not be pasted') });
+    Promise.resolve()
+      .then(() => manager.hostPasteImage(imageBlob(a), { draft: a.draft }))
+      .then(reply, (e) => reply({ ok: false, error: e?.message || String(e) }));
+  };
+
   // The full-screen panels (full-panels.js) are on as last applied.
   let fullOn = false;
   // The full-screen panels end (the field going, a panel region coming): close what is
@@ -1088,7 +1130,8 @@ export function createHostBridge({
       type: 'hello', bridge: BRIDGE_VERSION,
       commands: [...COMMANDS, ...(typeof manager?.setApplicationProse === 'function' ? APPLICATIONS_COMMANDS : []), ...(settings ? SETTINGS_COMMANDS : []), ...(composeOn ? COMPOSE_COMMANDS : []), ...(viewsOn ? VIEW_COMMANDS : []),
         ...(findOn ? HOST_FIND_COMMANDS : []), ...(exFilterOn ? HOST_EXPOSE_FILTER_COMMANDS : []),
-        ...(otherOn ? OTHER_TERMINAL_COMMANDS : []), ...(manager?.services ? SERVICES_COMMANDS : [])],
+        ...(otherOn ? OTHER_TERMINAL_COMMANDS : []), ...(manager?.services ? SERVICES_COMMANDS : []),
+        ...(typeof manager?.hostPasteImage === 'function' ? PASTE_IMAGE_COMMANDS : [])],
     };
     hello.features = FEATURES.filter((f) => panels || !PANEL_FEATURES.includes(f));
     if (settings) hello.features.push(SETTINGS_FEATURE, OPEN_SETTINGS_FEATURE, HOST_HANDLES_FEATURE);
@@ -1099,6 +1142,7 @@ export function createHostBridge({
       lastTheme = JSON.stringify(t);
     }
     if (composeOn) hello.features.push(COMPOSE_FEATURE);
+    if (typeof manager?.hostPasteImage === 'function') hello.features.push(PASTE_IMAGE_FEATURE);
     if (manager?.services) hello.features.push(SERVICES_FEATURE, SERVICE_INSTANCES_FEATURE);
     if (typeof manager?.setApplicationProse === 'function') hello.features.push(APPLICATIONS_FEATURE);
     if (findOn) hello.features.push(HOST_FIND_FEATURE);
@@ -1607,6 +1651,13 @@ export function createHostBridge({
           const l = serverSequencesLayer(args);
           if (!l || typeof manager.hostSetServerSequences !== 'function') return false;
           return manager.hostSetServerSequences(l) === true;
+        }
+        case 'pasteImage': {
+          // Feature pasteImage: true when taken; pasteImageResult follows.
+          const a = pasteImageArg(args);
+          if (!a || typeof manager.hostPasteImage !== 'function') return false;
+          pasteImage(a);
+          return true;
         }
         case 'appTrace': {
           // Feature appTrace: ask for the focused terminal's trace; the answer is posted once

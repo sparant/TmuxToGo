@@ -9,6 +9,8 @@ if [ "${DRIVER:-}" = "verify-transfer-ui.js" ]; then
   exec bash /src/screenshots/harness/run-transfer.sh
 fi
 export DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
+# verify-host-paste-image.js uploads pictures: the harness container needs a declared directory.
+if [ "${DRIVER:-}" = "verify-host-paste-image.js" ]; then export WEBTMUX_PASTE_DIR=/tmp/wt-paste; fi
 # verify-shared-window.js drops sockets and restarts the server on purpose: a short reconnect.
 if [ "${DRIVER:-}" = "verify-shared-window.js" ]; then export WT_RECONNECT_TIME="${WT_RECONNECT_TIME:-1}"; fi
 

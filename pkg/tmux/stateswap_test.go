@@ -59,7 +59,7 @@ func TestLiveCompareAndSetKeepsValuesExact(t *testing.T) {
 		old = v
 	}
 	all, err := runTmuxOn(socket, "show-options", "-g")
-	if err != nil || strings.Contains(all, casScratchPrefix) {
+	if err != nil || strings.Contains(all, scratchPrefix) {
 		t.Fatalf("scratch options left behind (%v)", err)
 	}
 }

@@ -479,7 +479,9 @@ view, the shortcuts and help overlays — at 1024×700, 1280×800, 1440×900, 19
 panel region, with realistic data, and asserts generic geometry from `layout-invariants.js`: sibling
 sections never intersect, content stays in its section box (declared overlays listed with reasons),
 headers are hit-testable, scrolling one section moves no other, nothing is off-screen, sidebar names
-show in full. It proves itself first (an injected overlap must be reported, else "layout check is
+show in full. With the find row open it holds the field's own controls and every toolbar button on
+top, at each size and swept from 1920 to 1024 and back (item 255: a row too crowded for the field
+hangs it under the toolbar). It proves itself first (an injected overlap must be reported, else "layout check is
 blind"). Its surfaces are `desktop-layout-surfaces.js`, which `test/desktop-layout-coverage.test.mjs`
 holds every component in `resources/js/components/` to. It is listed in `REQUIRED-DRIVERS`, which the
 app repo's `verify-page.sh` always runs. `ONLY=sidebar,expose`, `SIZES=1440x900` and `REGION=0` narrow

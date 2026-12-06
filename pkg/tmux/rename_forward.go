@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"webtmux/pkg/tmuxtext"
 )
 
 // The `after-rename-window` hook, as a tmux ability webtmux SHOWS you.
@@ -211,7 +213,7 @@ func readRenameWindows(run tmuxRunner) ([]RenameWindow, error) {
 func readRenameForward(run tmuxRunner) (hook []string, saved []string, wins []RenameWindow) {
 	hook, _ = readRenameHook(run)
 	if raw, err := globalOption(run, renameHookSavedOption); err == nil && strings.TrimSpace(raw) != "" {
-		_ = json.Unmarshal([]byte(raw), &saved)
+		_ = json.Unmarshal([]byte(tmuxtext.JSON(strings.TrimSpace(raw))), &saved)
 	}
 	wins, _ = readRenameWindows(run)
 	return hook, saved, wins
@@ -228,7 +230,7 @@ func (c *Controller) SetRenameForward(on bool) (Settings, error) {
 	if on {
 		var saved []string
 		if raw, err := globalOption(c.run, renameHookSavedOption); err == nil {
-			_ = json.Unmarshal([]byte(strings.TrimSpace(raw)), &saved)
+			_ = json.Unmarshal([]byte(tmuxtext.JSON(strings.TrimSpace(raw))), &saved)
 		}
 		for _, cmd := range saved {
 			if strings.TrimSpace(cmd) == "" {
