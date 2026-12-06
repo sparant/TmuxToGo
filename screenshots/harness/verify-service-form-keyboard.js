@@ -19,6 +19,7 @@
 //   Part D — Return in the Path field saves: under a name already registered the form stays and
 //     says why (what a UI run saw on a remote that kept an earlier run's service); under a free
 //     name it saves and the form closes.
+//   Part D also: the refusal's text is fully above the keyboard's top (item 312).
 //   Part E — a finger's tap on a field with the keyboard's space already known: the field is
 //     lifted, and the tap stays a tap on that field (the list moved under the finger inside the
 //     tap, its click landed on the list's bare background, and that closes the full-screen list).
@@ -221,6 +222,14 @@ const inView = (m, k, kbTop) => !!m[k] && m[k].top >= m.headBottom - 1 && m[k].b
     await page.keyboard.press('Enter');
     const dup = await until(form, (v) => !!v.err);
     check('D: Return in Path under a registered name: the form stays and says why', dup.open && dup.err === 'duplicate name: grafana', JSON.stringify(dup));
+    // Item 312: the reason is above the keyboard, not under it.
+    await sleep(200);
+    const seen = await page.evaluate(() => {
+      const e = document.querySelector('webtmux-sidebar').shadowRoot.querySelector('.svc-err');
+      const q = e.getBoundingClientRect();
+      return { top: q.top, bottom: q.bottom };
+    });
+    check('D: the refusal is fully above the keyboard (312)', seen.top >= 0 && seen.bottom <= KB_TOP, JSON.stringify({ seen, KB_TOP }));
     await fill('x1', '18799');
     await focus(page, '.svc-in-path');
     await page.keyboard.press('Enter');
