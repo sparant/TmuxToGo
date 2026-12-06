@@ -243,7 +243,7 @@ async function session(browser, { hosted }) {
   }
   async function viaRecents(b) {
     const i = await page.evaluate((id) => window.splitManager.toolbar.recent.findIndex((e) => e.id === id), b);
-    const pt = await page.evaluate((k) => {
+    const aim = () => page.evaluate((k) => {
       // The tab's name, not its middle: the × sits at the tab's end, and a narrow tab's
       // middle can be on it.
       const el = window.splitManager.toolbar.shadowRoot.querySelectorAll('.rtab:not(.spare)')[k]?.querySelector('.tab .wname');
@@ -255,7 +255,15 @@ async function session(browser, { hosted }) {
       const r = el.getBoundingClientRect();
       return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
     }, i);
-    return hit(i >= 0 ? pt : null);
+    let pt = i >= 0 ? await aim() : null;
+    // A mouse gets there first and then aims: the tab it rested on before gives up its
+    // hover ×, and the tabs after it move left under a point measured earlier.
+    if (pt && !hosted) {
+      await page.mouse.move(pt.x, pt.y);
+      await sleep(150);
+      pt = await aim();
+    }
+    return hit(pt);
   }
   async function viaNextWindow() {
     await page.keyboard.down('Control');
