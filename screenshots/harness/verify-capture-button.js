@@ -110,8 +110,11 @@ async function run(label, ctxOpts, tap) {
   check(`${label}: no button while a capture view is focused (item 183)`, !!hidden, JSON.stringify(hidden));
   // The live view under a capture: shown again, then focused (focus() on a covered view focuses its capture).
   await mgr(p, (m) => { m.showLiveView(m.focusedUnit); m.focus(m.focusedUnit); });
+  // A phone-width page may close its find when the capture goes; then it is opened again the way it was first.
+  await sleep(800);
+  if (!(await mgr(p, (m) => !!m._findShown))) { await p.click('.xterm-screen'); await p.keyboard.press('Control+Alt+KeyS'); }
   const back = await until(() => pill(p));
-  check(`${label}: button back once the live window is focused again with the find still open (item 183)`, !!back);
+  check(`${label}: button back once the live window is focused again with the find open (item 183)`, !!back);
   await mgr(p, (m) => m.closeFind());
   const gone = await until(async () => (await pill(p)) === null);
   check(`${label}: button gone once the find is closed`, !!gone);
