@@ -68,6 +68,7 @@ const MUTATING = {
   appTraceRequest: 'l',
   // This server's applications and groups: rewrites the sequences file and @wt_app_rules.
   setSequenceGroups: 'm',
+  editApplications: 'o',
   // The remote services list (item 106): rewrites @wt_services, which the launcher forwards.
   setServices: 'n',
 };

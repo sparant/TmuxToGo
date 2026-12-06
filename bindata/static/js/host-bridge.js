@@ -134,7 +134,7 @@ import { createLadderBridge } from './ladder-bridge.js';
 import { setDriven, isDriven, onSocketClosed } from './link-driven.js';
 import { findKeep, FIND_KEEP_FEATURE } from './find-keep.js';
 import { proseMode } from './prose-mode.js';
-import { appList, isMonoProse, PROSE_CHOICES } from './applications.js';
+import { appList, isMonoProse, editsArg, PROSE_CHOICES } from './applications.js';
 import { toRef, parse as parseRef, INSTANCE, SERVICE } from './item-ref.js';
 import { instanceItem } from './view-item.js';
 // The focused terminals' resizes seen (xterm's onResize, terminal-unit.js): state.findKeep.resizes.
@@ -591,9 +591,10 @@ const sequenceGroupsField = (manager) => {
 
 // Feature applicationsSettings (item 302): with the profile field applicationsSettings,
 // state.applications is the one list of applications (applications.js appList: built-ins
-// first, the person's own, the running one marked) and setApplicationProse sets one's override.
+// first, the person's own, the running one marked), setApplicationProse sets one's override
+// and editApplications({ edits }) sends single changes (applications.js, EDIT_OPS).
 export const APPLICATIONS_FEATURE = 'applicationsSettings';
-export const APPLICATIONS_COMMANDS = Object.freeze(['setApplicationProse']);
+export const APPLICATIONS_COMMANDS = Object.freeze(['setApplicationProse', 'editApplications']);
 const applicationsField = (manager) => {
   const l = manager?.focusedUnit?.layout;
   if (!l) return {};
@@ -1624,6 +1625,12 @@ export function createHostBridge({
           const a = applicationProseArg(args);
           if (profile.applicationsSettings !== true || !a || typeof manager.setApplicationProse !== 'function') return false;
           return manager.setApplicationProse(a.key, a.prose) === true;
+        }
+        case 'editApplications': {
+          // Feature applicationsSettings: single changes of this server's applications (a write).
+          const edits = editsArg(args?.edits);
+          if (profile.applicationsSettings !== true || !edits || typeof manager.saveApplications !== 'function') return false;
+          return manager.saveApplications(edits) === true;
         }
         case 'setSequenceGroups': {
           // Feature sequenceGroups: replace this server's applications and groups (a write).

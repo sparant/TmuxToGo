@@ -4564,10 +4564,13 @@ export class SplitManager {
     return typeof a?.key === 'string' && a.key ? { key: a.key, label: a.label || a.key } : null;
   }
 
-  // Save the layer (a write; every device gets it back on the layout push). True when sent.
-  saveApplications(layer) {
-    if (!layer || this.readOnly) return false;
-    return this.hostSetSequenceGroups(layer);
+  // Send edits of this server's applications (applications.js: one change each, applied to
+  // what the machine holds then; a write; every device gets the result on the layout push).
+  // True when sent.
+  saveApplications(edits) {
+    if (!edits || this.readOnly) return false;
+    const unit = this.focusedUnit && this.focusedUnit.isConnected() ? this.focusedUnit : this.units.find((u) => u.isConnected());
+    return !!unit && unit.sendMessage(MSG.TmuxEditApplications, JSON.stringify({ edits })) !== false;
   }
 
   // The bridge command setApplicationProse: one application's override ('follow' | 'mono').

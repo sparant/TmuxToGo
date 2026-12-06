@@ -1342,6 +1342,7 @@ WebTmux extends the gotty protocol with tmux-specific message types:
 - `X` TmuxSetSessionCmds — a session's new-window menu (`@wt_newcmds`)
 - `Y` / `Z` TmuxFindRequest / TmuxFindReveal — read a buffer to search it; scroll to and highlight a match
 - `a` TmuxReaderRequest — read a buffer for a scrollback reader (or a mark)
+- `o` TmuxEditApplications — single changes of this server's applications (*Saving applications*)
 
 **Server -> Client:**
 
@@ -1570,8 +1571,17 @@ place to manage them: the built-in recognised applications (Claude, Codex, Gemin
 marked, not deletable) and your own (add, rename, delete), the running one marked. For each: how it is
 recognised (patterns, one per line, with a test against the current command line; needs `-w`), its sequence
 groups (on/off and order, over this machine's `seqGroups`), suggestions in Compose, and **Always
-monospace**. All of it is this server's layer above, saved with the same write as `setSequenceGroups`. A
-built-in given a setting is stored as an entry with its key and no patterns.
+monospace**. All of it is this server's layer above. A built-in given a setting is stored as an entry with
+its key and no patterns.
+
+*Saving applications.* Each change is sent as that change, never as the layer (`TmuxEditApplications`,
+`o`, needs `-w`: `{"edits":[{"op","key",…}]}`, `pkg/tmux/appedit.go`) and applied to what the file holds
+then, so two quick changes, or two devices, never replace each other. The ops: `add` (`name`), `delete`,
+`name` (`""` removes it), `match`, `group` (`id`, `on`), `order` (`ids`), `move` (`id`, `by` ±1),
+`suggestions` (`on`), `prose` (`"mono"` | `"follow"`). A change of an application without an entry makes
+one only with `create: true` (a built-in or the running one), so a delete wins. Writes of the settings file
+are ordered between webtmux processes by lock files beside it. `setSequenceGroups` (a host's sequence
+editor) still replaces the whole layer.
 
 *Smart text* (the prose font) has **one switch**: on by default (🖱 menu, ⋯ tools *Aa*, ⌃⌥T, `?prose=0/1`);
 off is monospace everywhere, whatever any application says. With it on, the focused pane's application
@@ -2073,9 +2083,10 @@ in its order (built-ins, then the file's own, then the running one if it is neit
 running }]`. It describes **this server's** layer (an app's own layer is not in it). The command
 `setApplicationProse({ key, prose: 'follow' | 'mono' })` sets one application's override (a write; true
 when sent; the change comes back in the state); a built-in or running application without an entry gets
-one. Without the field there is no `applications` and the command is refused. Add, rename, delete,
-patterns, groups and suggestions go through `setSequenceGroups` as before (`prose` in it:
-`'mono'`/`false` sets, `null`/`'follow'` removes, left out keeps).
+one. `editApplications({ edits })` sends single changes (add, rename, delete, patterns, groups,
+suggestions; *Saving applications*, above). Without the field there is no `applications` and both commands
+are refused. `setSequenceGroups` still replaces the layer (`prose` in it: `'mono'`/`false` sets,
+`null`/`'follow'` removes, left out keeps).
 
 **Two-finger swipes** (feature `twoFingerSwipe`, still `bridge: 2`). Turned on by the profile
 field `twoFingerSwipe: true` (the host's Settings switch; anything else is off, and the page

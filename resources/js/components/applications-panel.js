@@ -4,7 +4,7 @@
 // sequence groups, suggestions in Compose, and the one prose override, Always monospace.
 //
 // The data is this server's layer (applications.js), read from the focused terminal's layout
-// and saved with SplitManager.saveApplications; every change comes back on the layout push.
+// and saved change by change with SplitManager.saveApplications; each comes back on the layout push.
 // The command line is asked for only when the person presses Test (or Save on patterns), is
 // shown here and kept nowhere else.
 //
@@ -174,9 +174,9 @@ class WebtmuxApplications extends LitElement {
 
   _layer() { return this.manager?.applicationsLayer?.() || { applications: [] }; }
 
-  _save(layer) {
-    if (!layer) { this.message = 'Not saved: that is not allowed.'; return false; }
-    const ok = this.manager?.saveApplications?.(layer) === true;
+  _save(edits) {
+    if (!edits) { this.message = 'Not saved: that is not allowed.'; return false; }
+    const ok = this.manager?.saveApplications?.(edits) === true;
     // Not sent: nothing will come back, so every box goes back to what is stored.
     if (!ok) for (const el of this.renderRoot.querySelectorAll('input[data-on]')) el._stands = null;
     this.message = ok ? '' : (this.manager?.readOnly ? READ_ONLY : 'Not saved: the terminal is not connected.');
@@ -215,15 +215,15 @@ class WebtmuxApplications extends LitElement {
   }
 
   _rename(r, name) {
-    const layer = rename(this._layer(), r.key, name);
+    const edits = rename(this._layer(), r.key, name);
     // The name the layout will carry (empty on a built-in: its own).
-    if (this._save(layer)) this._savedName = String(name).trim() || BUILTIN_APPS.find((b) => b.key === r.key)?.name;
+    if (this._save(edits)) this._savedName = String(name).trim() || BUILTIN_APPS.find((b) => b.key === r.key)?.name;
   }
 
   _add() {
     const made = addApp(this._layer(), this.newName);
     if (!made) { this.message = 'Give the application a name (at most 40 characters).'; return; }
-    if (this._save(made.layer)) { this._select(made.key); this.newName = ''; }
+    if (this._save(made.edits)) { this._select(made.key); this.newName = ''; }
   }
 
   _delete(row) {
