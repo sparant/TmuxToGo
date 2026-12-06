@@ -2677,6 +2677,21 @@ Code: `resources/js/host-bridge.js`, the entry points in `split-manager.js` (`pa
   turns it on; left out, or `false`, the page pastes as before. Never before `hello`. Since
   `setProfile` replaces the whole profile, send it in every profile while the host wants it.
 
+**Pictures from the host** (feature `pasteImage`, still `bridge: 2`). For a host that reads a
+picture itself (its clipboard, its photo picker) and wants it pasted as a pasted image is
+pasted in the browser. Code: `resources/js/host-bridge.js`, `SplitManager.hostPasteImage`,
+`image-paste.js`.
+
+- *Discovery.* `hello.features` has `pasteImage`, `hello.commands` ends with `pasteImage`.
+- *`command('pasteImage', { id, type, data, draft })`*: `type` is `image/png`, `image/jpeg`,
+  `image/gif` or `image/webp`, `data` the file in base64, `id` a string of at most 64. The
+  picture is uploaded to the machine tmux runs on (`POST paste/image`, 32 MB at most) and its
+  path pasted, bracketed, into the pane focused when asked. With `draft: true` nothing is
+  typed. `true` when taken; `false` for a bad argument or before the page is up.
+- *The answer*, once per command taken: `{ "type": "pasteImageResult", "id", "ok": true,
+  "text": "/…/paste-….png " }` (`text` is what was, or with `draft` is to be, pasted) or
+  `{ …, "ok": false, "error": "<reason>" }`. The page shows no notice of its own.
+
 **Find driven by the host** (feature `hostFind`, still `bridge: 2`). For a host that draws
 the find field itself (the iPhone app's compose bar in find mode) and drives the page's find
 in scrollback: the same search, highlight and reveal as the page's own find field, with no
