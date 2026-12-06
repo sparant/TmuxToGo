@@ -155,6 +155,23 @@ export function stripPans({ hosted = false, touchOnly = false } = {}) {
   return !!hosted || !!touchOnly;
 }
 
+// ---- the armed tab in a narrow cell (item 304) ---------------------------------------
+//
+// An armed tab draws its grip, its body and its × side by side. A page of narrow cells
+// (several tabs per page on a narrow strip) cannot hold the three: the × ran out of its
+// cell and the next tab was drawn over it, so it could not be tapped. An armed tab is
+// therefore never narrower than ARMED_TAB_MIN (30 px grip, 44 px body, 30 px ×, gaps);
+// in a narrower cell it lies over its neighbour, shifted to stay inside the strip.
+export const ARMED_TAB_MIN = 112;
+
+// How far (<= 0, px) to move a tab `width` wide that starts at `left` so that it ends
+// inside the view; never further than the view's left edge.
+export function armedShift({ left, width, viewLeft, viewRight }) {
+  const over = left + width - viewRight;
+  if (!(over > 0)) return 0;
+  return -Math.max(0, Math.min(over, left - viewLeft));
+}
+
 // ---- tabs per page and tabs kept (item 294) ----------------------------------------
 //
 // One number did two jobs on a panning strip: how many tabs are on screen at once and

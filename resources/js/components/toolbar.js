@@ -94,7 +94,7 @@ import {
 import {
   clampRecentsMax, fitTabCount, stripEdges, RECENTS_MIN, RECENTS_MAX, recentsPrefs, clampKept, clampPerPage, PER_PAGE_MIN, PER_PAGE_MAX,
   RECENT_DRAG_TYPE, recentDragPayload, parseRecentDrag,
-  stripTrack, coverTrack,
+  stripTrack, coverTrack, ARMED_TAB_MIN, armedShift,
 } from '../recents-strip.js';
 import { labelPrefs, windowLabel, windowTitle } from '../window-label.js';
 import { KIND, kindOf, kindTraits, itemTitle, holdStands } from '../view-item.js';
@@ -581,8 +581,9 @@ class WebtmuxToolbar extends LitElement {
     .tabs-grid .rtab .wname { min-width: 0; }
     .tabs-grid .rtab .wt-grip, .tabs-grid .rtab .tap-close { min-width: 30px; }
     /* The armed tab keeps its cell: its grip and × take the room of its dot and badge
-       (the hint beside it says both), and its button gives the rest to the name. */
-    .tabs-grid .rtab.armed { gap: 3px; }
+       (the hint beside it says both), and its button gives the rest to the name. In a cell
+       too narrow for the three it lies over its neighbour (_placeArmedTab), opaque. */
+    .tabs-grid .rtab.armed { gap: 3px; position: relative; z-index: 2; background: var(--wt-c-16213e, #16213e); }
     .tabs-grid .rtab.armed .work, .tabs-grid .rtab.armed .work-age { display: none; }
     .tabs-grid .rtab .tab { padding-left: 8px; padding-right: 8px; }
     .tabs-grid .strip-more { margin: 0 auto; }
@@ -3873,6 +3874,27 @@ class WebtmuxToolbar extends LitElement {
     }
   }
 
+  // The panned strip's armed tab is at least ARMED_TAB_MIN wide and stays inside the
+  // strip (recents-strip.js, item 304). Lit reuses tab elements, so every other tab is
+  // put back to its cell.
+  _placeArmedTab() {
+    if (!this._grid) return;
+    const armed = this._tapKey ? this._tabEl(this._tapKey) : null;
+    for (const t of this.renderRoot.querySelectorAll('.tabs-grid .rtab')) {
+      t.style.marginLeft = '';
+      t.style.minWidth = t === armed ? `${ARMED_TAB_MIN}px` : '';
+    }
+    const cell = armed?.closest('.tg-cell');
+    if (!cell) return;
+    const c = cell.getBoundingClientRect();
+    const width = armed.getBoundingClientRect().width;
+    if (width <= c.width + 0.5) return;
+    const view = this._grid.scroller.getBoundingClientRect();
+    const inset = this._stripInset();
+    const shift = armedShift({ left: c.left, width, viewLeft: view.left + (inset.lead || 0), viewRight: view.right - (inset.trail || 0) });
+    if (shift) armed.style.marginLeft = `${shift}px`;
+  }
+
   // The entry a tab stands for, by key or by its element (tabs are drawn in order).
   _entry(key) { return this.recent.find((w) => this._key(w) === key) || null; }
   _entryOfTab(rtab) {
@@ -4037,6 +4059,7 @@ class WebtmuxToolbar extends LitElement {
     clearTimeout(this._retipTimer);
     this._retipTimer = setTimeout(() => {
       if (!this._tapKey || this._grid?.pressing) return;
+      this._placeArmedTab();
       const tabs = this.renderRoot?.querySelector('.tabs');
       const i = this.recent.findIndex((x) => this._key(x) === this._tapKey);
       const el = i >= 0 ? tabs?.querySelectorAll('.rtab:not(.spare)')[i] : null;
@@ -4757,6 +4780,7 @@ class WebtmuxToolbar extends LitElement {
     // The host bridge's state watch (host-bridge.js); unset without a host.
     this.onHostUpdate?.(changed);
     this._syncStripGrid();
+    this._placeArmedTab();
     this._observeStrip();
     this._fitFind();
     this._fitTools();
