@@ -239,6 +239,9 @@ func (wt *WebTTY) handleBufferAction(payload []byte) error {
 	}
 	if wt.tmuxCtrl != nil {
 		_ = wt.tmuxCtrl.RefreshLayout()
+		// Buffers and the ring's options are shared: the other connections here need
+		// not wait for tmux's once-a-second checks (item 304; events.go).
+		tmux.NudgeWatchers()
 	}
 	return wt.SendTmuxLayout()
 }
