@@ -2967,7 +2967,9 @@ export class SplitManager {
           previewing: (it) => !!markIdOf(it) && this._markPreview?.id === markIdOf(it),
           pick: (it, { focus }) => this.chooseMark(markIdOf(it), { focus }),
           showQuiet: (it) => this.jumpToMark(markIdOf(it), { quiet: true }),
-          live: (it) => !!this.marks?.get(markIdOf(it)),
+          // Kept until the first layout has brought tmux's marks (_syncMarks): other
+          // loads redraw the strip sooner (item 304).
+          live: (it) => !this._marksReady || !!this.marks?.get(markIdOf(it)),
         },
         [KIND.CLIP]: {
           preview: (it, { immediate }) => this.hoverBuffer(clipIdOf(it), { now: immediate }),
