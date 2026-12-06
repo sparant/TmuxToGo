@@ -962,8 +962,26 @@ func (c *Controller) SelectWindow(windowID string) error {
 	idx, ok := c.windowIndex(windowID)
 	if !ok {
 		// Stale cache — refresh once and retry the lookup.
-		c.RefreshLayout()
+		rerr := c.RefreshLayout()
 		idx, ok = c.windowIndex(windowID)
+		if !ok && rerr != nil {
+			// The refresh itself failed (the session it listed is gone or mid-
+			// destruction), so the cache is the OLD session's list and says nothing
+			// about this window. That is a tmux failure, not "not in your session":
+			// report it as one (the client refreshes its layout and the person can
+			// retry) rather than a refusal that blames the window.
+			log.Printf("select window %s: layout refresh failed on session %q: %v", windowID, c.session(), rerr)
+			return fmt.Errorf("select window %s: could not read this pane's window list: %w", windowID, rerr)
+		}
+		if !ok {
+			c.layoutMu.RLock()
+			n := 0
+			if c.layoutCache != nil {
+				n = len(c.layoutCache.Windows)
+			}
+			c.layoutMu.RUnlock()
+			log.Printf("select window %s refused: not among the %d windows of session %q", windowID, n, c.session())
+		}
 	}
 	if !ok {
 		return fmt.Errorf("%w: %s is not in this pane's window list (it may have closed, "+

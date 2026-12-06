@@ -394,3 +394,22 @@ func TestSelectWindowRefusesAWindowThatIsNotOurs(t *testing.T) {
 		t.Fatalf("selecting our own window broke: %v", err)
 	}
 }
+
+// A refresh that FAILS leaves the cache at the previous session's list; the miss
+// that follows is then a tmux failure, not a refusal naming the window.
+func TestSelectWindowReportsAFailedRefreshNotARefusal(t *testing.T) {
+	f := twoSessionServer()
+	c := newControllerWithRunner("dev", false, "", f.run)
+	if err := c.RefreshLayout(); err != nil {
+		t.Fatalf("RefreshLayout: %v", err)
+	}
+	f.fail = map[string]error{"list-windows": errors.New("can't find session")}
+	before := f.count("select-window")
+	err := c.SelectWindow("@99")
+	if err == nil || errors.Is(err, ErrRefused) {
+		t.Fatalf("want a plain failure naming the refresh, got %v", err)
+	}
+	if f.count("select-window") != before {
+		t.Errorf("select-window sent although the list was unreadable: %v", f.calls)
+	}
+}
