@@ -455,8 +455,8 @@ async function main() {
     lone.shown === false && JSON.stringify(lone.frames) === JSON.stringify(lone.keys), JSON.stringify(lone));
   await mgr(() => document.activeElement?.blur());
   await sleep(300);
-  const away = await framed();
-  check('…and with the keys elsewhere the lone view has no frame', away.every((f) => !f), JSON.stringify(away));
+  const unringed = await framed();
+  check('…and with the keys elsewhere the lone view has no frame', unringed.every((f) => !f), JSON.stringify(unringed));
 
   await browser.close();
   const bad = results.filter((r) => !r.ok);
