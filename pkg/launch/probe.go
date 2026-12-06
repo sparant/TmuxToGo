@@ -106,13 +106,17 @@ elif command -v wget >/dev/null 2>&1; then p DOWNLOADER wget
 else p DOWNLOADER ""; fi
 for f in $(ls -t "$HOME/.cache/webtmux" 2>/dev/null); do p CACHE "$f"; done
 if [ -n "$wtl_tmux" ]; then
+  # tmux 3.4 prints a backslash before $name in what it prints (session names
+  # included); ask the server whether it does, and undo it for it only.
+  wtl_unesc() { cat; }
+  if [ "$("$wtl_tmux" display-message -p '$a' 2>/dev/null)" = '\$a' ]; then wtl_unesc() { sed 's/\\\$\([A-Za-z_{]\)/$\1/g'; }; fi
   "$wtl_tmux" list-sessions -F '#{session_windows} #{session_attached} #{session_activity} #{session_name}' 2>/dev/null \
-    | while read -r s; do p SESSION "$s"; done
+    | wtl_unesc | while read -r s; do p SESSION "$s"; done
   # Grouped sessions: a webtmux split region or independent view (web-…, made by
   # attach-web.sh with destroy-unattached) is in its base session's group under
   # a name of its own. They are views of a session, never one to attach to.
   "$wtl_tmux" list-sessions -F '#{session_grouped}|#{session_group}|#{session_name}' 2>/dev/null \
-    | while read -r s; do p SESSIONGROUP "$s"; done
+    | wtl_unesc | while read -r s; do p SESSIONGROUP "$s"; done
 fi
 p LINGER "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || true)"
 p KILLUSER "$(grep -hs '^[[:space:]]*KillUserProcesses' /etc/systemd/logind.conf /etc/systemd/logind.conf.d/*.conf 2>/dev/null | tail -1)"
@@ -120,8 +124,16 @@ p SELFPIDNS "$(readlink /proc/self/ns/pid 2>/dev/null || true)"
 p SELFNETNS "$(readlink /proc/self/ns/net 2>/dev/null || true)"
 if command -v pgrep >/dev/null 2>&1; then
   pids=$(pgrep -u "$(id -u)" '^webtmux' 2>/dev/null || true)
-else
+elif command -v ps >/dev/null 2>&1; then
   pids=$(ps -eo pid=,comm= 2>/dev/null | awk '$2 ~ /^webtmux/{print $1}')
+else
+  # No procps at all (a minimal container): read the process list from /proc.
+  pids=""
+  for d in /proc/[0-9]*; do
+    case "$(cat "$d/comm" 2>/dev/null)" in
+      webtmux*) [ "$(stat -c %u "$d" 2>/dev/null)" = "$(id -u)" ] && pids="$pids ${d#/proc/}" ;;
+    esac
+  done
 fi
 for pid in $pids; do
   [ -r "/proc/$pid/cmdline" ] || continue

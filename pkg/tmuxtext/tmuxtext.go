@@ -4,6 +4,7 @@ package tmuxtext
 import (
 	"encoding/json"
 	"regexp"
+	"strings"
 )
 
 // tmux 3.4 prints a '\' before every '$' that starts a name or "${", in what
@@ -22,4 +23,25 @@ func JSON(printed string) string {
 		return s
 	}
 	return printed
+}
+
+// Printed undoes tmux 3.4's escaping in anything a client printed: it put one '\'
+// before every '$name' / '${', so a window name, session name, pane title, path,
+// start command or hook command read back changed (item 313). Call it only on a
+// server that does this (Escapes tells); on any other a stored "\$x" would lose
+// its backslash.
+func Printed(printed string) string {
+	if !strings.Contains(printed, "\\$") {
+		return printed
+	}
+	return printedDollar.ReplaceAllString(printed, "$$$1")
+}
+
+// Probe is the argument list of a command whose printed answer tells whether the
+// server escapes: "$a" printed back.
+var Probe = []string{"display-message", "-p", "$a"}
+
+// Escapes reports, from the answer to Probe, that this server prints '\$name'.
+func Escapes(probeAnswer string) bool {
+	return strings.TrimRight(probeAnswer, "\n") == "\\$a"
 }

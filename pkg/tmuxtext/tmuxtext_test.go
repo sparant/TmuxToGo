@@ -18,3 +18,20 @@ func TestJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestPrintedAndEscapes(t *testing.T) {
+	for _, tc := range []struct{ printed, want string }{
+		{`w\$HOME \${X} \$_y $1 $ $é`, `w$HOME ${X} $_y $1 $ $é`},
+		{`a\\$b`, `a\$b`},
+		{`$\$ab`, `$$ab`},
+		{`none`, `none`},
+		{``, ``},
+	} {
+		if got := Printed(tc.printed); got != tc.want {
+			t.Errorf("Printed(%q) = %q, want %q", tc.printed, got, tc.want)
+		}
+	}
+	if !Escapes("\\$a\n") || Escapes("$a\n") || Escapes("") {
+		t.Error("Escapes: only the escaped answer counts")
+	}
+}

@@ -866,7 +866,12 @@ const ping = (port) => new Promise((resolve) => {
     check('298: a screen change without a reload updates the bar', await waitFor(async () => (await fx()).addr === '/spa/two', 4000) !== null && loads === n, JSON.stringify(await fx()));
     await cover('.svc-back');
     check('298: …and ◀ goes back from it', await waitFor(() => at() === `http://127.0.0.1:${L}/next`, 5000) !== null, at());
-    await sleep(600);
+    // The bar judges "left the service" by comparing the launcher's count of screen loads with the
+    // one it noted at the load before (cover.loads). That note is made when the answer to the last
+    // load arrives, and an answer overtaken by a newer load is dropped. So go away only once the note
+    // equals the count: a fixed pause here made this check fail whenever the answer was late.
+    check('298: the bar has noted the stub\'s load count before the screen goes away',
+      await waitFor(() => p4.evaluate((n) => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover').loads === n, loads), 6000) !== null, `${loads}`);
     await frameOf().evaluate(() => { location.href = 'http://127.0.0.1:18192/away'; });
     check('298: a screen the launcher never saw: "This link left the service" in the bar, with Open in browser and Back',
       await waitFor(async () => /This link left the service ?Open in browser ?Back/.test((await fx()).left), 6000) !== null, JSON.stringify(await fx()));

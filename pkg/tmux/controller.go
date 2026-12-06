@@ -1916,11 +1916,45 @@ func execTmux(socket string, stdin io.Reader, args ...string) (string, error) {
 	if socket != "" {
 		base = append(base, "-S", socket)
 	}
-	cmd := exec.Command("tmux", append(base, args...)...)
-	cmd.Stdin = stdin
-	output, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("tmux command failed: %w", err)
+	run := func(stdin io.Reader, args ...string) (string, error) {
+		cmd := exec.Command("tmux", append(base, args...)...)
+		cmd.Stdin = stdin
+		output, err := cmd.Output()
+		if err != nil {
+			return "", fmt.Errorf("tmux command failed: %w", err)
+		}
+		return string(output), nil
 	}
-	return string(output), nil
+	out, err := run(stdin, args...)
+	if err != nil || !strings.Contains(out, "\\$") {
+		return out, err
+	}
+	// tmux 3.4 prints a '\' before '$name' in everything it prints (item 313).
+	// Asked of the server itself, once per socket, not read from a version string.
+	if printsEscapedDollar(socket, func() (string, error) { return run(nil, tmuxtext.Probe...) }) {
+		out = tmuxtext.Printed(out)
+	}
+	return out, nil
+}
+
+var (
+	escapeProbeMu sync.Mutex
+	escapeProbed  = map[string]bool{}
+)
+
+// printsEscapedDollar caches the answer per socket path once the server has
+// answered; before that (no server yet) it says no and asks again next time.
+func printsEscapedDollar(socket string, probe func() (string, error)) bool {
+	escapeProbeMu.Lock()
+	defer escapeProbeMu.Unlock()
+	if v, ok := escapeProbed[socket]; ok {
+		return v
+	}
+	ans, err := probe()
+	if err != nil || ans == "" {
+		return false
+	}
+	v := tmuxtext.Escapes(ans)
+	escapeProbed[socket] = v
+	return v
 }
