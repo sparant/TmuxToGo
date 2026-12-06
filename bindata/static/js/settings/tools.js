@@ -110,7 +110,10 @@ export const TOOLS = Object.freeze([
       }),
     },
     {
-      id: 'tools.find', label: 'Find in capture', kind: 'action', scope: 'device', symbol: 'magnifyingglass',
+      id: 'tools.find',
+      // Item 323: the label says where it searches: the live screen, or a capture when one is focused.
+      label: (deps) => { const m = mOf(deps); return m?.readers?.includes?.(m.focusedView) ? 'Find in capture' : 'Find on screen'; },
+      kind: 'action', scope: 'device', symbol: 'magnifyingglass',
       form: 'find',
       // HANDLED BY THE HOST when it has `hostFind` (the iPhone app's own find field,
       // profile `hostFind: true`): splitManager.requestFind() asks the host (it posts

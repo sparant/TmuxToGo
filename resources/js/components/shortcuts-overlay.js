@@ -37,7 +37,7 @@ const GROUPS = [
       { keys: [...M, 'X'], desc: 'Close the focused view; the next view takes the focus (⌫ works too) — tmux ⌃b x' },
       { keys: [...M, '&'], desc: 'Kill the focused window, after asking (a window linked into other sessions is only unlinked from this one) — tmux ⌃b &' },
       { keys: [...M, '['], desc: 'Toggle copy / normal (scrollback) mode — tmux ⌃b [' },
-      { keys: [...M, 'S'], desc: 'Find in capture — the whole history, not just the screen. Type, then ⏎ / ↑ for older matches, ⇧⏎ / ↓ for newer; the pane scrolls there and tmux highlights it. Aa = match case, .* = regex, ▾ = every match. ✎ keeps a find highlighted in its own colour — up to six at once, in every view, in normal mode too. Esc = back to the terminal (again: close)' },
+      { keys: [...M, 'S'], desc: 'Find on screen (in a capture: Find in capture, all of it). Type, then ⏎ / ↑ for older matches, ⇧⏎ / ↓ for newer; the pane scrolls there and tmux highlights it. Aa = match case, .* = regex, ▾ = every match. ✎ keeps a find highlighted in its own colour — up to six at once, in every view, in normal mode too. Esc = back to the terminal (again: close)' },
       { keys: [...M, ']'], desc: 'Paste the focused copy buffer into the pane — tmux ⌃b ]' },
       { keys: [...M, 'R'], desc: 'Capture and View — a read-only capture of the focused pane’s whole history, shown in the pane’s place (split to see the live pane beside it). In a capture: a fresh capture of the same pane in its place; the old one stays in the sidebar’s list' },
       { keys: [...M, 'M'], desc: 'Mark a line of the scrollback: the cursor’s line in a live view, the line you clicked in a capture (m there too; [ / ] step between its marks). A mark stays with its window until its line leaves the buffer' },

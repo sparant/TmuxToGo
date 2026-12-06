@@ -302,3 +302,12 @@ test('Pinned bar position: a choice moves the bar through the setting\'s writer;
   assert.equal(s.run('tools.pinnedBar', 'middle'), false);
   assert.equal(s.run('tools.pinnedBar'), false, 'a choice is needed');
 });
+
+test('tools.find is named for what it searches: the screen, or a focused capture (item 323)', () => {
+  const { s, m } = make();
+  const label = () => s.snapshot().entries.find((e) => e.id === 'tools.find').label;
+  m.readers = []; m.focusedView = {};
+  assert.equal(label(), 'Find on screen');
+  const r = {}; m.readers = [r]; m.focusedView = r;
+  assert.equal(label(), 'Find in capture');
+});
