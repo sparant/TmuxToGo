@@ -979,7 +979,8 @@ class WebtmuxToolbar extends LitElement {
        fitted to what is left (see _fitStrip), so tabs that no longer fit queue
        behind the last one exactly as they do on a narrow window — rather than
        out of the buttons, which keep their places so a wheel notch that enters
-       copy mode never moves a button out from under the pointer. */
+       copy mode never moves a button out from under the pointer. Where the
+       strip has no more to give, the field leaves the row instead (see _fitFind). */
     .find {
       position: relative;
       flex: 0 1 auto;
@@ -994,6 +995,22 @@ class WebtmuxToolbar extends LitElement {
       border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 6px;
       font-family: var(--wt-ui-font);
+    }
+    /* THE FIND FIELD IN A CROWDED ROW (item 255; never under a host). It sits in the
+       row only while the row holds all of it beside a strip of one tab's room: the strip
+       gives way first (basis 0, so its tabs do not compete), then the input narrows.
+       Otherwise it hangs under the toolbar's left end (.hung), clear of the capture
+       pill at the terminal's right, and every button stays where it was. */
+    :host([find-inline]) > .tabs,
+    :host([find-inline]) > .tabs-grid { flex-basis: 0; min-width: 120px; }
+    :host([find-inline]) .find-q { min-width: 90px; }
+    .find.hung {
+      position: fixed;
+      left: 8px;
+      top: calc(var(--wt-toolbar-h, 44px) + var(--wt-host-inset-top, 0px) + 4px);
+      z-index: 80;
+      max-width: calc(100vw - 16px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
     }
     .find:focus-within { border-color: var(--wt-c-4a9eff, #4a9eff); }
     :host([copymode]) .find { border-color: var(--wt-c-f0a742, #f0a742); }
@@ -4668,7 +4685,7 @@ class WebtmuxToolbar extends LitElement {
     if (this._stripObserver || typeof ResizeObserver === 'undefined') return;
     const tabs = this.renderRoot?.querySelector('.tabs');
     if (!tabs) return;
-    const refit = () => { this._applyStrip(); this._fitTools(); this._fitStrip(); };
+    const refit = () => { this._applyStrip(); this._fitFind(); this._fitTools(); this._fitStrip(); };
     this._stripObserver = new ResizeObserver(refit);
     this._stripObserver.observe(tabs);
     // …and the window itself: a rotation or a native host's new layout (the web view
@@ -4681,6 +4698,23 @@ class WebtmuxToolbar extends LitElement {
     // The toolbar itself too: with the tools overflowing it the strip is already at
     // zero width, and stays there however the window is resized.
     this._stripObserver.observe(this);
+  }
+
+  // Does the row hold the whole find field? Asked afresh each time with the field put
+  // back in the row, so the answer depends on the widths alone and not on where it was
+  // before. It is held when its last button ends inside its box. Runs before _fitTools,
+  // which then judges the row without a hung field. A host's toolbar and the tray lay
+  // the field out themselves.
+  _fitFind() {
+    const find = this.renderRoot?.querySelector('.find');
+    const inRow = !!find && !this.hostProfile && !this._toolsTray;
+    if (this.hasAttribute?.('find-inline') !== inRow) this.toggleAttribute?.('find-inline', inRow);
+    find?.classList.remove('hung');
+    if (!inRow) return;
+    const close = find.querySelector('[aria-label="Close find"]');
+    if (!close || close.getBoundingClientRect().right <= find.getBoundingClientRect().right + 0.5) return;
+    this.toggleAttribute('find-inline', false);
+    find.classList.add('hung');
   }
 
   // Do the unfolded tools fit in the toolbar? Laid out in it, they cost about 520px
@@ -4724,6 +4758,7 @@ class WebtmuxToolbar extends LitElement {
     this.onHostUpdate?.(changed);
     this._syncStripGrid();
     this._observeStrip();
+    this._fitFind();
     this._fitTools();
     this._fitStrip();
     this._keepMenusOnScreen();
