@@ -19,6 +19,9 @@
 //   Part D — Return in the Path field saves: under a name already registered the form stays and
 //     says why (what a UI run saw on a remote that kept an earlier run's service); under a free
 //     name it saves and the form closes.
+//   Part E — a finger's tap on a field with the keyboard's space already known: the field is
+//     lifted, and the tap stays a tap on that field (the list moved under the finger inside the
+//     tap, its click landed on the list's bare background, and that closes the full-screen list).
 // BREAK=nolift serves field-lift.js with hostKeyboardSpace() always 0: part A must fail.
 //
 // Run exactly like run.sh does, with DRIVER=verify-service-form-keyboard.js.
@@ -223,6 +226,40 @@ const inView = (m, k, kbTop) => !!m[k] && m[k].top >= m.headBottom - 1 && m[k].b
     await page.keyboard.press('Enter');
     const free = await until(form, (v) => !v.open);
     check('D: Return in Path under a free name: saved, the form closes', !free.open, JSON.stringify(free));
+    await ctx.close();
+  }
+
+  // -- Part E: a finger's tap on a field, the keyboard's space known --
+  for (const [label, profile] of [
+    ['the keyboard down, its space known', { ...FULL, fieldKeyboard: KB }],
+    ['the keyboard up', { ...FULL, fieldKeyboard: KB, insets: { ...Z, bottom: KB } }],
+  ]) {
+    const { ctx, page } = await open(FULL);
+    // Placed before the space is known, so that nothing has lifted the field yet.
+    await setProfile(page, profile);
+    await page.evaluate(async (BOX_FN) => {
+      const sb = document.querySelector('webtmux-sidebar');
+      await sb.updateComplete;
+      const path = sb.shadowRoot.querySelector('.svc-in-path');
+      const box = eval(BOX_FN)(path);
+      const low = Math.min(box.getBoundingClientRect().bottom, window.innerHeight) - 6;
+      box.scrollTop += path.getBoundingClientRect().bottom - low;
+    }, BOX_FN);
+    const before = await measure(page);
+    const at = await page.evaluate(() => {
+      const q = document.querySelector('webtmux-sidebar').shadowRoot.querySelector('.svc-in-path').getBoundingClientRect();
+      return { x: q.left + 40, y: q.top + q.height / 2 };
+    });
+    await page.touchscreen.tap(at.x, at.y);
+    const state = () => page.evaluate(() => {
+      const sb = document.querySelector('webtmux-sidebar');
+      return { collapsed: sb.collapsed, active: sb.shadowRoot.activeElement?.className || null };
+    });
+    await sleep(500);
+    const st = await state();
+    const m = await measure(page);
+    check(`E (${label}): a tap on Path leaves the list open with Path focused`, !st.collapsed && st.active === 'svc-in-path', JSON.stringify({ st, at, before }));
+    check(`E (${label}): Path is above the keyboard's top`, !st.collapsed && m.path.bottom > 0 && m.path.bottom <= KB_TOP, JSON.stringify(m));
     await ctx.close();
   }
 

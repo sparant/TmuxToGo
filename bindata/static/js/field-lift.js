@@ -12,6 +12,11 @@
 // Again on every new profile ('webtmux-full-layout') while the field has focus, and for each
 // field focus moves to. The room goes when focus leaves the box's fields. No timers.
 //
+// A tap focuses its field on mousedown, before its mouseup and click: scrolling then moves the
+// box under the finger, the click lands on whatever slid there (the list's bare background, which
+// closes a full-screen list: empty-tap.js). So a focus taken during a press is lifted at that
+// press's click, when its target is already decided.
+//
 // Without a host (no profile) nothing is done: a desktop page is unchanged. Fields kept
 // in view another way carry data-wt-lift="own": the sidebar's renames (windows, sessions,
 // captures: sidebar.js _liftRename) and Exposé's filter (the host moves its panel above the
@@ -75,6 +80,8 @@ export function installFieldLift(profile, { win = globalThis.window, doc = globa
   if (!win || !doc?.addEventListener) return () => {};
   let focused = null;   // the lifted field that has focus
   let padded = null;    // { el, base, extra, prev, prevTransition }
+  let pressed = false;  // between a mousedown and its click
+  let owed = false;     // a focus taken during the press, its lift still to do
 
   const unpad = () => {
     const st = padded;
@@ -113,6 +120,14 @@ export function installFieldLift(profile, { win = globalThis.window, doc = globa
     const el = (typeof e.composedPath === 'function' ? e.composedPath()[0] : null) || e.target;
     if (!liftable(el)) { focused = null; unpad(); return; }
     focused = el;
+    if (pressed) owed = true;
+    else lift();
+  };
+  const onMouseDown = () => { pressed = true; };
+  const onPressEnd = () => {
+    pressed = false;
+    if (!owed) return;
+    owed = false;
     lift();
   };
   const onFocusOut = (e) => {
@@ -129,10 +144,17 @@ export function installFieldLift(profile, { win = globalThis.window, doc = globa
   doc.addEventListener('focusin', onFocusIn, true);
   doc.addEventListener('focusout', onFocusOut, true);
   win.addEventListener('webtmux-full-layout', lift);
+  // On the window, capturing: before anything that stops the event on its way (the form does).
+  win.addEventListener('mousedown', onMouseDown, true);
+  win.addEventListener('click', onPressEnd, true);
+  win.addEventListener('pointercancel', onPressEnd, true);
   return () => {
     doc.removeEventListener('focusin', onFocusIn, true);
     doc.removeEventListener('focusout', onFocusOut, true);
     win.removeEventListener('webtmux-full-layout', lift);
+    win.removeEventListener('mousedown', onMouseDown, true);
+    win.removeEventListener('click', onPressEnd, true);
+    win.removeEventListener('pointercancel', onPressEnd, true);
     unpad();
   };
 }

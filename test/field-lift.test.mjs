@@ -139,6 +139,21 @@ test('installFieldLift: the keyboard space arriving later (a new profile) lifts 
   h.stop();
 });
 
+test('installFieldLift: a tap\'s focus is lifted at its click, not under the finger', () => {
+  const { sb, field } = sidebar();
+  const f = field(600);
+  const h = harness({ insets: { bottom: 0 }, fieldKeyboard: 300 });
+  h.fire('mousedown');
+  h.fire('focusin', { target: f });
+  assert.equal(sb.scrollTop, 0, 'nothing moves while the press is on');
+  h.fire('click');
+  assert.ok(f.getBoundingClientRect().bottom <= 400, JSON.stringify(f.getBoundingClientRect()));
+  const g = field(900);
+  h.fire('focusin', { target: g });
+  assert.ok(g.getBoundingClientRect().bottom <= 400, 'a focus outside a press lifts at once');
+  h.stop();
+});
+
 test('installFieldLift: no host (no profile) changes nothing', () => {
   const { sb, field } = sidebar();
   const f = field(600);
