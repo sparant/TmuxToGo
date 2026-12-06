@@ -39,6 +39,7 @@
 import { screenPlan, fitRun, isDrawing, isWide, RECT_REASON } from './prose-classify.js';
 import { cellKnots, cellXAt, drawnXAt, MOUSE_EVENTS } from './prose-mouse.js';
 import { markdownRoles } from './prose-markdown.js';
+import { proseDrawing } from './prose-mode.js';
 
 export const PROSE_FONT = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 const HIDE = 'wt-prose-hide';
@@ -122,15 +123,16 @@ export class ProseLayer {
     for (const f of this._painted) { try { f(rows); } catch (e) { /* one listener must not stop the rest */ } }
   }
 
-  // What the layer is doing ({ on, reason, mono, proseRows, gliding }). When `on` flips (the layer
-  // came or went), the window hears 'webtmux-prose' { on }: a native host's state (host-bridge.js
-  // state.prose) follows.
+  // What the layer is doing ({ on, reason, mono, proseRows, gliding }). When prose comes or goes
+  // (proseDrawing flips: the layer, or a monospace gate under it), the window hears
+  // 'webtmux-prose' { on }: a native host's state (host-bridge.js state.prose) follows.
   get state() { return this._state; }
   set state(v) {
-    const was = !!this._state?.on;
+    const was = proseDrawing(this._state);
     this._state = v;
-    if (!!v?.on !== was && typeof window !== 'undefined' && typeof CustomEvent === 'function') {
-      try { window.dispatchEvent(new CustomEvent('webtmux-prose', { detail: { on: !!v?.on } })); } catch (e) { /* no window */ }
+    const is = proseDrawing(v);
+    if (is !== was && typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+      try { window.dispatchEvent(new CustomEvent('webtmux-prose', { detail: { on: is } })); } catch (e) { /* no window */ }
     }
   }
 

@@ -146,3 +146,7 @@ export function createProseMode({ storage = local, search, host = hostInit } = {
 }
 
 export const proseMode = createProseMode();
+
+// Is a layer in this state drawing prose? Not when it is off, nor when a gate keeps the whole
+// screen monospace ({ on: true, mono: true }: Always monospace, a full-screen program, splits).
+export const proseDrawing = (state) => !!(state?.on && !state.mono);

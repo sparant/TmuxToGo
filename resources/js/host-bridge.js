@@ -133,7 +133,7 @@ import { createFeedReconciler } from './view-feeds.js';
 import { createLadderBridge } from './ladder-bridge.js';
 import { setDriven, isDriven, onSocketClosed } from './link-driven.js';
 import { findKeep, FIND_KEEP_FEATURE } from './find-keep.js';
-import { proseMode } from './prose-mode.js';
+import { proseMode, proseDrawing } from './prose-mode.js';
 import { appList, isMonoProse, editsArg, PROSE_CHOICES } from './applications.js';
 import { toRef, parse as parseRef, INSTANCE, SERVICE } from './item-ref.js';
 import { instanceItem } from './view-item.js';
@@ -1952,8 +1952,8 @@ export function installHostBridge(win = globalThis) {
     // The other terminal and the two-views cap (SplitManager otherTerminal, setViewsCap).
     otherTerminal: true,
     // Prose text, the phone preview: the profile's proseText drives the switch; the state says
-    // whether the focused terminal's layer is drawing (ProseLayer.state.on).
-    prose: { mode: proseMode, state: (m) => ((m?.findReader || m?.focusedUnit)?.prose?.state?.on ? 'on' : 'off') },
+    // whether the focused terminal's layer is drawing prose (prose-layer.js proseDrawing).
+    prose: { mode: proseMode, state: (m) => (proseDrawing((m?.findReader || m?.focusedUnit)?.prose?.state) ? 'on' : 'off') },
   });
   onSocketClosed((u) => bridge.socketClosed(u));
   // A focused text field of a panel stays above the keyboard the profile reports (field-lift.js,
