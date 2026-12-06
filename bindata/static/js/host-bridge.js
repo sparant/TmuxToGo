@@ -309,6 +309,11 @@ export const PROSE_TEXT_FEATURE = 'proseText';
 // The page's one-line notices (a refusal, a read-only note) go to the host as `{ type: 'notice',
 // text }` when the profile asks (profile field hostNotice), and the toolbar draws no line (item 318).
 export const HOST_NOTICE_FEATURE = 'hostNotice';
+// state.landing (boolean): true from a socket close / reconnect until the view is settled (the
+// window the view returns to shown, the view return checked, the prose layer applied); and
+// state.shownWindow, for tests: the window the visible terminal draws (null while held hidden).
+// landing-state.js has the rule and every exit; README § Host bridge, state.landing.
+export const LANDING_FEATURE = 'landing';
 export const HOST_EXPOSE_FILTER_COMMANDS = Object.freeze(['exposeFilterOpen', 'exposeFilterSet', 'exposeFilterMove', 'exposeFilterAccept', 'exposeFilterClose']);
 // At most this many blocked rectangles are kept (the first ones that are valid).
 export const MAX_BLOCKED = 8;
@@ -318,7 +323,7 @@ const SIDES = ['top', 'right', 'bottom', 'left'];
 // none of them sends nothing (the activity spinner re-renders it constantly).
 export const STATE_SOURCES = Object.freeze([
   'copyMode', 'bufferCount', 'collapsed', 'toolsOpen', 'previewCount', 'previewHidden', 'linkState',
-  'linkMenuOpen', 'linkRetrying',
+  'linkMenuOpen', 'linkRetrying', 'landing', 'shownWindow',
 ]);
 
 export const DEFAULT_PROFILE = Object.freeze({
@@ -802,7 +807,7 @@ export function findHandler(win) {
 // page's hostInput flag the profile sets.
 export function createHostBridge({
   handler, init = null, schedule = (fn) => setTimeout(fn, 16), root = null, panels = null, input = null, flag = hostInput,
-  settings = null, theme = null, views = null, compose = false, hostFind = false, hostExposeFilter = false, hostNotice = false,
+  settings = null, theme = null, views = null, compose = false, hostFind = false, hostExposeFilter = false, hostNotice = false, landing = false,
   vp = pageViewProfile, otherTerminal = false, prose = null,
 }) {
   let manager = null;
@@ -837,6 +842,7 @@ export function createHostBridge({
   const findOn = hostFind === true;
   const exFilterOn = hostExposeFilter === true;
   const noticeOn = hostNotice === true;
+  const landingOn = landing === true;
   const otherOn = otherTerminal === true;
   // Feature proseText: `prose` is { mode (prose-mode.js), state() → 'on' | 'off' }.
   const proseOn = isObj(prose) && typeof prose.mode?.setHost === 'function';
@@ -890,6 +896,11 @@ export function createHostBridge({
     }
     // Feature proseText: the focused terminal's prose layer is drawing.
     if (proseOn) st.prose = proseState();
+    // Feature landing: see landing-state.js.
+    if (landingOn) {
+      st.landing = !!manager?.toolbar?.landing;
+      st.shownWindow = manager?.toolbar?.shownWindow || null;
+    }
     if (viewRev !== null) st.viewRev = viewRev;
     return st;
   };
@@ -1155,6 +1166,7 @@ export function createHostBridge({
     if (findOn && panels) hello.features.push(FIND_KEEP_FEATURE);
     if (exFilterOn) hello.features.push(HOST_EXPOSE_FILTER_FEATURE);
     if (noticeOn) hello.features.push(HOST_NOTICE_FEATURE);
+    if (landingOn) hello.features.push(LANDING_FEATURE);
     if (otherOn) hello.features.push(OTHER_TERMINAL_FEATURE, VIEW_OTHER_TERMINAL_FEATURE, VIEW_FOCUS_FEATURE);
     if (proseOn) hello.features.push(PROSE_TEXT_FEATURE);
     // Only a driven page says so (the app set `driven` in its init); the ladder's asks are there either way.
@@ -2017,6 +2029,8 @@ export function installHostBridge(win = globalThis) {
     hostExposeFilter: true,
     // The page's one-line notices (SplitManager showNotice, the webtmux-host-notice event).
     hostNotice: true,
+    // state.landing / state.shownWindow (TerminalUnit landingNow, SplitManager _refreshLanding).
+    landing: true,
     // The other terminal and the two-views cap (SplitManager otherTerminal, setViewsCap).
     otherTerminal: true,
     // Prose text, the phone preview: the profile's proseText drives the switch; the state says

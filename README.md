@@ -1781,6 +1781,21 @@ the profile, `none` for a region showing nothing, else `sidebar`, `preview` or `
 `reconnecting` (feature `reconnect`: a terminal's socket is being opened or retried — the
 page is working on it; `link` says `lost` for a closed socket meanwhile, as it always did, so
 a host draws reconnecting when this is `true` and red only for `lost` with this `false`),
+`landing` (feature `landing`; item 319): `true` from the moment a socket closes or a reconnect
+begins until the view is settled, then `false`. After a drop the page first paints the base session's
+current window and then hops or selects back to the view the person left, so a host cannot trust what
+is drawn (`mainWindow` names the target meanwhile). Settled is all of: the socket has opened and
+delivered its first layout (or its first output, on a server without tmux); the hop or select the
+reconnect asked for (or the view return's re-pick) has landed; the screen is no longer held hidden and
+no return is pending; the view-return check has run; and the prose layer has no paint pending for what
+is shown. Every path ends without a timer: no restore target (nothing to wait for); window or session
+gone from the layout (that goal is dropped); a refused select or hop (the error drops it); a command
+that never gets its layout (the Pong of a Ping sent after it drops it); the person picking a window
+meanwhile (settled at once); the socket closing again (stays `true` until the next settle). It is a
+latch: a settled view never goes `true` again except by a new close or reconnect. `shownWindow` (same
+feature, for tests): the id of the window the visible terminal draws, the layout's active window or the
+picture painted over it, and `null` while the screen is held hidden. Output follows the layout on the
+wire, so the window id is a beat ahead of its text,
 `statusOpen` (feature `statusOpen`: the status menu is open — whatever opened it, the
 `openStatus` command or the page's own gear; it closes by `openStatus` again, the gear, or a
 tap outside the menu; the page has no Escape key binding for it), `inputTarget` (version 2:

@@ -91,6 +91,7 @@ export class ProseLayer {
     this._theme = null;
     this._state = { on: false, reason: 'off' };
     this._painted = new Set();   // onPaint's listeners
+    this._settled = new Set();   // onSettle's listeners
     ensureStyle();
     this._subs = [
       terminal.onRender(() => {
@@ -119,6 +120,17 @@ export class ProseLayer {
   // went. For what is drawn over the text (highlight-layer.js). Returns the unsubscribe.
   onPaint(f) { this._painted.add(f); return () => this._painted.delete(f); }
 
+  // f() after a scheduled paint (refresh) has run: for a host's state.landing, which is not
+  // settled while a paint of the layer is pending (`busy`). Returns the unsubscribe.
+  onSettle(f) { this._settled.add(f); return () => this._settled.delete(f); }
+
+  // A paint is scheduled and has not run yet.
+  get busy() { return !!this._raf; }
+
+  _notifySettled() {
+    for (const f of this._settled) { try { f(); } catch (e) { /* one listener must not stop the rest */ } }
+  }
+
   _notify(rows) {
     for (const f of this._painted) { try { f(rows); } catch (e) { /* one listener must not stop the rest */ } }
   }
@@ -144,13 +156,13 @@ export class ProseLayer {
 
   refresh() {
     if (this._raf || typeof requestAnimationFrame !== 'function') return;
-    this._raf = requestAnimationFrame(() => { this._raf = 0; this._paint(); });
+    this._raf = requestAnimationFrame(() => { this._raf = 0; this._paint(); this._notifySettled(); });
   }
 
   dispose() {
     for (const s of this._subs) { try { s.dispose(); } catch (e) { /* gone */ } }
     try { this._unsubMode?.(); } catch (e) { /* gone */ }
-    if (this._raf) cancelAnimationFrame(this._raf);
+    if (this._raf) { cancelAnimationFrame(this._raf); this._raf = 0; }
     if (typeof window !== 'undefined') for (const t of MOUSE_EVENTS) window.removeEventListener(t, this._onMouse, true);
     this._mo?.disconnect();
     this._clear('disposed');

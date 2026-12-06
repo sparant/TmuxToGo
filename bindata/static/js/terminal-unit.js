@@ -68,6 +68,7 @@ import { tapRaisesKeyboard, tapAfterAside, programWantsMouse } from './tap-keybo
 import { cursorCell, cursorTarget, inTarget, stillCursorTap, tapGoesTo } from './cursor-tap.js';
 import { acceptsInput } from './stoplight.js';
 import { LandingHold, landingPending } from './landing-hold.js';
+import { LandingState } from './landing-state.js';
 
 // Which Option key is down (option-alt.js): one tracker for the page, fed by window
 // listeners in the capture phase (so a key pressed while the sidebar or a field had focus
@@ -428,6 +429,8 @@ export class TerminalUnit {
     // window it should show after a connect, its screen is hidden, so the window the attach
     // parked it on is never seen. Pings and Pongs are counted per socket for its end.
     this._land = new LandingHold();
+    // The honest boolean for a host (landing-state.js, bridge feature `landing`).
+    this._ls = new LandingState();
     this._pingsSent = 0;
     this._pongsSeen = 0;
 
@@ -681,6 +684,8 @@ export class TerminalUnit {
       webgl: () => !!this._wantsWebgl || !!this._webgl,
       plan: () => this._prosePlan(),
     });
+    // The prose layer's paint for what is shown has run: part of a settled landing.
+    this.prose.onSettle?.(() => this._pokeLanding());
     if (wantsWebgl) {
       import('@xterm/addon-webgl')
         .then(({ WebglAddon }) => { this._webgl = new WebglAddon(); this.terminal.loadAddon(this._webgl); })
@@ -2480,6 +2485,7 @@ export class TerminalUnit {
       if (this.primary) firstPaint()?.setPhase('tmux');
       // This socket's first layout decides whether the terminal is held (landing-hold.js).
       this._land.opened();
+      this._ls.opened();
       this._pingsSent = 0;
       this._pongsSeen = 0;
       // Send auth token + this unit's chosen tmux session (grouped split region,
@@ -2570,6 +2576,7 @@ export class TerminalUnit {
       // Who brings it back: the host's ladder when driven (reconnect(runId)); otherwise the
       // page's one recovery (page-recovery.js), which the owner hears of below. No timer here.
       this.restorePending = true;
+      this._ls.begin();
       if (standsDown()) notifySocketClosed(this);
       // Told before the owner decides: a closed socket with a retry coming is
       // "reconnecting", one the recovery has given up on is lost (link-status.js).
@@ -2593,6 +2600,7 @@ export class TerminalUnit {
     if (this.destroyed || this.isConnected()) return;
     if (this.ws && this.ws.readyState === WebSocket.CONNECTING) return;
     this.restorePending = true;
+    this._ls.begin();
     this.connect();
   }
 
@@ -2668,6 +2676,7 @@ export class TerminalUnit {
     this.link.closed();
     this._linkState = LOST;
     this.restorePending = true;
+    this._ls.begin();
     this.connect();
   }
 
@@ -2707,6 +2716,7 @@ export class TerminalUnit {
         // target's arriving under the hidden screen; either way the loading screen stays
         // until the landing ends (_landingChanged).
         this._land.output();
+        this._ls.output();
         const landing = this._land.hidden;
         // The real screen arriving long after a picture was painted ends it (the layout
         // that names its window ends it sooner).
@@ -2721,6 +2731,8 @@ export class TerminalUnit {
         this._lastPongAt = Date.now();
         this._pongsSeen += 1;
         this._landingChanged(this._land.pong(this._pongsSeen));
+        this._ls.pong(this._pongsSeen);
+        this._pokeLanding();
         this._settlePings({ ok: true });
         // Proof the server's input loop is still turning — see the liveness block
         // above. This is the ONLY frame that discharges an outstanding ask, and the
@@ -2775,6 +2787,13 @@ export class TerminalUnit {
         // owner's restore / split / view landing in dispatchLayoutUpdate): held until the
         // terminal shows where it is going (landing-hold.js).
         this._landingChanged(this._land.layout({ pending: this._landingPending() }));
+        this._ls.layout({
+          active: this.layout.activeWindowId,
+          session: this.layout.sessionBase || this.layout.sessionName || '',
+          windows: (this.layout.windows || []).map((w) => w.id),
+          sessions: (this.layout.sessions || []).map((x) => x.name),
+        });
+        this._pokeLanding();
         break;
 
       case MSG.TmuxViewInfo:
@@ -2833,6 +2852,8 @@ export class TerminalUnit {
         // swallowed: nothing changed, so the layout push that follows looks
         // identical to the one before it and says nothing at all.
         console.warn('tmux refused:', payload);
+        this._ls.refused();
+        this._pokeLanding();
         if (this.onNotice) this.onNotice(payload);
         break;
 
@@ -3165,6 +3186,7 @@ export class TerminalUnit {
         if (plan.hop && !plan.select && this.sharedSession) this._suppressAccessNext = true;
         if (plan.hop) this.switchSessionAs('restore', plan.hop);
         if (plan.select) this.selectWindowAs('restore', plan.select);
+        this._expectLanding({ window: plan.select, session: plan.hop });
         return;   // the resulting layout re-remembers the restored view
       }
     }
@@ -3295,6 +3317,7 @@ export class TerminalUnit {
   // observers. Used by the split manager when a region is closed.
   destroy() {
     this.destroyed = true;
+    this._ls.dispose();
     this._outbox?.clear();
     this._settleOpen({ ok: false, reason: 'destroyed' });
     this._settlePings({ ok: false, reason: 'destroyed' });
@@ -3337,6 +3360,7 @@ export class TerminalUnit {
   // window-move.js; on a shared session only the person's own action sends anything.
   selectWindowAs(why, windowId, { feed = false } = {}) {
     if (!mayMove({ move: 'select', why, shared: this.sharedSession })) return false;
+    this._landingMove(why, { window: windowId });
     // Any other way of moving the pane ends the feed's pending preview; the feed's own
     // select is no visit either (it is recorded when the pane is tapped into).
     // Moving on from a window the feed settled on records it first (it was being seen).
@@ -3454,6 +3478,7 @@ export class TerminalUnit {
   // Show `sessionName` in this terminal (its own client only), for a reason of window-move.js.
   switchSessionAs(why, sessionName) {
     if (!mayMove({ move: 'switch', why, shared: this.sharedSession })) return false;
+    this._landingMove(why, { session: sessionName });
     this._pageNavAt = Date.now();   // the page moved this pane (SplitManager._swapOnTmuxSwitch)
     // Any region may switch sessions. The backend switches only THIS pane's own
     // tmux client (-c <its tty>) and RE-GROUPS a split onto the target session
@@ -3557,6 +3582,52 @@ export class TerminalUnit {
       targetSession: this._targetSession,
     });
   }
+
+  // ----- state.landing (landing-state.js, item 319) -------------------------------
+  // The reconnect's landing (or a re-pick) was sent: it ends at its goal, or at the Pong of a
+  // Ping sent after it (every layout owed for the command comes before that Pong).
+  _expectLanding(goal) {
+    if (!goal.window && !goal.session) return;
+    let ping = 0;
+    if (this.isConnected()) { this.probeLink(); ping = this._pingsSent; }
+    this._ls.expect(goal, ping);
+  }
+
+  // A move of this pane by `why`: the reconnect's own is the plan's (_expectLanding); the view
+  // return's re-pick is one more landing; anything else is the person moving the view.
+  _landingMove(why, goal) {
+    if (why === 'restore') return;
+    if (why === 'repick') {
+      // Merged with a goal still open (a hop and its select are two commands).
+      const g = this._ls.goal;
+      this._expectLanding({ window: goal.window || g?.window || null, session: goal.session || g?.session || null });
+    } else this._ls.moved();
+    this._pokeLanding();
+  }
+
+  // Everything that must be quiet for a settled landing (the owner's half of landing()).
+  landingNow() {
+    if (this.destroyed) return false;
+    const l = this.layout;
+    const quiet = !(this._land.hidden || this.terminalEl?.dataset?.landing)
+      && !(l && reconnectReturnPending({
+        returnTo: this._returnTo, parked: this._parkedWindowId, active: l.activeWindowId, target: this._targetWindowId,
+        windows: (l.windows || []).map((w) => w.id),
+      }))
+      && !(l && this.manager?.viewReturnPending?.(this))
+      && !this.prose?.busy;
+    return this._ls.landing({ quiet });
+  }
+
+  // The window the visible terminal draws (for tests): null while the screen is held hidden.
+  // The layout's active window, or the picture painted over it (paintOptimistic). Output
+  // follows the layout on the wire, so it is the layout's window a beat before its text.
+  drawnWindowId() {
+    if (this._land.hidden || this.terminalEl?.dataset?.landing) return null;
+    return this._pictureOf?.windowId || this.layout?.activeWindowId || null;
+  }
+
+  _pokeLanding() { try { this.manager?._refreshLanding?.(); } catch (e) { /* the owner is gone */ } }
 
   // A landing command went down while held: a Ping after it bounds the wait (its Pong comes
   // after the layout that answers the command, landed or not).

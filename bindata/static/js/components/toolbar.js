@@ -498,6 +498,10 @@ class WebtmuxToolbar extends LitElement {
     // opening — the page working on it. Drawn orange and pulsing, where `lost` (red)
     // is kept for what nobody is retrying. retryingRegions counts them.
     linkRetrying: { type: Boolean },
+    // For a host (bridge feature `landing`, landing-state.js): the view is still landing after a
+    // reconnect; and the window the main terminal actually draws (null while held hidden).
+    landing: { type: Boolean },
+    shownWindow: { type: String },
     // The page's recovery state (page-recovery.js): { phase, attempt, max, nextAt, ... }, for the words.
     recovery: { type: Object },
     ladder: { type: Object },

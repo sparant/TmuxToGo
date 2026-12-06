@@ -1556,6 +1556,7 @@ export class SplitManager {
   // reconnect's own restore of a taken window is overridden here.
   _runViewReturn() {
     this._viewReturn.done(Date.now());
+    this._refreshLanding();
     if (!this._splitRestored || !stateStore.loadedOnce) return;
     this._refreshViews();
     const units = this.units.filter((u) => !u.cover && u.layout);
@@ -3391,6 +3392,7 @@ export class SplitManager {
     // A fresh directory may be the one that says a dead view's window is gone.
     this._reviveClosedViews();
     this._refreshToolbar();
+    this._refreshLanding();
   }
 
   // ---- a view whose window closed ----------------------------------------------
@@ -6697,6 +6699,24 @@ export class SplitManager {
     this.toolbar.linkState = s.link;
     this.toolbar.linkRetrying = s.state === 'reconnecting';
     this.toolbar.disconnected = s.link === 'lost';
+    this._refreshLanding();
+  }
+
+  // state.landing / state.shownWindow for a host (landing-state.js): any region still landing;
+  // the window the focused (else first) region draws. Idempotent; the toolbar's properties
+  // are what the bridge's state follows.
+  _refreshLanding() {
+    if (!this.toolbar) return;
+    const flags = this.units.map((u) => (typeof u.landingNow === 'function' ? u.landingNow() : false));
+    this.toolbar.landing = flags.some(Boolean);
+    const u = this.focusedUnit || this.units[0];
+    this.toolbar.shownWindow = (typeof u?.drawnWindowId === 'function' ? u.drawnWindowId() : null) || '';
+  }
+
+  // Is this region's view-return check still owed (a reconnected primary's, or a split
+  // region's own first-layout check)? For landing-state.js: settled only after it ran.
+  viewReturnPending(unit) {
+    return unit.primary ? this._viewReturn.holding : !!unit._returnCheck;
   }
 
   // The page's ONE recovery for its sockets (page-recovery.js) when no host drives the
