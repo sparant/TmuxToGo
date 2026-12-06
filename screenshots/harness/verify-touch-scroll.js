@@ -101,9 +101,8 @@ async function main() {
     parseInt(back, 10) > n1, `row 0 ${JSON.stringify(after)} -> ${JSON.stringify(back)}`);
 
   // A tap is still a tap: it focuses the terminal (keyboard on a phone). The swipes left the
-  // pane in copy mode, so the Capture pill is up at the terminal's top right, and since item
-  // 183 its label ("Capture current window now") reaches past the middle: tap mid-screen,
-  // clear of it (a tap on the pill is a capture, not this test).
+  // pane in copy mode; since item 323 nothing floats at the terminal's top right in copy mode,
+  // and the tap goes mid-screen.
   await unit((u) => u.terminal.blur?.());
   const tapY = box.y + box.height * 0.5;
   const under = await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.className || '', [x, tapY]);
