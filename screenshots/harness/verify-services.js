@@ -371,6 +371,18 @@ const ping = (port) => new Promise((resolve) => {
   check('…and the bar shows it', await waitFor(async () => (await bar())?.addr === '/typed/page.html?q=2', 4000) !== null, JSON.stringify(await bar()));
   await typeIn('http://127.0.0.1:18181/full/addr.html');
   check('a full address on the service\'s origin navigates too', await waitFor(async () => (await framePath()) === '/full/addr.html', 5000) !== null, String(await framePath()));
+  // Item 325: the launcher sees requests, which carry no #fragment; the bar keeps the one asked for.
+  await typeIn('/frag/page.html#sec-2');
+  check('325: a typed address with a #fragment shows it in the bar after the load, and ◀ ▶ keep it',
+    await waitFor(async () => (await framePath()) === '/frag/page.html', 5000) !== null
+    && await waitFor(async () => (await bar())?.title === '/frag/page.html#sec-2', 4000) !== null, JSON.stringify(await bar()));
+  await sleep(800);
+  check('325: …and it is still there once the load\'s answer has been handled', (await bar())?.title === '/frag/page.html#sec-2', JSON.stringify(await bar()));
+  await typeIn('/full/addr.html');
+  await waitFor(async () => (await framePath()) === '/full/addr.html', 5000);
+  await ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover .svc-back').click());
+  await sleep(800);
+  check('325: ◀ back to it shows the #fragment again', (await bar())?.title === '/frag/page.html#sec-2', JSON.stringify(await bar()));
   // Off-origin: refused with a short message, the frame stays.
   const before = await framePath();
   await typeIn('https://example.com/elsewhere');

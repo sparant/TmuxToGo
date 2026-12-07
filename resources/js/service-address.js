@@ -22,6 +22,17 @@ export async function queryLocation(fetchFn, name, token = '') {
 
 const recordedPath = (p) => (typeof p === 'string' && p.startsWith('/') && !p.startsWith('//') ? p : null);
 
+// Item 325: the launcher sees requests, and a request never carries the #fragment, so what it
+// reports for a load we started at "/a.html#sec" is "/a.html". `asked` is the address we sent the
+// frame to; when the launcher's `reported` path is that same one without its fragment, the
+// fragment is still in the frame's address and the bar keeps it.
+export function keepFragment(reported, asked) {
+  if (typeof reported !== 'string' || typeof asked !== 'string') return reported;
+  const i = asked.indexOf('#');
+  if (i < 0 || reported.includes('#')) return reported;
+  return asked.slice(0, i) === reported ? asked : reported;
+}
+
 // queryFrame -> {path: string|null, loads: number}, or null when the launcher gave no answer.
 // `loads` counts the frame navigations the launcher saw (0: it does not count them).
 export async function queryFrame(fetchFn, name, token = '') {

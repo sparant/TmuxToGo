@@ -382,8 +382,8 @@ export class ServiceFrames {
     el.append(head, frame);
     home.appendChild(el);
     const cover = { id: inst.id, service: s.name, url: s.url, el, frame, nameEl: name, path: inst.path, seq: 0, history: new AddressHistory(),
-      fix: linksFixed(s), loads: 0, spoke: false };
-    if (lost) { cover.path = lost.path; cover.history = lost.history; frame.src = frameAddress(s, lost.path); }
+      fix: linksFixed(s), loads: 0, spoke: false, expect: inst.path };
+    if (lost) { cover.path = lost.path; cover.expect = lost.path; cover.history = lost.history; frame.src = frameAddress(s, lost.path); }
     this._wireAddress(cover, { doc, addr, msg, frame, back, fwd, left, leftBack });
     return cover;
   }
@@ -418,6 +418,7 @@ export class ServiceFrames {
       const s = this.model.byName(cover.service);
       if (path === null || !s) { buttons(); return; }
       cover.path = path;
+      cover.expect = path;
       cover.seq++; // an answer on its way is about the page before this one
       say('');
       left.hidden = true;
@@ -453,6 +454,8 @@ export class ServiceFrames {
       if (!fetchFn) return;
       const spoke = cover.spoke;   // the script already gave this document's address
       cover.spoke = false;
+      const asked = cover.expect;   // the address we sent the frame to, if this load is ours
+      cover.expect = null;
       const seq = ++cover.seq;
       const r = await queryFrame(fetchFn, cover.service, token);
       if (seq !== cover.seq || !cover.el.isConnected) return;
@@ -461,8 +464,8 @@ export class ServiceFrames {
       left.hidden = !gone;
       if (gone) { hist.pending = null; return; }
       if (spoke) return;
-      const p = r ? r.path : null;
-      hist.loaded(p);
+      // The launcher's path has no #fragment; the history keeps the one we asked for (item 325).
+      const p = r ? hist.loaded(r.path, asked) : null;
       at(p);
     });
     addr.addEventListener('focus', () => { addr.value = cover.path; addr.select(); });
@@ -595,6 +598,7 @@ export class ServiceFrames {
       const s = this.model.byName(e.service);
       if (!s) continue;
       e.seq++;
+      e.expect = e.path;
       e.frame.src = frameAddress(s, e.path);
     }
   }
@@ -688,6 +692,7 @@ export class ServiceFrames {
       } else if (reload) {
         e.seq++;
         e.history.pending = e.history.index >= 0 ? e.history.index : null;
+        e.expect = e.path;
         e.frame.src = frameAddress(s, e.path);
       }
     }
