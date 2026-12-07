@@ -2413,6 +2413,14 @@ An app knows a page takes input when `hello.commands` has `key`, `text` and `pas
   moves, at most one per frame like every field. On `field` the app yields and lets the web
   view take the system keyboard; on `terminal` it takes input back. A desktop-wide page
   opens with the sidebar, which has the keyboard: `field` until it closes.
+- *`keyPanel`* (state, item 295): `sidebar` or `lastUsed` while the focus is in that keyboard
+  panel and not in a text field of it, else `null`. Sent as a state message when focus moves.
+  The app uses it to decide where its ring goes. Present only on a page that has the
+  `viewKeys` feature.
+- *`view.keys`* (feature `viewKeys`, item 295): `terminal`, `sidebar`, `lastUsed` or `none`,
+  where the keys go, as the app decides it. Under `hostInput` the page has no focus of its own to
+  read, so it draws the same ring (`resources/js/focus-ring.js`) on the focused view or the
+  named panel and on nothing else. A view without `keys` draws no ring.
 
 **Sidebar mode** (feature `sidebarMode`). For a layout where the app's own button brings
 the windows sidebar out over the terminal for a pick (the closed foldable, buttons in the
