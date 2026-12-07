@@ -176,3 +176,51 @@ test('servicesState tells the host why the last list ask failed (the list itself
   assert.equal(st.launcher, true);
   assert.equal(st.services.length, 1);
 });
+
+// The bar's × leaves the instance open and moves the pane on, as closing a recents tab does;
+// only closeInstance (the sidebar row's kill) removes it.
+function coverUnit(m, id) {
+  const el = { dataset: {}, style: {}, inert: false, setAttribute() {}, removeAttribute() {}, remove() {}, isConnected: true };
+  const e = m.services.residents.open(id, () => ({ el, service: 'grafana', id }));
+  const u = { serviceCover: e, region: {} };
+  e.shown = true; e.place = u;
+  m.units = [u];
+  return { e, u };
+}
+
+test('bar ×: the instance stays (record, frame, recents/last-used item) and the pane moves to the next view', async () => {
+  const m = fakeManager({ hosted: false });
+  const inst = m.services.instances.create('grafana', { path: '/' });
+  const { e, u } = coverUnit(m, inst.id);
+  const put = [];
+  m._pickWindowFor = () => ({ id: '@7', session: 's1' });
+  m._putWindowIn = (pane, id, session, o) => put.push({ pane, id, session, why: o.why });
+  m.noteItemAccess({ id: `svcinst:${inst.id}` });
+  assert.equal(m.services.stepAside(inst.id), true);
+  assert.deepEqual(put, [{ pane: u, id: '@7', session: 's1', why: 'close' }], 'switched like removeRecent does');
+  assert.equal(u.serviceCover, null);
+  assert.equal(e.shown, false, 'hidden, not closed');
+  assert.ok(m.services.instances.has(inst.id), 'instance record kept');
+  assert.equal(m.services.residents.get(inst.id), e, 'resident frame kept');
+  assert.ok(m.services.instances.byService('grafana').some((i) => i.id === inst.id), 'still listed (Exposé / Last used read the instances)');
+  assert.equal(m.visits.length, 1);
+});
+
+test('bar ×: with no other view to go to the instance is still kept', () => {
+  const m = fakeManager({ hosted: false });
+  const inst = m.services.instances.create('grafana', { path: '/' });
+  coverUnit(m, inst.id);
+  m._pickWindowFor = () => null;
+  m._putWindowIn = () => assert.fail('nowhere to go');
+  assert.equal(m.services.close(m.units[0]), true);
+  assert.ok(m.services.instances.has(inst.id));
+});
+
+test('sidebar kill (closeInstance) is what removes the instance', () => {
+  const m = fakeManager({ hosted: false });
+  const inst = m.services.instances.create('grafana', { path: '/' });
+  coverUnit(m, inst.id);
+  assert.equal(m.services.closeInstance(inst.id), true);
+  assert.ok(!m.services.instances.has(inst.id));
+  assert.equal(m.services.residents.get(inst.id) ?? undefined, undefined);
+});

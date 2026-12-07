@@ -4,10 +4,12 @@
 // A service item is shown the way the launcher says it can be:
 //   iframe  a cover over the focused pane (like a reader over a live view): a strip with
 //           its name, "Open in a new tab" and ×, then the service at its local address.
-//           × closes the service (its frame and history go) and leaves it running. Anything
-//           else shown in that pane (a window, a capture, another service) only HIDES it: an
-//           opened service stays resident until closed, and comes back with the same frame
-//           (no reload), address, ◀ ▶ history and scroll (item 292; service-residents.js).
+//           × steps the pane on to the next view, the way closing a recents tab does, and the
+//           instance stays: frame, history, and its place in Last used and Exposé. Anything
+//           else shown in that pane (a window, a capture, another service) only HIDES it too:
+//           an opened service stays resident until KILLED (the sidebar row's ×, which is the
+//           only thing that removes an instance), and comes back with the same frame (no
+//           reload), address, ◀ ▶ history and scroll (item 292; service-residents.js).
 //   open    the service cannot be framed (X-Frame-Options / CSP frame-ancestors): it opens
 //           in a normal browser tab at its local address.
 // Either way the pick is a visit (noteItemAccess), so the service takes a recents tab, a
@@ -360,9 +362,9 @@ export class ServiceFrames {
     close.className = 'svc-close';
     close.type = 'button';
     close.textContent = '×';
-    close.title = 'Close this tab (the service keeps running)';
-    close.setAttribute('aria-label', `Close ${inst.name}`);
-    close.addEventListener('click', () => this.closeInstance(cover.id));
+    close.title = 'Switch to the next view (the service stays open in Last used and Exposé)';
+    close.setAttribute('aria-label', `Leave ${inst.name}`);
+    close.addEventListener('click', () => this.stepAside(cover.id));
     // Item 298: the frame loaded something the launcher never saw.
     const left = doc.createElement('span');
     left.className = 'svc-left';
@@ -530,14 +532,25 @@ export class ServiceFrames {
     return this.host.close?.() === true;
   }
 
-  // × on an instance: it closes for good (frame, history and its place in the list go); the
-  // service keeps running and stays registered.
-  close(unit) {
-    const c = unit?.serviceCover;
-    return c ? this.closeInstance(c.id) : false;
+  // The bar's ×: the pane moves on to the next view (the one closing a recents tab picks,
+  // _pickWindowFor) and the instance stays open and listed (frame, history, Last used, Exposé).
+  // Only closeInstance (the sidebar row's kill) removes it.
+  stepAside(id) {
+    const unit = (this.mgr.units || []).find((u) => u.serviceCover?.id === id);
+    if (!unit) return false;
+    this.hide(unit);
+    const next = this.mgr._pickWindowFor?.(unit);
+    if (next) this.mgr._putWindowIn?.(unit, next.id, next.session, { why: 'close' });
+    return true;
   }
 
-  // Close instance `id` (bare): its frame, its record (every browser), its recents tab and pin.
+  // The unit's instance steps aside (see stepAside); it is not closed.
+  close(unit) {
+    const c = unit?.serviceCover;
+    return c ? this.stepAside(c.id) : false;
+  }
+
+  // Kill instance `id` (bare), for good: its frame, its record (every browser), its recents tab and pin.
   closeInstance(id) {
     const had = this.instances.has(id);
     this._dropFrame(id);
