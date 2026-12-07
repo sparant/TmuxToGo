@@ -423,7 +423,7 @@ const ping = (port) => new Promise((resolve) => {
   // ---- 5. × keeps the service; a window picked there closes the tab ------------------------
   await ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover .svc-close').click());
   check('bar ×: the pane leaves the service (next view)', await ev(() => !window.webtmux.manager.focusedUnit.serviceCover));
-  check('…the instance stays: open, listed in Last used and in Exposé', await ev((id) => { const m = window.webtmux.manager; return m.services.instances.has(id) && m.lastUsedWindows().some((e) => e.id === `svcinst:${id}`) && m.services.items().some((e) => e.id === `svcinst:${id}`); }, NB));
+  check('…the instance stays: open, listed in Last used and in Exposé', await ev((id) => { const m = window.webtmux.manager; return m.services.instances.all().some((i) => `svcinst:${i.id}` === id) && m.lastUsedWindows().some((e) => e.id === id) && m.exposeItems().some((e) => e.item.id === id); }, NB));
   check('…and the service keeps running', await ping(18181));
   await ev(() => window.webtmux.manager.services.openNew('nb'));
   await waitFor(() => ev(() => !!window.webtmux.manager.focusedUnit.region.querySelector('.service-cover')), 3000);
