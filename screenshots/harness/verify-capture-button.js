@@ -112,7 +112,7 @@ async function run(label, ctxOpts, tap) {
   await mgr(p, (m) => { m.showLiveView(m.focusedUnit); m.focus(m.focusedUnit); });
   // A phone-width page may close its find when the capture goes; then it is opened again the way it was first.
   await sleep(800);
-  if (!(await mgr(p, (m) => !!m._findShown))) { await p.click('.xterm-screen'); await p.keyboard.press('Control+Alt+KeyS'); }
+  if (!(await mgr(p, (m) => !!m._findShown))) { await mgr(p, (m) => m.focusedUnit.terminal.focus()); await p.keyboard.press('Control+Alt+KeyS'); }
   const back = await until(() => pill(p));
   check(`${label}: button back once the live window is focused again with the find open (item 183)`, !!back);
   await mgr(p, (m) => m.closeFind());
