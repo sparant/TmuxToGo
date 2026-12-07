@@ -383,6 +383,8 @@ const ping = (port) => new Promise((resolve) => {
   await ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover .svc-back').click());
   await sleep(800);
   check('325: ◀ back to it shows the #fragment again', (await bar())?.title === '/frag/page.html#sec-2', JSON.stringify(await bar()));
+  await ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover .svc-forward').click());
+  await waitFor(async () => (await framePath()) === '/full/addr.html' && (await bar())?.title === '/full/addr.html', 5000);
   // Off-origin: refused with a short message, the frame stays.
   const before = await framePath();
   await typeIn('https://example.com/elsewhere');
