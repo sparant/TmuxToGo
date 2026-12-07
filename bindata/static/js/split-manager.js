@@ -89,7 +89,7 @@ import { DEFAULT_SAVE_SCOPE, normalizeScope, isScrollback, fetchingText } from '
 import { FindSession, findMatches, findScopeOf, staleAfterMs, FIND_SCOPE_SCREEN } from './scrollback-find.js';
 import { hostInput, deepActiveElement } from './host-input.js';
 import { pickFocus, pickTarget, PICK_SOURCE } from './pick-focus.js';
-import { ringStates, viewHolding, isControlFocus, applyRing, panelHolding, panelRings } from './focus-ring.js';
+import { ringStates, viewHolding, isControlFocus, applyRing, panelHolding, panelRings, hostRings, normalizeHostKeys, keyPanelName } from './focus-ring.js';
 import { ReaderView } from './reader-view.js';
 import { MarkStore, newMark } from './scrollback-marks.js';
 import { captureName, parseCaptureName, isCaptureName } from './capture-names.js';
@@ -6835,12 +6835,14 @@ export class SplitManager {
 
   _paintKeys() {
     const views = this._allViews();
-    // The phone app delivers keys itself (hostInput): its own scene decides, no ring here.
-    // Keyboard panels (the Windows sidebar, Last used): same ring while they hold the keys (item 296).
+    // The phone app delivers keys itself (hostInput): its own scene decides (the view's `keys`,
+    // item 295); a view without it draws none.
     const panels = [this.sidebar, this.lastUsedPanel].filter(Boolean);
     if (hostInput.on) {
-      for (const v of views) applyRing(v.region.classList, 'none');
-      for (const p of panels) applyRing(p.classList, 'none');
+      const names = [this.sidebar && 'sidebar', this.lastUsedPanel && 'lastUsed'].filter(Boolean);
+      const r = hostRings({ keys: this._hostKeys, views: views.map((v) => ({ focused: v === this.focusedView })), panels: names });
+      views.forEach((v, i) => applyRing(v.region.classList, r.views[i]));
+      panels.forEach((p, i) => applyRing(p.classList, r.panels[i]));
       return;
     }
     const el = this._keyFocusEl;
@@ -6859,6 +6861,22 @@ export class SplitManager {
       })),
     });
     views.forEach((v, i) => applyRing(v.region.classList, states[i]));
+  }
+
+  // The app's say on where the keys go (view.keys, item 295): redrawn at once.
+  setHostKeys(k) {
+    const n = normalizeHostKeys(k);
+    if (n === (this._hostKeys ?? null)) return;
+    this._hostKeys = n;
+    this._paintKeys();
+  }
+
+  // The key panel that holds the focus, by name, or null (a text field keeps its caret): the
+  // page's state `keyPanel`, which the app reads to decide the ring.
+  keyPanelHeld() {
+    const inPanel = (p, e) => p.contains(e) || p.shadowRoot?.contains(e);
+    const panels = [{ name: 'sidebar', panel: this.sidebar }, { name: 'lastUsed', panel: this.lastUsedPanel }].filter((p) => p.panel);
+    return keyPanelName({ el: deepActiveElement(document), panels, contains: inPanel });
   }
 
   _watchPageLiveness() {

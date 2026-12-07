@@ -19,6 +19,9 @@
 //     toolsTray: bool,             the page's own tray of tools out (feature viewToolsTray; the page's own
 //                                 close is the `toolsTray` intent, view-gate.js). A view without it
 //                                 (an older app) leaves the tray to the toggleTools command
+//     keys: 'terminal'|'sidebar'|'lastUsed'|'none',
+//                                 where the keys go, for the ring (feature viewKeys, item 295; the
+//                                 rule and the drawing are focus-ring.js; a view without it draws none)
 //     profile: { …the geometry part (insets, region, hinge, blocked, toolbar, host controls) },
 //     feeds: ['pinnedTiles'|'exposeTiles'|'sidebarThumbs'|'recentsPreviews'|'hoverPreview', …] }
 // Every field is optional: a view without a field leaves that part as it is. The whole view is
@@ -30,6 +33,7 @@ export const RECENTS = Object.freeze(['pageTop', 'panelTop', 'span', 'hidden', '
 export const FEED_KINDS = Object.freeze(['pinnedTiles', 'exposeTiles', 'sidebarThumbs', 'recentsPreviews', 'hoverPreview']);
 export const FOCUS_TERMINALS = Object.freeze(['main', 'other']);
 import { OTHER_ARRANGES } from './other-terminal.js';
+import { normalizeHostKeys } from './focus-ring.js';
 import { normalizeSwipeOrder } from './swipe-order.js';
 
 const SIDEBAR = ['windows', 'clipboard', 'marks'];
@@ -75,6 +79,8 @@ export function normalizeView(v) {
   const so = normalizeSwipeOrder(v.swipeOrder);
   if (so) out.swipeOrder = so;
   if (typeof v.toolsTray === 'boolean') out.toolsTray = v.toolsTray;
+  const keys = normalizeHostKeys(v.keys);
+  if (keys) out.keys = keys;
   return out;
 }
 

@@ -515,3 +515,21 @@ for (const [from, shown] of [
     assert.equal(ph.panel, 'none');
   });
 }
+
+// ---- item 295: the view's `keys` ring, drawn by the manager (feature viewKeys) ----
+test('viewKeys: the view hands the manager where the keys go; a view without it hands null', async () => {
+  const h = recorder(); const f = frames(); const p = page();
+  const manager = p.manager;
+  const seen = [];
+  manager.setHostKeys = (k) => seen.push(k);
+  const b = createHostBridge({ handler: h, schedule: f.schedule });
+  b.attach(manager);
+  assert.ok(FEATURES.includes('viewKeys'));
+  await flush(f);
+  assert.ok(h.msgs.find((m) => m.type === 'hello').features.includes('viewKeys'));
+  b.view({ rev: 1, panels: panels({}) });
+  b.view({ rev: 2, panels: panels({}), keys: 'sidebar' });
+  b.view({ rev: 3, panels: panels({}), keys: 'terminal' });
+  b.view({ rev: 4, panels: panels({}), keys: 'bogus' });
+  assert.deepEqual(seen, [null, 'sidebar', 'terminal', null]);
+});

@@ -64,3 +64,31 @@ test('isTextField: text inputs and textareas yes, buttons and checkboxes no', ()
   assert.equal(isTextField({ tagName: 'INPUT', type: 'checkbox' }), false);
   assert.equal(isTextField({ tagName: 'DIV' }), false);
 });
+
+// ---- under a host that delivers the keys (item 295) ----
+import { hostRings, normalizeHostKeys, keyPanelName, HOST_KEYS } from '../resources/js/focus-ring.js';
+
+test('host keys: terminal rings the focused view only, never a panel', () => {
+  assert.deepEqual(hostRings({ keys: 'terminal', views: [{ focused: true }, { focused: false }], panels: ['sidebar', 'lastUsed'] }),
+    { views: ['solid', 'none'], panels: ['none', 'none'] });
+});
+test('host keys: a panel name rings that panel and no view', () => {
+  assert.deepEqual(hostRings({ keys: 'sidebar', views: [{ focused: true }], panels: ['sidebar', 'lastUsed'] }), { views: ['none'], panels: ['solid', 'none'] });
+  assert.deepEqual(hostRings({ keys: 'lastUsed', views: [{ focused: true }], panels: ['sidebar', 'lastUsed'] }), { views: ['none'], panels: ['none', 'solid'] });
+});
+test('host keys: none, absent or unknown draws no ring (an older app, a bad value)', () => {
+  for (const k of ['none', undefined, null, 'x', 7]) {
+    assert.deepEqual(hostRings({ keys: k, views: [{ focused: true }], panels: ['sidebar'] }), { views: ['none'], panels: ['none'] });
+  }
+  assert.equal(normalizeHostKeys('x'), null);
+  assert.deepEqual([...HOST_KEYS], ['terminal', 'sidebar', 'lastUsed', 'none']);
+});
+test('keyPanelName: the panel holding the focus by name; a text field and a stranger are null', () => {
+  const panels = [{ name: 'sidebar', panel: { id: 's' } }, { name: 'lastUsed', panel: { id: 'l' } }];
+  const contains = (p, e) => e.in === p.id;
+  assert.equal(keyPanelName({ el: { in: 'l' }, panels, contains }), 'lastUsed');
+  assert.equal(keyPanelName({ el: { in: 's' }, panels, contains }), 'sidebar');
+  assert.equal(keyPanelName({ el: { in: 's', tagName: 'INPUT', type: 'text' }, panels, contains }), null);
+  assert.equal(keyPanelName({ el: { in: 'x' }, panels, contains }), null);
+  assert.equal(keyPanelName({ el: null, panels, contains }), null);
+});

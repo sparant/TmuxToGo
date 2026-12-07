@@ -230,7 +230,7 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // width, height }: the system's status cluster over an end of the toolbar row; the recents
 // track runs on under it and scrolls clear, Exposé keeps below it; recents-strip.js
 // coverTrack). Not the host's layout `profile` above: that is hello.profile.
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences', 'appTrace', 'sequenceGroups', 'viewToolsTray', 'cornerCover']);
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences', 'appTrace', 'sequenceGroups', 'viewToolsTray', 'cornerCover', 'viewKeys']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -762,6 +762,9 @@ export function readState(manager, panels = null, input = null) {
     statusOpen: !!tb.linkMenuOpen,
     // Version 2: where typing goes — 'field' (a text field of the page has focus),
     // 'terminal' (a terminal or reader view is focused), 'none' (no view yet).
+    // Feature viewKeys: the key panel ('sidebar', 'lastUsed') the focus is in, null otherwise or in a
+    // text field; the app decides the ring from it (item 295).
+    ...(typeof manager?.keyPanelHeld === 'function' ? { keyPanel: manager.keyPanelHeld() } : {}),
     inputTarget: typeof input?.target === 'function' ? input.target(manager) : (manager?.focusedView ? 'terminal' : 'none'),
     // Exposé is open (overlayState) — full screen, or as the panel region's panel —
     // by any route: setExpose, the chord, the toolbar; closed by Escape, a pick, a tap.
@@ -1296,6 +1299,8 @@ export function createHostBridge({
           && planTray(v.toolsTray, typeof manager.toolbar?.toolsOpen === 'boolean' ? !!manager.toolbar.toolsOpen : null)) {
         bridge.runCommand('toggleTools');
       }
+      // 6c. Where the keys go, for the ring (feature viewKeys, item 295): the view's say, drawn by focus-ring.js.
+      if (typeof manager.setHostKeys === 'function') manager.setHostKeys(v.keys ?? null);
       viewRev = v.rev;
       lastView = v;
       // 7. The live feeds.

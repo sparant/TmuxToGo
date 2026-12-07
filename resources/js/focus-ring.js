@@ -63,3 +63,28 @@ export function panelHolding(el, panels, contains = (p, e) => p.contains(e)) {
 export function panelRings({ panels, holding }) {
   return panels.map((_, i) => (i === holding ? 'solid' : 'none'));
 }
+
+// ---- under a host that delivers the keys (item 295) ---------------------------------------------
+// The phone app delivers keys itself (hostInput), so the page's DOM focus is not where the keys go
+// and this file's focus rule has nothing to read. The app decides (its scene: who holds input, a
+// panel beside the terminal, a hardware keyboard) and says it in the view as `keys`: 'terminal'
+// (the focused view), a panel's name ('sidebar', 'lastUsed') or 'none'. Drawn here, the same solid
+// ring, so the look stays one rule. A view without `keys` (an older app) draws no ring, as before.
+export const HOST_KEYS = Object.freeze(['terminal', 'sidebar', 'lastUsed', 'none']);
+export const normalizeHostKeys = (v) => (HOST_KEYS.includes(v) ? v : null);
+
+// views: [{ focused: bool }]; panels: ['sidebar', 'lastUsed'] names present. 'solid' | 'none' each.
+export function hostRings({ keys, views, panels }) {
+  const k = normalizeHostKeys(keys);
+  return {
+    views: views.map((v) => (k === 'terminal' && v.focused ? 'solid' : 'none')),
+    panels: panels.map((n) => (k === n ? 'solid' : 'none')),
+  };
+}
+
+// Which key panel holds the focus, by name (null: none, or a text field, which keeps its caret):
+// what the page tells the app (state `keyPanel`) so the app can decide the ring.
+export function keyPanelName({ el, panels, contains }) {
+  const i = panelHolding(el, panels.map((p) => p.panel), contains);
+  return i < 0 ? null : panels[i].name;
+}
