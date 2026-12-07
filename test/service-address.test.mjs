@@ -54,3 +54,14 @@ test('queryLocation reads the path, carries the token, and never throws', async 
   assert.equal(await queryLocation(async () => ({ ok: true, json: async () => ({ path: '' }) }), 'nb'), null);
   assert.equal(await queryLocation(async () => ({ ok: true, json: async () => ({ path: 'http://evil/' }) }), 'nb'), null);
 });
+
+test('325: keepFragment keeps the asked #fragment only for the same page', async () => {
+  const { keepFragment } = await import('../resources/js/service-address.js');
+  assert.equal(keepFragment('/a.html', '/a.html#x'), '/a.html#x');
+  assert.equal(keepFragment('/a.html?q=1', '/a.html?q=1#x'), '/a.html?q=1#x');
+  assert.equal(keepFragment('/a.html', '/b.html#x'), '/a.html');
+  assert.equal(keepFragment('/a.html#y', '/a.html#x'), '/a.html#y');
+  assert.equal(keepFragment('/a.html', '/a.html'), '/a.html');
+  assert.equal(keepFragment(null, '/a.html#x'), null);
+  assert.equal(keepFragment('/a.html', null), '/a.html');
+});

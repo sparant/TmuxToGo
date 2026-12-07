@@ -4,6 +4,7 @@
 // the launcher saw the frame load (see service-address.js) and drives ◀ / ▶.
 //
 // DOM-free: `node --test` loads it.
+import { keepFragment } from './service-address.js';
 
 export class AddressHistory {
   constructor() {
@@ -21,17 +22,24 @@ export class AddressHistory {
   // stays and the entry takes the address actually reached (a redirect). Any other load is
   // a new address: forward entries go, the address is appended. The same address again
   // (a reload) changes nothing.
-  loaded(path) {
+  //
+  // The launcher's path never has the #fragment (a request does not carry it): the address we
+  // sent the frame to (the target entry, or `asked` for a load we started otherwise: a restore,
+  // a reconnect) keeps its fragment when the launcher names the same page (item 325).
+  loaded(path, asked = null) {
     const target = this.pending;
     this.pending = null;
-    if (typeof path !== 'string') return;
+    if (typeof path !== 'string') return null;
     if (target !== null && target >= 0 && target < this.entries.length) {
+      path = keepFragment(path, this.entries[target]);
       this.index = target;
       this.entries[target] = path;
-      return;
+      return path;
     }
-    if (path === this.current) return;
+    path = keepFragment(path, asked);
+    if (path === this.current) return path;
     this._push(path);
+    return path;
   }
 
   // The frame said where it is (item 298, the fix-links script): 'load' a new document,

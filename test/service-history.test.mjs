@@ -77,3 +77,36 @@ test('a load with an unknown address still clears the pending target', () => {
   assert.deepEqual(h.entries, ['/', '/z']); // the index was already at '/', so the new address replaced the forward entry
   assert.equal(h.current, '/z');
 });
+
+// Item 325: the launcher's location is path and query only (a request carries no #fragment),
+// so a load we started at "/a.html#sec" came back as "/a.html" and the bar lost "#sec".
+test('325: a load we started keeps its #fragment when the launcher names the same page', () => {
+  const h = fresh('/', '/a.html');
+  h.go('/b.html#sec-2');
+  assert.equal(h.loaded('/b.html'), '/b.html#sec-2');
+  assert.deepEqual(h.entries, ['/', '/a.html', '/b.html#sec-2']);
+});
+
+test('325: back and forward land on entries that keep their fragments', () => {
+  const h = fresh('/', '/b.html#sec-2', '/c.html#top');
+  assert.equal(h.back(), '/b.html#sec-2');
+  h.loaded('/b.html');
+  assert.deepEqual(h.entries, ['/', '/b.html#sec-2', '/c.html#top']);
+  assert.equal(h.forward(), '/c.html#top');
+  assert.equal(h.loaded('/c.html'), '/c.html#top');
+});
+
+test('325: a restore or reconnect (a load we asked for, no history yet) keeps the fragment; a redirect or a link elsewhere does not', () => {
+  const h = new AddressHistory();
+  assert.equal(h.loaded('/book/ch2.html', '/book/ch2.html#heading'), '/book/ch2.html#heading');
+  assert.deepEqual(h.entries, ['/book/ch2.html#heading']);
+  const r = new AddressHistory();
+  assert.equal(r.loaded('/login', '/book/ch2.html#heading'), '/login');
+  assert.equal(r.loaded('/other.html', null), '/other.html');
+});
+
+test('325: the script\'s own report (with its fragment) is taken as it is', () => {
+  const h = fresh('/a.html');
+  h.moved('/a.html#sec', 'pop');
+  assert.deepEqual(h.entries, ['/a.html', '/a.html#sec']);
+});
