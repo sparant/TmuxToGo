@@ -316,7 +316,7 @@ export function renderServicesGroup(host) {
             : html`<button class="svc-pick svc-inst" type="button" title=${`${s.url}\nDouble-click to rename · drag to reorder`}
               @click=${() => showInst(i)} @dblclick=${() => startInstanceRename(host, i.id)}>◍ ${i.name}${i.name === i.service ? '' : html` <span class="svc-port">${i.service}</span>`}</button>`}
           ${pinButton(id, i.name, (host.previewIds || []).includes(id))}
-          <button class="svc-act svc-close" type="button" aria-label=${`Close ${i.name}`} title="Close this view (the service keeps running)"
+          <button class="svc-act svc-close" type="button" aria-label=${`Close ${i.name}`} title="Close this view for good: its page and history go (the service keeps running)"
             @click=${() => sf.closeInstance(i.id)}>×</button>
         </div>`;
         })}
