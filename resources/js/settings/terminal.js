@@ -27,6 +27,7 @@ import { proseMode, WEBGL_REASON } from '../prose-mode.js';
 import { defaultScrollMode } from '../scroll-default.js';
 import { historyEntries, tmuxWatcher, REASON_RO, REASON_WAIT } from './tmux.js';
 import { scrollbackHint, focusedWindow, windowTag, windowLimit, HISTORY_PRESETS, formatLines } from '../scrollback.js';
+import { wording } from '../touch-wording.js';
 import { leftOptionApplies, loadLeftOptionAlt, saveLeftOptionAlt } from '../option-alt.js';
 
 // terminal-unit.js SCROLL_MODES (not importable here: it loads xterm); a test checks
@@ -34,18 +35,11 @@ import { leftOptionApplies, loadLeftOptionAlt, saveLeftOptionAlt } from '../opti
 export const SCROLL_MODES = Object.freeze(['app', 'buffer', 'adaptive-mode', 'adaptive-probe']);
 const normalizeScroll = (m) => (SCROLL_MODES.includes(m) ? m : defaultScrollMode());
 
-export const MOUSE_OPTIONS = Object.freeze([
-  { value: 'app', label: 'The program' },
-  { value: 'buffer', label: 'Select text' },
-  { value: 'adaptive-mode', label: 'Auto' },
-  { value: 'adaptive-probe', label: 'Auto+ (a drag selects)' },
-]);
-export const SCROLL_OPTIONS = Object.freeze([
-  { value: 'app', label: 'The program' },
-  { value: 'buffer', label: 'tmux history' },
-  { value: 'adaptive-mode', label: 'Auto' },
-  { value: 'adaptive-probe', label: 'Auto+ (tries the program first)' },
-]);
+// The wording comes from touch-wording.js, by the device's input: mouse speech on a desktop, touch
+// speech (tap, swipe) on a touch screen or in the iPhone app. The values and ids are the same.
+const optionList = (labels) => Object.entries(labels).map(([value, label]) => ({ value, label }));
+export const MOUSE_OPTIONS = Object.freeze(optionList(wording('mouse').mouseOptions));
+export const SCROLL_OPTIONS = Object.freeze(optionList(wording('mouse').scrollOptions));
 export const FONT_DEFAULT = '';
 export const FONT_SYSTEM = 'system';
 export const FONT_OTHER = 'custom';
@@ -115,11 +109,11 @@ export const terminalGroup = Object.freeze({
     return [
       {
         id: 'terminal.mouseMode',
-        label: 'Click and drag goes to',
-        help: 'Who gets a click and a drag in a terminal: the program, a text selection, or either by what the program asked for.',
+        label: () => wording().mouseLabel,
+        help: () => wording().mouseHelp,
         kind: 'choice',
         scope: 'shared',
-        options: MOUSE_OPTIONS.map((o) => ({ ...o })),
+        options: () => optionList(wording().mouseOptions),
         read: readMouse,
         write: (deps, v) => {
           if (readMouse(deps) === v) return true;
@@ -130,11 +124,11 @@ export const terminalGroup = Object.freeze({
       },
       {
         id: 'terminal.scrollMode',
-        label: 'Scroll wheel goes to',
-        help: "The program, tmux's history (copy mode), or either by what the program asked for.",
+        label: () => wording().scrollLabel,
+        help: () => wording().scrollHelp,
         kind: 'choice',
         scope: 'shared',
-        options: SCROLL_OPTIONS.map((o) => ({ ...o })),
+        options: () => optionList(wording().scrollOptions),
         read: readScroll,
         write: (deps, v) => {
           if (readScroll(deps) === v) return true;
