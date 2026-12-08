@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createProseMode, urlProse, urlDebug, urlGate, urlMd, PROSE_KEY, PROSE_GATE_KEY, PROSE_MD_KEY, WEBGL_REASON } from '../resources/js/prose-mode.js';
 import { createSettings } from '../resources/js/settings-registry.js';
 import { terminalGroup } from '../resources/js/settings/terminal.js';
+import { appearanceGroup } from '../resources/js/settings/appearance.js';
 import { toolDef, SURFACES, EXCLUDED } from '../resources/js/settings/tools.js';
 
 function fakeStorage(init = {}) {
@@ -54,7 +55,7 @@ test('Terminal > Prose text: one switch through the manager, off with WebGL with
   const pm = createProseMode({ storage: fakeStorage(), search: '' });
   const calls = [];
   const manager = { setProseText(v) { calls.push(v); pm.set(v); } };
-  const group = (win) => ({ ...terminalGroup, entries: () => terminalGroup.entries({ storage: fakeStorage(), win, proseMode: pm }) });
+  const group = (win) => ({ ...appearanceGroup, entries: () => appearanceGroup.entries({ storage: fakeStorage(), win, proseMode: pm }) });
   const s = createSettings({ groups: [group({})], deps: { stateStore: fakeStore(), manager } });
   assert.equal(s.get('terminal.text'), true);
   assert.equal(s.set('terminal.text', false), true);

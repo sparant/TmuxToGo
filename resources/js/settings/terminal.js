@@ -93,32 +93,11 @@ export const terminalGroup = Object.freeze({
         },
       },
       {
-        // The one prose switch (items 278, 302; prose-mode.js): on by default.
-        id: 'terminal.text',
-        label: 'Prose text',
-        help: 'On: prose (answers, messages, logs) is drawn in the system font, and monospace is kept where alignment matters: tables, boxes, columns, and applications set to Always monospace (Applications). Off: monospace everywhere. Every piece of text still starts on its column; copying is unchanged.',
-        // The desktop's: the iPhone app has its own switch (the profile's proseText).
-        present: () => !globalThis.webtmuxHost,
-        kind: 'toggle',
-        scope: 'device',
-        read: () => (env.proseMode ?? proseMode).get() === 'smart',
-        write: (deps, v) => {
-          const pm = env.proseMode ?? proseMode;
-          const want = v ? 'smart' : 'mono';
-          if (pm.get() === want && !pm.overridden()) return true;
-          const m = mOf(deps);
-          if (typeof m?.setProseText === 'function') m.setProseText(want);
-          else pm.set(want);
-          return pm.get() === want;
-        },
-        applies: (deps) => (readWebgl(deps, W()) ? { applies: false, reason: WEBGL_REASON } : { applies: true }),
-      },
-      {
         // Settings > Applications (item 302, components/applications-panel.js): the desktop's
         // screen; the iPhone app draws its own from state.applications.
         id: 'terminal.applications',
         label: 'Applications…',
-        help: 'The applications webtmux recognises and your own: how each is recognised, its sequence groups, suggestions, and whether it is always monospace.',
+        help: 'The applications webtmux recognises and your own: how each is recognised, its sequence groups, suggestions, and the text of each. Needs Prose text on (Appearance > Terminal): then an application can follow it or be set to Always monospace, and its own choice wins for that application.',
         present: () => !globalThis.webtmuxHost,
         kind: 'action',
         scope: 'shared',
