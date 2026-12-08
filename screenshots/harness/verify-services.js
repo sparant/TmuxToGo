@@ -821,7 +821,7 @@ const ping = (port) => new Promise((resolve) => {
       if (req.url === '/__webtmux/fix-links.js') {
         scriptAsked++;
         res.writeHead(200, { 'Content-Type': 'text/javascript' });
-        return res.end(SCRIPT.replace('})(__WEBTMUX_FIX_CONFIG__);', `})(${JSON.stringify({ parents: ['http://localhost:8090'], services: [{ r: R, l: L, self: true }] })});`));
+        return res.end(SCRIPT.replace('})(__WEBTMUX_FIX_CONFIG__);', `})(${JSON.stringify({ links: true, parents: ['http://localhost:8090'], services: [{ r: R, l: L, self: true }] })});`));
       }
       if (req.headers['sec-fetch-dest'] === 'iframe') { loads++; path = req.url; }
       res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
