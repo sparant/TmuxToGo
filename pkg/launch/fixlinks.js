@@ -222,7 +222,13 @@
     clone.querySelectorAll(DROP).forEach(function (el) { if (el.parentNode) el.parentNode.removeChild(el); });
     var vw = Math.max(root.clientWidth, 1), vh = Math.max(root.clientHeight, 1);
     var sx = w.pageXOffset || 0, sy = w.pageYOffset || 0;
-    clone.setAttribute('style', (clone.getAttribute('style') || '') + 'position:absolute;left:' + (-sx) + 'px;top:' + (-sy) + 'px;margin:0;');
+    // The page's background is the body's when the root has none: it paints the whole canvas.
+    var rcs = w.getComputedStyle(root), bcs = document.body ? w.getComputedStyle(document.body) : null;
+    var rbg = '';
+    if (bcs && /^(rgba\(0, 0, 0, 0\)|transparent)$/.test(rcs.backgroundColor) && rcs.backgroundImage === 'none') {
+      rbg = 'background-color:' + bcs.backgroundColor.replace(/[<>;]/g, '') + ';';
+    }
+    clone.setAttribute('style', (clone.getAttribute('style') || '') + rbg + 'width:' + vw + 'px;height:' + vh + 'px;position:absolute;left:' + (-sx) + 'px;top:' + (-sy) + 'px;margin:0;');
     clone.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
     return Promise.all(pending).then(function () { return { node: clone, vw: vw, vh: vh }; });
   }

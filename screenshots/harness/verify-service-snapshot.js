@@ -82,7 +82,7 @@ window.ask = () => document.getElementById('f').contentWindow.postMessage({ webt
     const c = document.createElement('canvas'); c.width = i.width; c.height = i.height;
     const g = c.getContext('2d'); g.drawImage(i, 0, 0);
     const at = (fx, fy) => Array.from(g.getImageData(Math.floor(i.width * fx), Math.floor(i.height * fy), 1, 1).data.slice(0, 3));
-    return { w: i.width, h: i.height, band: at(0.5, 0.05), card: at(0.5, 0.5), page: at(0.02, 0.9) };
+    return { w: i.width, h: i.height, band: at(0.5, 0.05), card: at(0.5, 0.25), page: at(0.02, 0.9) };
   }, img);
   check('the size is within 480x320', px.w <= 480 && px.h <= 320 && px.w >= 100, `${px.w}x${px.h}`);
   const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 60);
