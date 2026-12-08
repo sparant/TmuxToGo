@@ -237,6 +237,8 @@ export { TOOLBAR_PLACES };
 const PANEL_FEATURES = Object.freeze(['panelRegion', 'blocked', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'panelOverlay']);
 // With a settings registry: the feature, and the two commands, appended to the lists.
 export const SETTINGS_FEATURE = 'settings';
+// The pinned bar's Float/Mount asked by a host's settings call: the setting itself, or the Tools entry's option.
+export const placementAsk = (id, value) => (value === 'float' || value === 'mount') && (id === 'preview.placement' || id === 'tools.pinnedBar');
 export const SETTINGS_COMMANDS = Object.freeze(['setSetting', 'runAction']);
 // With a settings registry too: the page may ask the host to open its settings on a
 // group the host draws (bridge.openSettings, the `openSettings` message).
@@ -1828,6 +1830,8 @@ export function createHostBridge({
           return manager.pasteDraft(args) === true;
         case 'setSetting': {
           if (!settings || !isObj(args) || typeof args.id !== 'string') return false;
+          // The pinned bar's Float/Mount from the app's Settings is the person's tap (item 338).
+          if (placementAsk(args.id, args.value)) return gate.asTap(() => settings.set(args.id, args.value, { strict: true }));
           return settings.set(args.id, args.value, { strict: true });
         }
         case 'runAction': {
@@ -1835,7 +1839,13 @@ export function createHostBridge({
           const id = typeof args === 'string' ? args : isObj(args) ? args.id : undefined;
           if (!settings || typeof id !== 'string') return false;
           // `tools.save` ("Save & transfer") was split in two; an old caller gets Save Buffer.
-          return settings.run(id === 'tools.save' ? 'tools.saveBuffer' : id, isObj(args) ? args.value : undefined);
+          const runId = id === 'tools.save' ? 'tools.saveBuffer' : id;
+          const value = isObj(args) ? args.value : undefined;
+          // The Tools menu's Float/Mount likewise (item 338): a tap, so under the app's view it is
+          // the dockPinnedBar intent; run as a bridge change it wrote the page's own saved value
+          // and the view's float/mount still won, so nothing moved.
+          if (placementAsk(runId, value)) return gate.asTap(() => settings.run(runId, value));
+          return settings.run(runId, value);
         }
         default:
           return false;
