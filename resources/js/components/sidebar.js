@@ -870,6 +870,12 @@ class WebtmuxSidebar extends LitElement {
       color: var(--wt-c-ffffff, #fff);
     }
 
+    /* The session whose windows the list below shows, when a click only looked at it (item 333). */
+    .session-tab.listed:not(.active) {
+      border-color: var(--wt-c-4a9eff, #4a9eff);
+      color: var(--wt-c-ffffff, #fff);
+    }
+
     .session-tab.active {
       background: var(--wt-c-4a9eff, #4a9eff);
       border-color: var(--wt-c-4a9eff, #4a9eff);
@@ -1179,6 +1185,8 @@ class WebtmuxSidebar extends LitElement {
     // in progress. Captured in updated() on the collapsed→open transition.
     this._baseline = null;
     this._browsed = false;   // this panel has moved the view since (a session browse)
+    this._browseSess = '';    // a session row picked only to list its windows (item 333)
+    this._browseFrom = '';
     // Windows on screen in other split views. SplitManager updates it.
     this.elsewhereWindows = [];
     this.previewIds = [];
@@ -2046,7 +2054,8 @@ class WebtmuxSidebar extends LitElement {
     // One node, so the window list below is rendered by exactly the same code the
     // tree uses — same rows, same drag semantics, same ×. Its windows are the
     // FILTERED ones: typing narrows this list exactly as it narrows the tree.
-    const node = { name: own, windows: this._rows() };
+    const listed = this._listSession();
+    const node = { name: listed, windows: this._rows() };
     this._placed = null;   // the tree's: captures and marks beneath their windows
 
     return html`
@@ -2066,7 +2075,7 @@ class WebtmuxSidebar extends LitElement {
           : html`
           <button
             data-sname=${sess.name}
-            class="session-tab has-kill has-more ${sess.active ? 'active' : ''} ${sess.name === this.dragOverSession ? 'link-target' : ''} ${sess.name === this.draggingSession ? 'sdragging' : ''} ${sess.name === this.sessionDropTarget ? (this.sessionDropAfter ? 'sdrop-after' : 'sdrop-before') : ''}"
+            class="session-tab has-kill has-more ${sess.active ? 'active' : ''} ${sess.name === listed ? 'listed' : ''} ${sess.name === this.dragOverSession ? 'link-target' : ''} ${sess.name === this.draggingSession ? 'sdragging' : ''} ${sess.name === this.sessionDropTarget ? (this.sessionDropAfter ? 'sdrop-after' : 'sdrop-before') : ''}"
             draggable="true"
             @click=${() => this.pickSession(sess.name)}
             @dblclick=${() => this.startSessionRename(sess.name)}
@@ -2075,7 +2084,7 @@ class WebtmuxSidebar extends LitElement {
             @dragover=${(e) => this.onSessionDragOver(e, sess.name)}
             @dragleave=${() => this.onSessionDragLeave(sess.name)}
             @drop=${(e) => this.onSessionDrop(e, sess.name)}
-            title="Click to switch · double-click to rename · drag to reorder · drop a window here to link it"
+            title="Click to list its windows · double-click to rename · drag to reorder · drop a window here to link it"
           >
             ${sess.name}<span class="win-count">(${sess.windows})</span><span
               class="kill"
@@ -2310,7 +2319,7 @@ class WebtmuxSidebar extends LitElement {
             @dragover=${(e) => this.onSessionDragOver(e, node.name)}
             @dragleave=${() => this.onSessionDragLeave(node.name)}
             @drop=${(e) => this.onSessionDrop(e, node.name)}
-            title="Click to switch · double-click to rename · drag to reorder · drop a window here to link it"
+            title="Click to list its windows · double-click to rename · drag to reorder · drop a window here to link it"
           >
             ${node.name}<span class="win-count">(${node.windows.length})</span><span
               class="kill"
@@ -2473,7 +2482,7 @@ class WebtmuxSidebar extends LitElement {
   // there, which read as the selection jumping to another window (item 183, desktop).
   _isActiveRow(win) {
     if (!windowRowCurrent({ winId: win.id, activeWindow: this.activeWindow, focusedCapture: this.focusedCapture, focusedCover: this.focusedCover })) return false;
-    return !this.treeView || (win.session || '') === this._ownSession();
+    return (!this.treeView && !this._browseSess) || (win.session || '') === this._ownSession();
   }
 
   // Is this row the one being PREVIEWED? Keyed by placement in the tree so a linked
@@ -2877,8 +2886,7 @@ class WebtmuxSidebar extends LitElement {
   // phrase could never move the selection off the rows that phrase already matched.
   _rows({ filtered = true } = {}) {
     if (!this.treeView) {
-      const own = this._ownSession();
-      const rows = (this.layout?.windows || []).map((w) => ({ ...w, session: own }));
+      const rows = this._flatRows();
       if (!filtered) return rows;
       return this._narrow(rows);
     }
@@ -2906,10 +2914,7 @@ class WebtmuxSidebar extends LitElement {
   // insertion gap has to be expressed against, because tmux ordinals count hidden
   // windows too (see translateGap).
   _fullWindowsOf(sessionName) {
-    if (!this.treeView) {
-      const own = this._ownSession();
-      return (this.layout?.windows || []).map((w) => ({ ...w, session: own }));
-    }
+    if (!this.treeView) return this._flatRows(sessionName);
     const node = buildTree({
       sessions: this._sessionList(),
       allWindows: this.layout?.allWindows || [],
@@ -3490,18 +3495,41 @@ class WebtmuxSidebar extends LitElement {
     if (name) this.unit?.renameWindow(windowId, name);
   }
 
-  // A session tab clicked: the pane shows that session, as a clicked window row
-  // shows its window — a reader shown in the pane gives way to it.
-  //
-  // It names one of the session's windows (SplitManager.goToSession), so the pane
-  // never lands on a window another view already shows.
+  // A session row clicked (item 333): it only SHOWS that session's window list; it never
+  // selects a window or switches the session, so tmux and the shown window stay as they
+  // are. The person then optionally picks a window row (selectWindow), which focuses it
+  // as before. Tree: unfold the session if it was folded away (an open one stays open).
+  // Flat list: the Windows list below follows the picked session (_listSession), until
+  // the pane's own session changes. Picking the pane's own session returns the list to it.
   pickSession(sessionName) {
-    const cur = this.layout?.sessionBase || this.layout?.sessionName;
-    const mgr = this.unit?.manager;
-    if (sessionName !== cur) this._browsed = true;
-    if (sessionName !== cur && mgr?.goToSession(this.unit, sessionName)) return;
-    mgr?.showLiveView(this.unit);
-    this.switchSession(sessionName);
+    const own = this._ownSession();
+    this._browseSess = sessionName === own ? '' : sessionName;
+    this._browseFrom = own;
+    if (this.treeView && this._isCollapsed(sessionName)) this.toggleSessionCollapsed(sessionName);
+    this.requestUpdate();
+  }
+
+  // The session whose windows the flat list shows: the one a session row picked while the
+  // pane stayed on `_browseFrom`, if it still exists; else the pane's own.
+  _listSession() {
+    const own = this._ownSession();
+    const b = this._browseSess;
+    if (!b || this._browseFrom !== own || b === own) return own;
+    return this._sessionList().some((s) => s.name === b) ? b : own;
+  }
+
+  // The flat list's window rows for `name`, each carrying its own session.
+  _flatRows(name = this._listSession()) {
+    const own = this._ownSession();
+    if (name === own) return (this.layout?.windows || []).map((w) => ({ ...w, session: own }));
+    const node = buildTree({
+      sessions: this._sessionList(),
+      allWindows: this.layout?.allWindows || [],
+      windows: this.layout?.windows || [],
+      ownSession: own,
+      working: this.layout?.allWorking || null,
+    }).find((n) => n.name === name);
+    return (node ? node.windows : []).map((w) => ({ ...w, session: name }));
   }
 
   switchSession(sessionName) {

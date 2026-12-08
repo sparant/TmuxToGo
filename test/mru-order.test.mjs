@@ -232,3 +232,33 @@ test('a session nothing is known of yet: nothing named', () => {
   assert.deepEqual(pickSessionWindow({ session: 'ghost', placements: dir }), { free: null, any: null });
   assert.deepEqual(pickSessionWindow({}), { free: null, any: null });
 });
+
+// ---- item 333: a session row pick only lists the session's windows -------------
+// SidebarPanel.pickSession must send no select-window / switch-session and must not
+// ask the manager to go anywhere (goToSession / goToWindowIn / showLiveView / switchSessionAs).
+test('item 333: sidebar pickSession selects no window and switches no session', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../resources/js/components/sidebar.js', import.meta.url), 'utf8');
+  const start = src.indexOf('  pickSession(sessionName) {');
+  const body = src.slice(start, src.indexOf('\n  }\n', start));
+  assert.ok(start > 0 && body.length > 20, 'pickSession found');
+  for (const bad of ['goToSession', 'goToWindow', 'switchSession', 'selectWindow', 'showLiveView', 'switchSessionAs', 'browseSession']) {
+    assert.ok(!body.includes(bad), `pickSession must not call ${bad}`);
+  }
+  // Run it against a stub: no manager/unit call, state only.
+  const calls = [];
+  const trap = new Proxy({}, { get: (_, k) => (...a) => { calls.push(String(k)); return true; } });
+  const self = {
+    treeView: true, treeCollapsed: new Set(['ops']), unit: trap, layout: { sessionName: 'dev' },
+    _ownSession() { return 'dev'; }, _isCollapsed(n) { return this.treeCollapsed.has(n); },
+    toggleSessionCollapsed(n) { this.treeCollapsed.delete(n); }, requestUpdate() {},
+  };
+  const fn = new Function('sessionName', body.replace(/^\s*pickSession\(sessionName\) \{/, '') .replace(/\}\s*$/, ''));
+  fn.call(self, 'ops');
+  assert.deepEqual(calls, []);
+  assert.equal(self.treeCollapsed.has('ops'), false, 'a folded session unfolds');
+  self.treeView = false; fn.call(self, 'ops');
+  assert.equal(self._browseSess, 'ops'); assert.equal(self._browseFrom, 'dev');
+  fn.call(self, 'dev');
+  assert.equal(self._browseSess, '', 'picking the own session returns the list to it');
+});

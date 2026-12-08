@@ -459,6 +459,46 @@ async function main() {
   check('...without selecting a window there', !pm.some((m) => m.type === 'select-window') && current('ops') === opsWin.htop,
     `ops on ${nameOf(current('ops'))}`);
 
+  // Item 333: a click on a SESSION row only lists that session's windows. No select-window or
+  // switch-session leaves any page, tmux's current windows stay, and a window row then picks as before.
+  {
+    console.log('\n--- a session row click lists its windows and selects nothing (flat list, then tree)');
+    const sb = (fn, arg) => mgr('D1', (m, a) => { const n = m.sidebar; return eval(a.f)(n, n.shadowRoot, a.a); }, { f: fn.toString(), a: arg });
+    const devNow = current('dev'), opsNow = current('ops');
+    const settle = async () => { await sleep(1500); };
+    await sb((n) => { n.collapsed = false; return true; }); await settle();
+    if (await sb((n) => n.treeView)) { await sb((n) => { n.toggleTree(); return true; }); await settle(); }
+    await clearMoves();
+    await sb((n, r) => { r.querySelector('.session-tab[data-sname="ops"]').click(); return true; }); await settle();
+    const flat = await sb((n, r) => [...r.querySelectorAll('.window-tab')].map((e) => e.dataset.sess + ':' + e.dataset.win));
+    check('333 flat: the session row click lists that session\'s windows', flat.length > 0 && flat.every((x) => x.startsWith('ops:')), flat.join(' '));
+    const mv1 = await movesOf('D1');
+    check('333 flat: ...and sends no select-window or switch-session', mv1.length === 0, mv1.map((m) => m.type + ' ' + m.arg).join(', '));
+    check('333 flat: ...tmux current windows and the shown window are unchanged', current('dev') === devNow && current('ops') === opsNow && await shownBy('D1') === devNow,
+      `dev ${nameOf(current('dev'))} ops ${nameOf(current('ops'))}`);
+    // picking a window of the listed session still focuses it.
+    await sb((n, r) => { r.querySelector('.window-tab:not(.active)').click(); return true; }); await sleep(2500);
+    const mv2 = await movesOf('D1');
+    check('333 flat: picking a window row afterwards still selects it', mv2.some((m) => m.type === 'select-window' || m.type === 'switch-session'), mv2.map((m) => m.type).join(','));
+    // tree: a folded session unfolds, nothing is sent.
+    await sb((n) => { n.toggleTree(); return true; }); await settle();
+    const treeNow = await sb((n) => n.treeView);
+    const ownNow = await mgr('D1', (m) => m.units[0].layout.sessionBase || m.units[0].layout.sessionName);
+    const target = ownNow === 'ops' ? 'dev' : 'ops';
+    await sb((n, r, t) => { n.treeCollapsed = new Set([t]); return true; }, target); await settle();
+    await clearMoves();
+    const hid = await sb((n, r, t) => r.querySelectorAll(`.window-tab[data-sess="${t}"]`).length, target);
+    await sb((n, r, t) => { r.querySelector(`.session-tab[data-sname="${t}"]`).click(); return true; }, target); await settle();
+    const shown = await sb((n, r, t) => r.querySelectorAll(`.window-tab[data-sess="${t}"]`).length, target);
+    const mv3 = await movesOf('D1');
+    check('333 tree: a folded session row click unfolds it', treeNow === true && hid === 0 && shown > 0, `tree ${treeNow} before ${hid} after ${shown}`);
+    check('333 tree: ...and sends no select-window or switch-session', mv3.length === 0, mv3.map((m) => m.type).join(','));
+    // put everything back for the scenarios after this one.
+    await sb((n) => { n.toggleTree(); n.treeCollapsed = new Set(); return true; }); await settle();
+    tmux('select-window', '-t', opsNow); tmux('select-window', '-t', devNow);
+    await pick('D1', nameOf(devNow)); await sleep(2500);
+  }
+
   await tmuxOwns();
 
   clearInterval(sampler);
