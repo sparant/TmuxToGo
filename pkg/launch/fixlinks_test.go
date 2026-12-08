@@ -119,22 +119,29 @@ func (g *fixRig) lastSent() http.Header {
 
 var wantInjected = strings.Replace(fixScreen, "<head data-x='a>b'>", "<head data-x='a>b'>"+fixLinksTag, 1)
 
-func TestFixLinksOffByDefaultAddsNothing(t *testing.T) {
+// Item 354b: the script is added to a private service's HTML whether or not Fix links is on; Fix
+// links only turns its link-rewriting half on (config links:true). A public service gets nothing.
+func TestScriptIsAddedWithFixLinksOffAndLinksStayOff(t *testing.T) {
 	g := newFixRig(t)
 	for _, on := range []*bool{nil, new(bool)} {
 		g.svcs[0].FixLinks = on
 		g.m.Sync(g.svcs)
 		g.lastSent()
-		resp, body := g.screen("/", "Accept-Encoding", "gzip", "If-None-Match", `"v1"`)
-		if body != fixScreen || resp.Header.Get("ETag") != `"v1"` {
-			t.Fatalf("off: changed: %q", body)
+		_, body := g.screen("/")
+		if body != wantInjected {
+			t.Fatalf("off: not injected: %q", body)
 		}
-		if h := g.lastSent(); h.Get("Accept-Encoding") != "gzip" || h.Get("If-None-Match") != `"v1"` {
-			t.Fatalf("off: request changed: %v", h)
+		_, script := g.get(g.base + fixLinksPath)
+		if !strings.Contains(script, `"links":false`) || strings.Contains(script, `"links":true`) {
+			t.Fatalf("off: link-fixing must be off in the config: %q", script[len(script)-200:])
 		}
-		if r, _ := g.get(g.base + fixLinksPath); r.StatusCode != 404 {
-			t.Fatalf("off: script served: %d", r.StatusCode)
+		if _, body := g.screen("/data.json"); body != fixScreen {
+			t.Fatalf("not HTML, changed: %q", body)
 		}
+	}
+	g.set(true)
+	if _, script := g.get(g.base + fixLinksPath); !strings.Contains(script, `"links":true`) {
+		t.Fatalf("on: links must be on")
 	}
 }
 
@@ -172,8 +179,8 @@ func TestFixLinksAddsOneTagToHTMLScreensOnly(t *testing.T) {
 		t.Fatalf("unknown encoding must pass: %q %v", body, resp.Header)
 	}
 	g.set(false)
-	if _, body := g.screen("/"); body != fixScreen {
-		t.Fatalf("turned off: %q", body)
+	if _, body := g.screen("/"); body != wantInjected {
+		t.Fatalf("Fix links off still carries the snapshot script: %q", body)
 	}
 }
 
@@ -329,10 +336,10 @@ func TestFixLinksScriptCarriesTheSnapshotAnswer(t *testing.T) {
 			t.Errorf("script must not contain %q", bad)
 		}
 	}
-	// Absent where the script is not served or added.
+	// Served with Fix links off; absent from non-HTML.
 	g.set(false)
-	if r, body := g.get(g.base + fixLinksPath); r.StatusCode != 404 || strings.Contains(body, "snapshot") {
-		t.Fatalf("off: %d %q", r.StatusCode, body)
+	if r, body := g.get(g.base + fixLinksPath); r.StatusCode != 200 || !strings.Contains(body, "snapshot-request") {
+		t.Fatalf("off: %d", r.StatusCode)
 	}
 	if _, body := g.screen("/data.json"); strings.Contains(body, "snapshot") {
 		t.Fatalf("%q", body)

@@ -10,6 +10,7 @@ import { AddressHistory } from '../resources/js/service-history.js';
 
 const SRC = readFileSync(new URL('../pkg/launch/fixlinks.js', import.meta.url), 'utf8');
 const CFG = {
+  links: true,
   parents: ['http://127.0.0.1:7000', 'http://localhost:7000'],
   services: [{ r: 8080, l: 57933, self: true }, { r: 3000, l: 3000 }, { r: 5000, l: 5001, open: true }],
 };
@@ -158,4 +159,16 @@ test('item 354b: the snapshot request is read only from window.parent at webtmux
   win({ source: {}, origin: CFG.parents[0], data: { webtmux: 'snapshot-request' } });
   win({ source: undefined, origin: CFG.parents[0], data: { webtmux: 'snapshot-request' } });
   assert.equal(parent.length, before); // nothing was posted for the refused asks
+});
+
+test('item 354b: with links off the script rewrites nothing and reports nothing, but still answers snapshots', () => {
+  const posted = []; const on = {};
+  const location = new URL('http://127.0.0.1:57933/');
+  const window = { location, history: { pushState() {}, replaceState() {} }, open: () => { throw new Error('opened'); }, addEventListener: (n, f) => { on[n] = f; } };
+  window.parent = { postMessage: (m, o) => posted.push({ m, o }) }; window.top = window.parent;
+  vm.runInNewContext(SRC.replace('})(__WEBTMUX_FIX_CONFIG__);', `})(${JSON.stringify({ ...CFG, links: false })});`), { window, document: {}, URL });
+  assert.equal(on.click, undefined); assert.equal(on.auxclick, undefined); assert.equal(on.popstate, undefined);
+  assert.equal(window.history.pushState.length, 0);
+  assert.deepEqual(posted, []);
+  assert.equal(typeof on.message, 'function');
 });

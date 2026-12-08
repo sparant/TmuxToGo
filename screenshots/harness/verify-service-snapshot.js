@@ -5,6 +5,7 @@
 // webtmux's origin. PARENT frames SERVICE and asks for a snapshot; OTHER (18293) frames it too but is not
 // webtmux's origin; SIBLING (18294) is a second frame in PARENT that tries to ask.
 //
+// The config says links:false (Fix links off): the snapshot works regardless.
 // Checks: the framing page's request gets one valid jpeg data URL <= 60 KB from the frame we built,
 // at SERVICE's origin, drawn from the page (not blank, <= 480x320); a second request inside 2 s
 // gets nothing, one after it does; a request from a page that is not the frame's parent, or
@@ -25,7 +26,7 @@ function check(name, ok, detail = '') {
 
 const script = fs.readFileSync(path.join(__dirname, '../../pkg/launch/fixlinks.js'), 'utf8').replace(
   '})(__WEBTMUX_FIX_CONFIG__);',
-  `})(${JSON.stringify({ services: [], parents: [`http://127.0.0.1:${PARENT}`] })});`);
+  `})(${JSON.stringify({ links: false, services: [], parents: [`http://127.0.0.1:${PARENT}`] })});`);
 
 const SAMPLE = `<!doctype html><html><head><meta charset="utf-8"><title>sample</title>
 <style>body{margin:0;background:#1d4ed8;font:24px sans-serif;color:#fff}
