@@ -2,19 +2,20 @@
 
 **webtmux puts your tmux windows in a browser and on your phone.** See at a glance which windows are working, which are waiting for you and which are idle, jump between them with a sidebar, a recents bar, a mosaic or a keystroke, and keep the ones you care about pinned in view. It is built for people who run long jobs and AI coding agents in tmux on one or more machines, and it runs the same way on a laptop browser, on an iPhone Duo (folded or open), on an iPhone and on an iPad.
 
-<p align="center">
-  <img src="screenshots/sidebar-tree.jpg" alt="The windows sidebar: every session with its windows, each row carrying a stoplight and how long it has been that way" width="30%">
-  <img src="screenshots/toolbar-recents.jpg" alt="The recents bar: the five most recently used windows with stoplight dots and a flashing attention arrow" width="64%">
-</p>
-<p align="center">
-  <img src="screenshots/help-overlay.jpg" alt="The help overlay: the terminal dimmed with arrows from notes to each part of the screen" width="47%">
-  <img src="screenshots/scrollback-reader.jpg" alt="A capture of a pane's whole history with the find bar matching in it" width="47%">
-</p>
-
-<p align="center">
-  <img src="docs/img/duo-hero-propped.jpg" alt="iPhone Duo partly folded, top and bottom: a terminal in the top half and the windows sidebar in the bottom half" width="230">
-  <img src="docs/img/duo-hero-book.jpg" alt="iPhone Duo partly folded like a book: a terminal on the left and Exposé, a mosaic of every window, on the right" width="400">
-</p>
+<table align="center">
+<tr>
+<td align="center"><a href="screenshots/sidebar-tree.jpg"><img src="docs/img/grid/desktop-sidebar.jpg" alt="The windows sidebar: every session and window with a stoplight" width="225" height="150"></a><br><sub>Sidebar tree</sub></td>
+<td align="center"><a href="screenshots/help-overlay.jpg"><img src="docs/img/grid/desktop-help.jpg" alt="The help overlay pointing at every part of the screen" width="225" height="150"></a><br><sub>Help overlay</sub></td>
+<td align="center"><a href="screenshots/expose.gif"><img src="docs/img/grid/desktop-expose.jpg" alt="Exposé: every window as a live tile" width="225" height="150"></a><br><sub>Exposé mosaic</sub></td>
+<td align="center"><a href="screenshots/split-view.gif"><img src="docs/img/grid/desktop-split.jpg" alt="Split view: two windows in one tab" width="225" height="150"></a><br><sub>Split views</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/img/duo-recents-closed.jpg"><img src="docs/img/grid/duo-closed.jpg" alt="Duo closed: outer screen with the recents strip" width="225" height="150"></a><br><sub>Duo closed</sub></td>
+<td align="center"><a href="docs/img/duo-hero-propped.jpg"><img src="docs/img/grid/duo-propped.jpg" alt="Duo propped: terminal on top, sidebar below" width="225" height="150"></a><br><sub>Duo propped</sub></td>
+<td align="center"><a href="docs/img/duo-sidebar-flat-landscape.jpg"><img src="docs/img/grid/duo-flat.jpg" alt="Duo open flat, landscape" width="225" height="150"></a><br><sub>Duo flat</sub></td>
+<td align="center"><a href="docs/img/duo-hero-book.jpg"><img src="docs/img/grid/duo-book.jpg" alt="Duo book: terminal left, panel right" width="225" height="150"></a><br><sub>Duo book</sub></td>
+</tr>
+</table>
 
 [Install](#install) | [Quick start](#quick-start-2-minutes) | [iPhone Duo](#webtmux-on-iphone-duo) | [What you can do](#what-you-can-do) | [Documentation](#documentation) | [Troubleshooting](#troubleshooting) | [Security](#security)
 
@@ -63,11 +64,11 @@ The Webtmux app is built first for the iPhone Duo. It connects over SSH to a mac
 
 <table align="center">
 <tr>
-<td align="center" valign="bottom"><img src="docs/img/duo-recents-closed.jpg" alt="Closed: the outer screen with the recents strip along the top and the side bar buttons down the right edge" width="130"></td>
-<td align="center" valign="bottom"><img src="docs/img/duo-sidebar-propped.jpg" alt="Propped: a terminal in the top half and the windows sidebar in the bottom half" width="130"></td>
-<td align="center" valign="bottom"><img src="docs/img/duo-sidebar-flat-portrait.jpg" alt="Open flat, portrait: one view with the recents strip on top, the toolbar above the keyboard and the sidebar floating over the terminal" width="130"></td>
-<td align="center" valign="bottom"><img src="docs/img/duo-sidebar-flat-landscape.jpg" alt="Open flat, landscape: one view across the inner screen with the recents strip on top, the side buttons on the right and the sidebar floating over the terminal" width="200"></td>
-<td align="center" valign="bottom"><img src="docs/img/duo-sidebar-book.jpg" alt="Book: a terminal on the left and the windows sidebar in a panel on the right" width="200"></td>
+<td align="center" valign="bottom"><img src="docs/img/duo-recents-closed.jpg" alt="Closed: the outer screen with the recents strip along the top and the side bar buttons down the right edge" height="260"></td>
+<td align="center" valign="bottom"><img src="docs/img/duo-sidebar-propped.jpg" alt="Propped: a terminal in the top half and the windows sidebar in the bottom half" height="260"></td>
+<td align="center" valign="bottom"><img src="docs/img/duo-sidebar-flat-portrait.jpg" alt="Open flat, portrait: one view with the recents strip on top, the toolbar above the keyboard and the sidebar floating over the terminal" height="260"></td>
+<td align="center" valign="bottom"><img src="docs/img/duo-sidebar-flat-landscape.jpg" alt="Open flat, landscape: one view across the inner screen with the recents strip on top, the side buttons on the right and the sidebar floating over the terminal" height="260"></td>
+<td align="center" valign="bottom"><img src="docs/img/duo-sidebar-book.jpg" alt="Book: a terminal on the left and the windows sidebar in a panel on the right" height="260"></td>
 </tr>
 <tr>
 <td align="center"><sub>Closed</sub></td>
@@ -110,9 +111,9 @@ A dot on every window shows working, waiting for you or idle and for how long. W
 ### Find any window: sidebar, recents and Exposé
 <table>
 <tr>
-<td valign="top"><img src="screenshots/expose.gif" alt="Exposé replayed: every window as a live tile, filter by typing, press to jump" width="360"></td>
+<td valign="top"><img src="screenshots/expose.gif" alt="Exposé replayed: every window as a live tile, filter by typing, press to jump" height="220"></td>
 <td valign="top">
-<img src="docs/img/duo-sidebar-propped.jpg" alt="The windows sidebar in the bottom panel of a propped Duo" width="180"> <img src="docs/img/duo-expose-propped.jpg" alt="Exposé in the bottom panel of a propped Duo" width="180"> <img src="docs/img/duo-recents-closed.jpg" alt="The recents strip on the closed Duo outer screen" width="180">
+<img src="docs/img/duo-sidebar-propped.jpg" alt="The windows sidebar in the bottom panel of a propped Duo" height="220"> <img src="docs/img/duo-expose-propped.jpg" alt="Exposé in the bottom panel of a propped Duo" height="220"> <img src="docs/img/duo-recents-closed.jpg" alt="The recents strip on the closed Duo outer screen" height="220">
 </td>
 </tr>
 </table>
@@ -122,9 +123,9 @@ The sidebar lists every session and window (create, rename, reorder, link, delet
 ### Keep windows in view: pinned windows and picture-in-picture
 <table>
 <tr>
-<td valign="top"><img src="screenshots/preview-pip.gif" alt="Pinned windows: a docked bar plus corner picture-in-picture boxes" width="400"></td>
+<td valign="top"><img src="screenshots/preview-pip.gif" alt="Pinned windows: a docked bar plus corner picture-in-picture boxes" height="220"></td>
 <td valign="top">
-<img src="docs/img/duo-pinned-book.jpg" alt="Pinned windows as tiles in the right panel of a Duo in book posture" width="260"> <img src="docs/img/duo-pinned-propped.jpg" alt="Pinned windows in the bottom panel of a propped Duo" width="180">
+<img src="docs/img/duo-pinned-book.jpg" alt="Pinned windows as tiles in the right panel of a Duo in book posture" height="220"> <img src="docs/img/duo-pinned-propped.jpg" alt="Pinned windows in the bottom panel of a propped Duo" height="220">
 </td>
 </tr>
 </table>
@@ -139,9 +140,9 @@ Show several windows at once, each following its own tmux client, without touchi
 ### Read, search and mark the whole scrollback
 <table>
 <tr>
-<td valign="top"><img src="screenshots/scrollback-reader.jpg" alt="A capture: a read-only view of a pane's whole history with the find bar matching in it" width="400"></td>
+<td valign="top"><img src="screenshots/scrollback-reader.jpg" alt="A capture: a read-only view of a pane's whole history with the find bar matching in it" height="220"></td>
 <td valign="top">
-<img src="docs/img/duo-find-closed.jpg" alt="Tools, Find on screen on the closed Duo" width="180"> <img src="docs/img/duo-copymode-propped.jpg" alt="Copy mode on in the top half of a propped Duo" width="180">
+<img src="docs/img/duo-find-closed.jpg" alt="Tools, Find on screen on the closed Duo" height="220"> <img src="docs/img/duo-copymode-propped.jpg" alt="Copy mode on in the top half of a propped Duo" height="220">
 </td>
 </tr>
 </table>
@@ -151,9 +152,9 @@ Open a read-only capture beside the live pane, find over tmux's history with hig
 ### Copy several things, paste them one at a time
 <table>
 <tr>
-<td valign="top"><img src="screenshots/copy-buffers.gif" alt="Copy buffers: a list in the sidebar, one of which is the clipboard" width="420"></td>
+<td valign="top"><img src="screenshots/copy-buffers.gif" alt="Copy buffers: a list in the sidebar, one of which is the clipboard" height="220"></td>
 <td valign="top">
-<img src="docs/img/duo-copy-buffers-book.jpg" alt="The copy buffers section in the right panel of a Duo in book posture (empty list)" width="260">
+<img src="docs/img/duo-copy-buffers-book.jpg" alt="The copy buffers section in the right panel of a Duo in book posture (empty list)" height="220">
 </td>
 </tr>
 </table>
@@ -163,9 +164,9 @@ A list of copy buffers in the sidebar, and a program's "press c to copy" lands o
 ### Move files
 <table>
 <tr>
-<td valign="top"><img src="screenshots/file-transfer.jpg" alt="Save and transfer: saving a pane buffer and uploading files" width="420"></td>
+<td valign="top"><img src="screenshots/file-transfer.jpg" alt="Save and transfer: saving a pane buffer and uploading files" height="220"></td>
 <td valign="top">
-<img src="docs/img/duo-transfer-flat-portrait.jpg" alt="The Save Buffer sheet on a Duo opened flat in portrait" width="180">
+<img src="docs/img/duo-transfer-flat-portrait.jpg" alt="The Save Buffer sheet on a Duo opened flat in portrait" height="220">
 </td>
 </tr>
 </table>
@@ -175,9 +176,9 @@ Save a pane's buffer to a file on either machine, upload and download files. [Sa
 ### Make it yours: themes, fonts and settings
 <table>
 <tr>
-<td valign="top"><img src="screenshots/terminal-rendering.jpg" alt="Glyph fidelity: box drawing and powerline glyphs rendering cleanly across three tmux panes" width="420"></td>
+<td valign="top"><img src="screenshots/terminal-rendering.jpg" alt="Glyph fidelity: box drawing and powerline glyphs rendering cleanly across three tmux panes" height="220"></td>
 <td valign="top">
-<img src="docs/img/duo-settings-first-closed.jpg" alt="Settings on the closed Duo, opening on the terminal page, with All Settings as the first row" width="180">
+<img src="docs/img/duo-settings-first-closed.jpg" alt="Settings on the closed Duo, opening on the terminal page, with All Settings as the first row" height="220">
 </td>
 </tr>
 </table>
@@ -187,9 +188,9 @@ Dark and light themes, text size, weight, spacing and a built-in font so every d
 ### Your tmux muscle memory carries over
 <table>
 <tr>
-<td valign="top"><img src="screenshots/keyboard-shortcuts.jpg" alt="The shortcuts overlay: every global chord with modifier labels matching your OS" width="360"></td>
+<td valign="top"><img src="screenshots/keyboard-shortcuts.jpg" alt="The shortcuts overlay: every global chord with modifier labels matching your OS" height="220"></td>
 <td valign="top">
-<img src="docs/img/duo-keyboard-propped.jpg" alt="The app keyboard and its key row in the bottom half of a propped Duo" width="180"> <img src="docs/img/duo-keyboard-book.jpg" alt="The keyboard across the bottom of a Duo in book posture" width="260">
+<img src="docs/img/duo-keyboard-propped.jpg" alt="The app keyboard and its key row in the bottom half of a propped Duo" height="220"> <img src="docs/img/duo-keyboard-book.jpg" alt="The keyboard across the bottom of a Duo in book posture" height="220">
 </td>
 </tr>
 </table>
@@ -199,9 +200,9 @@ Dark and light themes, text size, weight, spacing and a built-in font so every d
 ### Stay connected
 <table>
 <tr>
-<td valign="top"><img src="screenshots/connection-spinner.gif" alt="The link light: green while connected, orange while waiting on tmux, red when the link is lost" width="360"></td>
+<td valign="top"><img src="screenshots/connection-spinner.gif" alt="The link light: green while connected, orange while waiting on tmux, red when the link is lost" height="220"></td>
 <td valign="top">
-<img src="docs/img/duo-link-closed.jpg" alt="The link light on the closed Duo outer screen, green while connected" width="180"> <img src="docs/img/duo-linkmenu-closed.jpg" alt="The link menu on the closed Duo" width="180">
+<img src="docs/img/duo-link-closed.jpg" alt="The link light on the closed Duo outer screen, green while connected" height="220"> <img src="docs/img/duo-linkmenu-closed.jpg" alt="The link menu on the closed Duo" height="220">
 </td>
 </tr>
 </table>
