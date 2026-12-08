@@ -1,4 +1,6 @@
 // webtmux service snapshot helper (item 354): OPT-IN, for a service page you control.
+// (A private service with Fix links on gets pictures from the launcher's script already,
+// item 354b: pkg/launch/fixlinks.js; this helper is for services without it.)
 //
 // webtmux shows a service in a cross-origin frame, so it cannot read its pixels. Include this
 // script in the service's page and webtmux's tiles (Pinned, Exposé, Last used) show the page's

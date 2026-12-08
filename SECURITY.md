@@ -144,11 +144,15 @@ forward would hand them to every app on the phone.
   (`pkg/launch/listeners_lint_test.go`). A public forward opens its SSH
   channel on a connection's first byte, or after 250 ms of silence for a
   protocol where the server speaks first, so the rung's check opens none.
-- **Fix links** (`"fixLinks": true`, per service; off by default, offered
-  only when the service's port here differs from its port on the remote). Only
-  then, a private service's front end adds one tag,
-  `<script src="/__webtmux/fix-links.js">`, to the service's HTML screens
-  (document requests, not a script's own fetches) and serves that script
+- **Service script** (Fix links, item 298, and the preview picture, item 354b).
+  A private service's front end adds one tag to every HTML screen of the
+  service, whether or not Fix links is on (a public service's plain forward
+  adds nothing). The snapshot half of the script always runs; the link half
+  runs only with Fix links (`"fixLinks": true`, per service; off by default,
+  offered only when the service's port here differs from its port on the
+  remote), which the script's config says as `links`. The tag is
+  `<script src="/__webtmux/fix-links.js">`, added to the service's HTML screens
+  (document requests, not a script's own fetches); the front serves that script
   (`pkg/launch/fixlinks.js`) from the service's own origin, behind the same
   cookie. To add it, the front asks the service for those screens
   uncompressed and unconditionally (it decompresses gzip or deflate if sent
@@ -156,13 +160,26 @@ forward would hand them to every app on the phone.
   `no-store`. The service's Content-Security-Policy is never changed: when a
   header or a head `<meta>` policy would refuse the script, nothing is added.
   The script runs with the service page's own rights, so it could read what
-  that page can; it reads no input or content and makes no request. It
-  rewrites a clicked link naming a configured service's remote port to the
+  that page can. It does read the page's content for one purpose (item 354b):
+  a small picture of the page's current state for webtmux's tiles (a jpeg of
+  at most 60 KB, drawn from a copy of the page's DOM with its computed styles,
+  its already-loaded same-origin images and same-origin background images read
+  from the cache). It draws one only when the frame's parent webtmux page asks
+  (the message must come from `window.parent` at one of webtmux's two origins)
+  or when the page is hidden, at most once every 2 seconds, and posts it to
+  webtmux's origins only (a reply goes to the asker's origin alone). It makes
+  no network request except those same-origin cache reads, and sends no input
+  values (password and file fields are blanked). The page accepts the picture
+  only from the frame it made, at the service's origin, and only as a small
+  image. Canvas, WebGL and video content, cross-origin images and web fonts may
+  not appear; a service whose policy refuses `data:` images (for example
+  `default-src 'self'`) gets the script but no picture. It
+  rewrites, with Fix links on only, a clicked link naming a configured service's remote port to the
   local one, opens links to other hosts in a new tab (`noopener`), and posts
   the screen's path to the webtmux page that frames it. Its configuration is
   the configured services' port numbers and webtmux's own two origins: no
   launch token, ticket or cookie. So a service with Fix links on learns the
-  other services' port numbers. The script posts only to webtmux's origins;
+  other services' port numbers (with it off the list is empty). The script posts only to webtmux's origins;
   the page accepts a message only from that frame's window, from the
   service's origin, with Fix links on, and only with a plain path. One message
   asks webtmux to show another configured service at a path (a link between

@@ -885,7 +885,7 @@ func (m *ServiceManager) privateHandler(f *serviceForward) http.Handler {
 			pr.Out.URL.Scheme, pr.Out.URL.Host = "http", target
 			pr.Out.Host = pr.In.Host // as a byte forward would: the service sees its own origin
 			stripServiceCookies(pr.Out.Header, strip)
-			if m.fixOn(f) && isScreenRequest(pr.In) {
+			if m.injectOn(f) && isScreenRequest(pr.In) {
 				askPlain(pr.Out.Header)
 			}
 		},
@@ -906,7 +906,7 @@ func (m *ServiceManager) privateHandler(f *serviceForward) http.Handler {
 					resp.Header.Set("Cache-Control", "no-store")
 				}
 			}
-			if m.fixOn(f) {
+			if m.injectOn(f) {
 				return addFixScript(resp)
 			}
 			return nil
