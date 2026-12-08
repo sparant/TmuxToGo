@@ -119,7 +119,7 @@ const is = (l, n) => l.name === n && l.bg === T[n][0] && l.fg === T[n][1] && l.c
       light: q('.mouse-menu [data-theme-group="light"]').map((b) => b.dataset.theme + (b.querySelector('.mark').textContent ? '*' : '')) };
   });
   check('D: Appearance rows system* dark light', JSON.stringify(rows.ap) === '["system*","dark","light"]', JSON.stringify(rows.ap));
-  check('D: Dark theme rows: soft webtmux* classic only', JSON.stringify(rows.dark) === '["soft","webtmux*","classic"]', JSON.stringify(rows.dark));
+  check('D: Dark theme rows: soft webtmux* classic powershell', JSON.stringify(rows.dark) === '["soft","webtmux*","classic","powershell"]', JSON.stringify(rows.dark));
   check('D: Light theme rows: light cream linen* parchment only', JSON.stringify(rows.light) === '["light","cream","linen*","parchment"]', JSON.stringify(rows.light));
   await page.evaluate(() => { const tb = window.splitManager.toolbar; tb.mouseMenuOpen = false; if (tb.toolsOpen) tb._toggleTools(); });
   await via(page, 'terminal.darkTheme', 'soft');
