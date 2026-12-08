@@ -19,6 +19,9 @@
 //                                   one of its `options` when it has them, or
 //                                   undefined; `ctx` from the page's own caller)
 //     applies?(deps) → { applies, reason },
+//     parent? (the id of the entry this one is a sub-control of: a host draws it right under
+//              that row, indented), visibleWhen?(deps) (false: left out of the snapshot while
+//              it does not matter; get and set still work, unlike present()),
 //     section? (a heading inside the group that a run of entries sit under: a host draws it),
 //     opensForm? (an action that shows a form of its own: a host closes its settings),
 //     symbol? (a system symbol name a native host may draw beside the label),
@@ -105,6 +108,8 @@ function checkDef(group, def) {
   if (def.on !== undefined && (def.kind !== 'action' || typeof def.on !== 'function')) throw new Error(`${where}: on() is for an action`);
   if (def.symbol !== undefined && typeof def.symbol !== 'function' && typeof def.symbol !== 'string') throw new Error(`${where}: a symbol is a name`);
   if (def.section !== undefined && typeof def.section !== 'function' && (typeof def.section !== 'string' || !def.section)) throw new Error(`${where}: a section is a name`);
+  if (def.visibleWhen !== undefined && typeof def.visibleWhen !== 'function') throw new Error(`${where}: visibleWhen() is a function`);
+  if (def.parent !== undefined && (typeof def.parent !== 'string' || !def.parent)) throw new Error(`${where}: a parent is an entry id`);
   if (def.present !== undefined && typeof def.present !== 'function') throw new Error(`${where}: present() is a function`);
   return def;
 }
@@ -150,6 +155,10 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
     try { return def.present(d) !== false; } catch { return true; }
   };
 
+  const visibleOf = (def) => {
+    if (typeof def.visibleWhen !== 'function') return true;
+    try { return def.visibleWhen(d) !== false; } catch { return true; }
+  };
   const appliesOf = (def) => {
     if (typeof def.applies !== 'function') return { applies: true, reason: null };
     try {
@@ -192,6 +201,7 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
     if (!a.applies && a.reason) e.reason = a.reason;
     e.inView = def.inView === true;
     if (typeof def.symbol === 'string' && def.symbol) e.symbol = def.symbol;
+    if (typeof def.parent === 'string' && def.parent) e.parent = def.parent;
     if (typeof def.section === 'string' && def.section) e.section = def.section;
     if (def.opensForm === true) e.opensForm = true;
     if (typeof def.hostControl === 'string' && def.hostControl) e.hostControl = def.hostControl;
@@ -290,7 +300,7 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
     // { rev, current, groups, entries } with every value read now. `rev` goes up by
     // one each time the content differs from the snapshot before it.
     snapshot() {
-      const content = { current: currentOf(d), entries: [...defs.values()].filter(presentOf).map(describe) };
+      const content = { current: currentOf(d), entries: [...defs.values()].filter((x) => presentOf(x) && visibleOf(x)).map(describe) };
       const json = JSON.stringify(content);
       if (json !== lastJson) {
         if (lastJson !== null) rev += 1;

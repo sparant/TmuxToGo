@@ -12,7 +12,7 @@
 //
 // The font list is what this browser has installed (the toolbar's probe, started on
 // the first read): a choice of Default, System, each installed monospaced face, and
-// Other when the face in use is none of those; `terminal.fontCustom` names any face.
+// Other\u2026 (always offered; a sub-control, `terminal.fontCustom`, then names any face).
 import { MOUSE_MODES, normalizeMouseMode } from '../mouse-mode.js';
 import {
   FONT_SIZE_MIN, FONT_SIZE_MAX, FONT_SIZE_DEFAULT, loadFontSize,
@@ -99,8 +99,12 @@ export const terminalGroup = Object.freeze({
       return installedFaces(tb?.fontProbe);
     };
     const fontNow = () => loadFontFamily(storage()) || '';
+    // "Other…" chosen in the Font list (or a name typed in its sub-control): the name field stays
+    // up while it is typed, even for an empty name or one that happens to be a listed face.
+    let otherChosen = false;
     const readFamily = (deps) => {
       const c = fontNow();
+      if (otherChosen) return FONT_OTHER;
       if (c === FONT_DEFAULT || c === FONT_SYSTEM || faces(deps).includes(c)) return c;
       return FONT_OTHER;
     };
@@ -254,29 +258,34 @@ export const terminalGroup = Object.freeze({
         options: (deps) => {
           const list = [{ value: FONT_DEFAULT, label: 'Default' }, { value: FONT_SYSTEM, label: 'System terminal font' },
             ...faces(deps).map((f) => ({ value: f, label: f }))];
-          if (readFamily(deps) === FONT_OTHER) list.push({ value: FONT_OTHER, label: `Other: ${fontNow()}` });
+          list.push({ value: FONT_OTHER, label: 'Other\u2026' });
           return list;
         },
         read: readFamily,
-        // Other is chosen by naming a face (terminal.fontCustom); picking it here
-        // only keeps the face already in use.
+        // Other… keeps the face in use and shows the name field under this row
+        // (terminal.fontCustom); any other choice hides it.
         write: (deps, v) => {
-          if (v === FONT_OTHER) return readFamily(deps) === FONT_OTHER;
+          if (v === FONT_OTHER) { otherChosen = true; return true; }
+          otherChosen = false;
           if (fontNow() === v) return true;
           return setFont(deps, v);
         },
       },
       {
         id: 'terminal.fontCustom',
-        label: 'Other font',
-        help: 'The name of any font installed in this browser (empty: Default).',
+        label: 'Font name',
+        help: 'The name of any font installed on this device',
         kind: 'text',
         scope: 'device',
+        // A sub-control of Font: listed (indented under it) only while Other… is the choice.
+        parent: 'terminal.fontFamily',
+        visibleWhen: (deps) => readFamily(deps) === FONT_OTHER,
         placeholder: 'another installed font…',
         maxLength: FONT_NAME_MAX,
         read: (deps) => (readFamily(deps) === FONT_OTHER ? fontNow() : ''),
         write: (deps, v) => {
           const name = v.trim();
+          otherChosen = true;
           if (fontNow() === name) return true;
           return setFont(deps, name);
         },
