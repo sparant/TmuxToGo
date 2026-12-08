@@ -2615,16 +2615,17 @@ same value are the same write and the same message.
   `terminal.fontWeight` (`regular`, `light`), `terminal.letterSpacing` (0–2 px, step 0.5),
   `terminal.fontFamily` (`''` Default, `system`, then each monospaced face installed in this
   browser — the list grows while the page probes, so its `options` change — and `custom`,
-  labelled "Other: <face>", while a face outside the list is in use) and `terminal.fontCustom`
-  (`text`, at most 80: names any face; empty goes back to Default) — all `device`, this
+  labelled "Other…", always offered) and its sub-control `terminal.fontCustom` ("Font name"; `text`, at most 80: names any face;
+  entry field `parent: 'terminal.fontFamily'`, listed in the snapshot only while Other is the Font choice, drawn indented right under it) — all `device`, this
   browser only; `terminal.webgl` (toggle, `shared`; read when a terminal starts, so it takes
   effect when the page reloads); then the section *Scrollback* (entries carry `section: 'Scrollback'`; a host draws a heading for
   a run of entries with the same `section`): the action `terminal.scrollbackWindow` (*This window's scrollback…*, `scope: 'tmux'`, `opensForm: true`: it shows the
   window's size, fill, resize and clear form alone, so a host closes its settings to let it show; `on` while shown; its `help`
   says how full the window is), `terminal.historyLimit` (range 0–1,000,000 `lines`: what new windows get, `set-option -g
   history-limit`; `scope: 'tmux'`) and the action `terminal.persistHistory` (also writes that default into the tmux config
-  file). Picking `custom` in `terminal.fontFamily` only keeps the face
-  in use: a new one is named with `terminal.fontCustom`. With `terminal` in `hostSettings` the
+  file). Picking `custom` in `terminal.fontFamily` keeps the face
+  in use and shows `terminal.fontCustom`, where a new one is named; picking anything else hides it. An entry may
+  carry `parent` (the id of the entry it is a sub-control of) and a page-side `visibleWhen` (false: left out of the snapshot; get and set still work). With `terminal` in `hostSettings` the
   toolbar's "Mouse capture & text" tool, which holds only these, is not drawn.
 - *tmux* (group `tmux`, scope `tmux`: one answer for the whole tmux server): `tmux.statusLine`,
   `tmux.clipboard` (a program's copy reaches this browser: `set-clipboard`),
