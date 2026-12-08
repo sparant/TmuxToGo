@@ -36,3 +36,4 @@ Thumbs.db
 # the daemon only bind-mounts paths under the workspace. Removed on success.
 /.repro-check/
 /.scratch-prose/
+/screenshots/chrome-*.png

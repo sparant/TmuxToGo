@@ -2,7 +2,7 @@
 
 See which windows are working, waiting for you or idle, and get notified. The stoplights need a one-time setup on the machine that runs tmux.
 
-## Stoplights and Work Alerts
+## What the lights mean
 
 ![Stoplights replayed: windows report green, one drops to amber and its tab flashes, another drops to red with no tab so the attention arrow flashes — until the window is actually viewed](../screenshots/stoplights.gif)
 

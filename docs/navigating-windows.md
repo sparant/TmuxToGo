@@ -191,3 +191,10 @@ The keys mirror tmux's (`%`, `"`, `O`, `;`, `X`), but with Ctrl+Alt they act on 
 - A view can show a [capture](copy-capture-find.md#captures-find-and-marks) instead of a live window.
 
 ![Three views: left | right, with the right one split top / bottom, the pointer near the top of the bottom-right view showing its move and close controls](../screenshots/split-views.jpg)
+
+## Fast switching
+
+<img src="../screenshots/capture-infra.jpg" alt="Live capture buffers at work: Exposé tiles painted from the shared per-window capture cache" width="65%">
+
+- Switching windows paints the last known screen of the window instantly while the live feed catches up. The same cache paints Exposé tiles, pinned tiles and hover previews.
+- An idle webtmux costs next to nothing on the wire: a window that printed nothing is not re-sent, and when only a window's activity clock moved, only the clock is sent.
