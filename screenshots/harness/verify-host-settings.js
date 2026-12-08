@@ -106,7 +106,7 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 15
 const HEADER_MAX = 36;
 
 // The registry's groups, in the order the page lists them (each group subplan adds its own).
-const GROUP_IDS = ['expose', 'sidebar', 'preview', 'terminal', 'tmux', 'toolbar', 'tools', 'profile'];
+const GROUP_IDS = ['expose', 'sidebar', 'preview', 'terminal', 'tmux', 'toolbar', 'tools', 'diagnostics', 'profile'];
 
 const ALL = ['status', 'tools', 'mode', 'sidebar'];
 const CLOSED = { toolbar: 'recents', hostControls: ALL, hostInput: true, sidebar: 'floating' };
@@ -1226,11 +1226,11 @@ async function terminalDeskPart(browser, errors) {
   for (const [id, v] of [['terminal.mouseMode', 'adaptive-probe'], ['terminal.scrollMode', 'adaptive-probe']]) await cmd(page, 'setSetting', { id, value: v });
   await sleep(500);
   const snap = await lastSettings(page);
-  check(`${label}: the terminal group: eleven entries, mouse and scroll and WebGL shared, the look this browser's, then the Scrollback section`,
+  check(`${label}: the terminal group: ten entries (WebGL is in Diagnostics, item 342), mouse and scroll shared, the look this browser's, then the Scrollback section`,
     JSON.stringify(snap?.entries?.filter((e) => e.group === 'terminal').map((e) => [e.id, e.scope])) === JSON.stringify([
       ['terminal.mouseMode', 'shared'], ['terminal.scrollMode', 'shared'], ['terminal.appearance', 'device'], ['terminal.darkTheme', 'device'], ['terminal.lightTheme', 'device'], ['terminal.fontSize', 'device'],
       ['terminal.fontWeight', 'device'], ['terminal.letterSpacing', 'device'], ['terminal.fontFamily', 'device'], ['terminal.fontCustom', 'device'],
-      ['terminal.webgl', 'shared'], ['terminal.scrollbackLines', 'tmux'], ['terminal.scrollbackWindow', 'tmux'], ['terminal.historyLimit', 'tmux'], ['terminal.persistHistory', 'tmux']])
+      ['terminal.scrollbackLines', 'tmux'], ['terminal.scrollbackWindow', 'tmux'], ['terminal.historyLimit', 'tmux'], ['terminal.persistHistory', 'tmux']])
     && snap.entries.filter((e) => e.group === 'terminal' && e.section).length === 4 && entryIn(snap, 'terminal.scrollbackWindow')?.opensForm === true
     && /^Scrollback — this terminal \(window \d+: /.test(entryIn(snap, 'terminal.scrollbackLines')?.section || ''),
     JSON.stringify(snap?.entries?.filter((e) => e.group === 'terminal').map((e) => e.id)));
@@ -1318,16 +1318,16 @@ async function terminalDeskPart(browser, errors) {
   await foldTray(page);
 
   // WebGL: stored, and used when the page loads again.
-  const okGl = await cmd(page, 'setSetting', { id: 'terminal.webgl', value: true });
-  check(`${label}: setSetting('terminal.webgl', true) is stored (shared) and pushed`,
-    okGl === true && (await storeSection(page, 'renderer')).webgl === true && !!(await pushedValue(page, 'terminal.webgl', true)));
+  const okGl = await cmd(page, 'setSetting', { id: 'diagnostics.webgl', value: true });
+  check(`${label}: setSetting('diagnostics.webgl', true) is stored (shared) and pushed`,
+    okGl === true && (await storeSection(page, 'renderer')).webgl === true && !!(await pushedValue(page, 'diagnostics.webgl', true)));
   await sleep(1500);   // past the store's write to tmux
   let asked = false;
   page.on('request', (r) => { if (/addon-webgl/.test(r.url())) asked = true; });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await sleep(3500);
   check(`${label}: … after a reload the terminal loads the WebGL renderer`, asked, JSON.stringify({ asked, webgl: (await termView(page)).webgl }));
-  await cmd(page, 'setSetting', { id: 'terminal.webgl', value: false });
+  await cmd(page, 'setSetting', { id: 'diagnostics.webgl', value: false });
   await sleep(1500);
   await ctx.close();
 }

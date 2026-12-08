@@ -58,20 +58,21 @@ test('the twelve entries, then the Scrollback section: ids, kinds, scopes, limit
   const { s } = make();
   const e = s.snapshot().entries;
   // Settings > Terminal > Scrollback: this window's form, the default for new windows, saving it.
-  assert.deepEqual(e.slice(14).map((x) => [x.id, x.kind, x.scope, x.section]), [
+  assert.deepEqual(e.slice(13).map((x) => [x.id, x.kind, x.scope, x.section]), [
     ['terminal.scrollbackLines', 'choice', 'tmux', 'Scrollback \u2014 this terminal'],
     ['terminal.scrollbackWindow', 'action', 'tmux', 'Scrollback \u2014 this terminal'],
     ['terminal.historyLimit', 'range', 'tmux', NEW_WINDOWS],
     ['terminal.persistHistory', 'action', 'tmux', NEW_WINDOWS],
   ]);
-  assert.equal(e.slice(0, 14).some((x) => 'section' in x), false, 'the rest of the group has no heading');
-  assert.equal(e[15].opensForm, true, 'a host closes its settings to let the form show');
-  e.length = 14;
+  assert.equal(e.slice(0, 13).some((x) => 'section' in x), false, 'the rest of the group has no heading');
+  assert.equal(e[14].opensForm, true, 'a host closes its settings to let the form show');
+  e.length = 13;
+  assert.equal(e.some((x) => x.id === 'terminal.webgl' || /WebGL/.test(x.label)), false, 'WebGL moved to Diagnostics (item 342)');
   assert.deepEqual(e.map((x) => [x.id, x.kind, x.scope]), [
     ['terminal.mouseMode', 'choice', 'shared'], ['terminal.scrollMode', 'choice', 'shared'], ['terminal.appearance', 'choice', 'device'],
     ['terminal.darkTheme', 'choice', 'device'], ['terminal.lightTheme', 'choice', 'device'],
     ['terminal.fontSize', 'range', 'device'], ['terminal.fontWeight', 'choice', 'device'], ['terminal.letterSpacing', 'range', 'device'],
-    ['terminal.fontFamily', 'choice', 'device'], ['terminal.fontCustom', 'text', 'device'], ['terminal.webgl', 'toggle', 'shared'],
+    ['terminal.fontFamily', 'choice', 'device'], ['terminal.fontCustom', 'text', 'device'],
     ['terminal.text', 'toggle', 'device'], ['terminal.applications', 'action', 'shared'], ['terminal.proseMarks', 'toggle', 'device'],
   ]);
   assert.deepEqual(e[0].options.map((o) => o.value), MOUSE_MODES);
@@ -81,8 +82,7 @@ test('the twelve entries, then the Scrollback section: ids, kinds, scopes, limit
   assert.deepEqual(e[4].options.map((o) => o.value), LIGHT_THEMES, 'the light group only');
   assert.deepEqual([e[5].min, e[5].max, e[5].step], [FONT_SIZE_MIN, FONT_SIZE_MAX, 1]);
   assert.deepEqual([e[7].min, e[7].max, e[7].step], [0, SPACING_MAX, SPACING_STEP]);
-  assert.match(e[10].help, /reload/);
-  assert.equal(e[11].label, 'Prose text', 'the one prose switch (items 278, 302)');
+  assert.equal(e[10].label, 'Prose text', 'the one prose switch (items 278, 302)');
 });
 
 test("the scroll modes are terminal-unit.js's list", () => {
@@ -94,9 +94,7 @@ test("the scroll modes are terminal-unit.js's list", () => {
 test('defaults as the page reads them', () => {
   const { s } = make();
   assert.deepEqual(s.snapshot().entries.map((x) => x.value),
-    ['adaptive-probe', 'adaptive-probe', 'system', 'soft', 'cream', FONT_SIZE_DEFAULT, 'regular', 0, '', '', false, true, null, true, null, null, null, null]);
-  assert.equal(make({ win: { webtmux_webgl: true } }).s.get('terminal.webgl'), true, "the server's --enable-webgl seeds it");
-  assert.equal(make({ store: { renderer: { webgl: false } }, win: { webtmux_webgl: true } }).s.get('terminal.webgl'), false, 'a stored choice wins');
+    ['adaptive-probe', 'adaptive-probe', 'system', 'soft', 'cream', FONT_SIZE_DEFAULT, 'regular', 0, '', '', true, null, true, null, null, null, null]);
 });
 
 test('mouse and scroll go through the toolbar\'s setters (the focused view writes the shared section)', () => {
@@ -128,7 +126,7 @@ test('the look goes through the manager\'s setters into this browser\'s storage,
 test('limits: sizes outside 8–32 or off the step are refused, as are unknown themes', () => {
   const { s, manager } = make();
   for (const [id, v] of [['terminal.fontSize', 7], ['terminal.fontSize', 33], ['terminal.fontSize', 14.5], ['terminal.letterSpacing', 0.3],
-    ['terminal.letterSpacing', 3], ['terminal.appearance', 'auto'], ['terminal.darkTheme', 'cream'], ['terminal.lightTheme', 'soft'], ['terminal.darkTheme', 'neon'], ['terminal.fontWeight', 'bold'], ['terminal.mouseMode', 'auto'], ['terminal.webgl', 'on']]) {
+    ['terminal.letterSpacing', 3], ['terminal.appearance', 'auto'], ['terminal.darkTheme', 'cream'], ['terminal.lightTheme', 'soft'], ['terminal.darkTheme', 'neon'], ['terminal.fontWeight', 'bold'], ['terminal.mouseMode', 'auto']]) {
     assert.equal(s.set(id, v), false, `${id} = ${v}`);
   }
   assert.equal(manager.calls.length, 0);
@@ -159,13 +157,6 @@ test('a custom face: named in fontCustom, shown as Other; Other alone keeps it',
   assert.equal(s.set('terminal.fontCustom', ''), true, 'empty: the default');
   assert.equal(s.get('terminal.fontFamily'), '');
   assert.equal(s.set('terminal.fontCustom', 'x'.repeat(81)), false);
-});
-
-test('WebGL: stored in the shared renderer section (read when a terminal starts)', () => {
-  const { s, stateStore } = make();
-  assert.equal(s.set('terminal.webgl', true), true);
-  assert.deepEqual(stateStore.writes, [{ renderer: { webgl: true } }]);
-  assert.equal(s.get('terminal.webgl'), true);
 });
 
 test("the menu's controls write only through the registry (one code path); the setters notify", () => {

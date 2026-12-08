@@ -1,8 +1,7 @@
 // The terminal's settings (and its Scrollback section): who gets a click+drag and the scroll wheel (the shared
 // store's `renderer` section, every browser on this tmux server), and how this
 // view profile draws the text — theme, size, weight, letter spacing, font (the
-// profile's `look` section through look-storage.js: font-size.js for why) — plus the WebGL renderer (shared; read once
-// when a terminal starts, so it takes effect on reload; it had no control before), and on a
+// profile's `look` section through look-storage.js: font-size.js for why) — and on a
 // Mac whether the left Option sends Alt (option-alt.js; this browser's local storage).
 //
 // The toolbar's "Mouse capture & text" menu changes them only through settings.set.
@@ -24,6 +23,7 @@ import {
 import { CANDIDATE_FACES, loadFontFamily } from '../font-family.js';
 import { lookStorage } from '../look-storage.js';
 import { proseMode, WEBGL_REASON } from '../prose-mode.js';
+import { readWebgl } from './diagnostics.js';
 import { defaultScrollMode } from '../scroll-default.js';
 import { historyEntries, tmuxWatcher, REASON_RO, REASON_WAIT } from './tmux.js';
 import { scrollbackHint, focusedWindow, windowTag, windowLimit, HISTORY_PRESETS, formatLines } from '../scrollback.js';
@@ -58,7 +58,6 @@ const info = (deps) => tbOf(deps)?.historyInfo || null;
 
 export const readMouse = (deps) => normalizeMouseMode(renderer(deps).mouseMode);
 export const readScroll = (deps) => normalizeScroll(renderer(deps).scrollMode);
-export const readWebgl = (deps, win) => (renderer(deps).webgl === undefined ? win?.webtmux_webgl === true : renderer(deps).webgl === true);
 
 // The installed monospaced faces the toolbar's probe found (none until it has run).
 export function installedFaces(probe) {
@@ -280,18 +279,6 @@ export const terminalGroup = Object.freeze({
           const name = v.trim();
           if (fontNow() === name) return true;
           return setFont(deps, name);
-        },
-      },
-      {
-        id: 'terminal.webgl',
-        label: 'WebGL renderer',
-        help: 'Draws the terminal on the graphics chip instead of as page text: smoother scrolling and less CPU work with big windows, many split views or fast output (builds, logs). Off by default because it cannot borrow symbols from other fonts, so some characters (●, ⎿, ✓, box lines) may show as empty boxes unless your terminal font has them. Takes effect when the page reloads.',
-        kind: 'toggle',
-        scope: 'shared',
-        read: (deps) => readWebgl(deps, W()),
-        write: (deps, v) => {
-          if (renderer(deps).webgl === v) return true;
-          return deps?.stateStore?.patchSection?.('renderer', { webgl: v }) === true;
         },
       },
       {
