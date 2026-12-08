@@ -59,6 +59,7 @@ import { html, css } from 'lit';
 import { WebtmuxPip } from './pip-overlay.js';
 import { BAR } from '../preview-slots.js';
 import { surfaceSettings, liveRange } from '../tile-grid.js';
+import { paintServiceArt } from '../service-tile-art.js';
 import {
   isCaptureStop, isItemStop, isServiceStop, captureTileRows, PAGE_SIZE, HOLD_MS, mayReorder, orderSig,
 } from '../last-used.js';
@@ -356,7 +357,7 @@ class WebtmuxLastUsed extends WebtmuxPip {
   }
 
   _shotSig(shot) {
-    return shot ? `${shot.cols}x${shot.rows}\n${shot.lines.join('\n')}` : '';
+    return shot ? `${shot.cols}x${shot.rows}\n${shot.image ? shot.image.length + shot.image.slice(-24) : ''}\n${shot.lines.join('\n')}` : '';
   }
 
   // Its screen: the reader's copy as it is in view (ReaderView.thumbLines), written into
@@ -381,6 +382,7 @@ class WebtmuxLastUsed extends WebtmuxPip {
       rec.term.write('\x1b[H\x1b[2J' + lines.join('\r\n'));
       this._rescale(id);
     }
+    paintServiceArt(tile.querySelector('.pframe'), shot);
     this._paintLabel(w, tile);
     tile.classList.toggle('current', this.manager?.focusedItem?.()?.id === id);
   }

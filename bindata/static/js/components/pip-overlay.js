@@ -67,6 +67,7 @@ import { pointerOrigin } from '../pointer-origin.js';
 import { bindGrip } from '../touch-drag.js';
 import { visiblePinnedIds } from '../pins-visible.js';
 import { isService } from '../item-ref.js';
+import { paintServiceArt } from '../service-tile-art.js';
 
 // A pinned service (item 106, `service:<name>`): a tile drawn from its name and address
 // (SplitManager._serviceShot), never a capture; a tap shows it as anywhere else.
@@ -2164,6 +2165,7 @@ export class WebtmuxPip extends LitElement {
       try { rec.term.resize(shot.cols, shot.rows); } catch (e) {}
       rec.cols = shot.cols; rec.rows = shot.rows;
     }
+    paintServiceArt(tile.querySelector('.pframe'), shot);
     const sig = shot.lines.join('\n');
     if (rec.svcSig !== sig) {
       rec.svcSig = sig;
