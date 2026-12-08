@@ -21,7 +21,7 @@ cd "$ROOT" || exit 2
 perl -CSDA -Mutf8 -e '
 use strict; use warnings; use File::Basename; use File::Spec;
 my ($max, $verbose) = @ARGV;
-my @files = ("README.md", sort glob("docs/*.md"));
+my @files = ("README.md", sort(glob("docs/*.md"), glob("docs/*/*.md")));
 my (%anchors, %lines, %bad);
 sub slug { my $t = shift;
   $t =~ s/!?\[([^\]]*)\]\([^)]*\)/$1/g; $t =~ s/<[^>]+>//g; $t =~ s/[`*~]//g;
