@@ -2,6 +2,19 @@
 
 Build, test, project layout and the tech stack.
 
+## Architecture
+
+```
+Browser                              Go Backend
++------------------+                +------------------+
+| xterm.js         |<--WebSocket-->| webtmux server   |<--PTY--> tmux
+| Lit.js Sidebar   |   (extended)  | tmux controller  |
+| Touch Controls   |               |                  |
++------------------+                +------------------+
+```
+
+Protocols: [WebSocket](reference/websocket-protocol.md), [launcher socket](reference/launcher-socket.md), [host bridge](reference/host-bridge.md).
+
 ## Build from Source
 
 ```bash
@@ -149,4 +162,4 @@ make verify-assets
 
 - **Backend**: Go, gorilla/websocket
 - **Frontend**: xterm.js 6.0 (`@xterm/xterm@6.0.0`, with `addon-fit@0.11.0`,
-  `addon-webgl@0.19.0`, `addon-unicode11@0.9.0`), Lit.js, Tailwind CSS (CDN)
+  `addon-webgl@0.19.0`, `addon-unicode11@0.9.0`), Lit.js, Tailwind CSS (built ahead of time by `scripts/vendor-libs.sh`; webtmux loads no libraries from the network)

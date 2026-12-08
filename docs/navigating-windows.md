@@ -29,7 +29,7 @@ A UI replacement for tmux Prefix+W: create, delete, reorder and move windows and
 - The frame (solid cyan) always marks whatever holds the keyboard: the terminal, or the sidebar while you arrow through it (a text field keeps its caret instead). Clicking a row, a recents tab or a service moves the keys, and the frame, to what it shows; Enter after arrowing does the same.
 - Type-ahead search; drag to reorder; drag a window onto a session tab to link it there.
 - Hover × kills a window, or unlinks it if it lives in other sessions too. A slow kill shows a "killing…" progress bar.
-- Double-click renames windows and sessions inline. Pasting a path keeps just the file name (`docs/plan-portable-deps.md` → `plan-portable-deps`).
+- Double-click renames windows and sessions inline. Pasting a path keeps just the file name (`docs/notes/plan.md` → `plan`).
 - "+" creates a session or window. A session can offer **several kinds of new window**, one captioned "+" per kind — e.g. `+ shell`, `+ secure` and `+ claude` for a host prompt, a container shell and a new agent. With no menu configured there is a single "+".
 
   - The command is typed into a normal shell, so Ctrl-C leaves you at the prompt, up-arrow reruns it, and the window outlives it.
@@ -144,6 +144,7 @@ Keep an eye on specific windows while you work in others, and jump to them quick
 
 ![Pinned bar resize replayed: dragging the docked bar's inner edge up makes its tiles bigger, dragging it back shrinks them, and a double-click resets the size](../screenshots/preview-bar-resize.gif)
 
+- **Float or Mount.** The docked bar has the same **float | mount** choice as the sidebar. *Mount* (the default) reserves a strip of the window, so every terminal resizes when the bar shows or hides. *Float* draws the bar translucent over the terminals, which keep their size. Set it from the bar's float | mount button, its ⋯ menu, the tools' *Pinned bar position* or Settings (*Pinned bar placement*). It applies only to the docked bar, so it matters in the open layouts (a desktop browser, an iPad, the open iPhone Duo); corner boxes always float, and the full-screen and panel grids of a phone are unaffected. On the phone's closed layout the app floats the bar for you, so tmux is never resized.
 - A pinned window leaves the [recent tabs](#toolbar-and-recent-tabs) while it's here, and returns to its old slot when it is unpinned or the pinned windows are hidden.
 
 ## Hover Previews

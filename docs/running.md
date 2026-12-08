@@ -103,3 +103,7 @@ whenever it is in effect.
 
 There is **no config file**: every option is a flag, and every flag has a
 `GOTTY_*` environment variable (shown in `--help`).
+
+## Watch-only mode
+
+Start webtmux without `-w` to watch, hover-preview and browse Exposé, with anything that changes tmux or the machine turned off, including switching windows, which others attached to the session would see. Those controls are greyed out and say why.

@@ -27,7 +27,7 @@ stop fighting over one set of pins and one recents bar.
   `?viewProfile=big`.
 - **Two platforms:** a page inside the native host (the iPhone app) is `iphone`; every plain browser,
   a phone's Safari included, is `desktop`. The key is `<platform>-<name>`, so `iphone-default` and
-  `desktop-default` out of the box. Devices on the same key stay in sync as before; devices on
+  `desktop-default` out of the box. Devices on the same key stay in sync; devices on
   different keys do not.
 - **Names:** add `?viewProfile=work` to the URL to use `desktop-work` for that page only (the
   parameter is not remembered). A name is lower-case letters, digits and hyphens, up to 24, and
@@ -35,7 +35,7 @@ stop fighting over one set of pins and one recents bar.
 - **In tmux:** each profile is the global option `@wt_state_<key>` (for example
   `tmux show-options -gqv @wt_state_iphone-default`). The first time a key is used its option is
   unset, so webtmux starts from a copy of another profile's state (or, failing that, the old
-  `@wt_state`) and writes it to its own option once. `@wt_state` itself is no longer written.
+  `@wt_state`) and writes it to its own option once. webtmux does not write `@wt_state` itself.
 - **Pick or create one:** the toolbar's mouse-and-text menu has a *view profile* block: the key in use,
   a list of the names this kind of device has used (`default` first) and a field with an *Add*
   button for a new name (free text is cleaned to a valid name; one that leaves nothing shows
@@ -50,10 +50,8 @@ stop fighting over one set of pins and one recents bar.
   of sessions in the sidebar, and `profiles.keys`, the list of profile keys that have connected
   (key and the time last seen, refreshed once a day). The first page to load copies the session
   order and the save directory out of its profile blob, once (`migrated: 1`); the profile's old
-  copies stay but are no longer read. A profile removed with `tmux set-option -gu` stays in
+  copies stay but are not read. A profile removed with `tmux set-option -gu` stays in
   `profiles.keys` until its entry is removed by hand.
-- **Older builds:** a webtmux of an older build on the same tmux server keeps using `@wt_state`. Nothing is
-  corrupted; that page just does not see profile changes.
 
 ### Saving at the same time
 
@@ -73,11 +71,11 @@ The compare and the set are one `if-shell -F` in tmux (`pkg/tmux/stateswap.go`),
 holds with several webtmux processes on one tmux server.
 
 - **An older page** (no rev named in its writes) is stored only when its own rev is past the
-  stored one, otherwise dropped; it then adopts the stored blob and merges as it used to.
+  stored one, otherwise dropped; it then adopts the stored blob and merges.
 - **An older server** (no `stateSeq` in its layout) gets the writes it always got.
 - **An older webtmux process beside a newer one** on the same tmux server still writes
   without the compare-and-swap, so it can replace a write made in the same instant.
-- A blob over about 16 KB does not fit tmux's command limit and is refused (as before); the
+- A blob over about 16 KB does not fit tmux's command limit and is refused; the
   page keeps the change and tries again later.
 
 **Long values.** One tmux command holds at most 16 KiB, so a longer user option is built

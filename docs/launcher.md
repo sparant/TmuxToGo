@@ -70,7 +70,9 @@ webtmux itself can't run natively on Windows: it needs tmux and a Unix terminal.
 
 ## What it does
 
-**What it connects to**, in order:
+### What it connects to
+
+In order:
 
 1. **One webtmux already running on the target** — it adopts it: tunnel only,
    nothing deployed or started, and quitting the launcher leaves it running.
@@ -85,7 +87,9 @@ The URL is `http://127.0.0.1:<port>/tmux/<session>@<host>/` — a stable
 port, and a path that says what webtmux carries — and the sign-in key is kept per target, so an open browser tab
 reconnects by itself, across reconnects and launcher restarts.
 
-**Which build is running.** When it adopts a webtmux that is not the build it
+### Which build is running
+
+When it adopts a webtmux that is not the build it
 would have installed, the launcher still connects and prints a note naming both:
 
 ```text
@@ -100,7 +104,9 @@ gets a date. That is its build date if it has one (`webtmux --version` prints it
 from v0.4.0 on). An older binary falls back to its release date, or failing that
 the date on its file. When the running build matches, the launcher prints no note.
 
-**Updates.** A launcher downloaded from a release checks GitHub for a newer
+### Updates
+
+ A launcher downloaded from a release checks GitHub for a newer
 release. It asks at most every 12 hours, caches the answer, and waits no more
 than 3 seconds. If there is a newer release, it says so and recommends
 downloading it:
@@ -113,9 +119,13 @@ update available: webtmux v0.6.0 (released 2026-12-15) — this launcher is v0.5
 `--no-update-check` or `WEBTMUX_LAUNCH_NO_UPDATE_CHECK=1` turns it off. Dev builds
 of the launcher never check.
 
-**The Chrome app.** On macOS, if you installed webtmux's page as a Chrome app (Chrome's *Install page as app…*), the launcher opens that app instead of a new tab, bringing an open one forward, while the sign-in from its last login still holds; otherwise the login runs in a tab as usual. With Chrome and no app installed, it prints where to find *Install page as app…*.
+### The Chrome app
 
-**Changing networks.** A dropped link is retried with backoff (1s doubling to
+ On macOS, if you installed webtmux's page as a Chrome app (Chrome's *Install page as app…*), the launcher opens that app instead of a new tab, bringing an open one forward, while the sign-in from its last login still holds; otherwise the login runs in a tab as usual. With Chrome and no app installed, it prints where to find *Install page as app…*.
+
+### Changing networks
+
+ A dropped link is retried with backoff (1s doubling to
 30s). The launcher also listens for the OS's network-change notifications. When
 the laptop joins a network on which the SSH server is reachable, it reconnects
 at once instead of finishing the backoff. If the link looks alive across a
@@ -125,7 +135,9 @@ network. The browser tab does the same on its `online` event, on regaining
 focus and on becoming visible: it retries immediately, then in a short burst,
 instead of every 10s.
 
-**The browser's port is the launcher's.** Over SSH, the launcher listens on the
+### The browser's port is the launcher's
+
+ Over SSH, the launcher listens on the
 browser's port itself and passes each connection through to the SSH forward
 unchanged, so it hears webtmux's retries. Mid-backoff, a page trying to
 connect cuts the wait short. With the tunnel up, webtmux connecting gets the
@@ -133,7 +145,9 @@ tunnel checked at once, and one that stopped answering is reconnected within a
 few seconds. Local mode needs none of this: webtmux listens on the browser's
 port directly. webtmux run without the launcher is unaffected.
 
-**What the browser's port carries.** Because every byte between the browser and
+### What the browser's port carries
+
+ Because every byte between the browser and
 webtmux passes through that port, the launcher counts it. Once webtmux's first
 load settles, and then each minute that had traffic, the console gets a line:
 
@@ -172,15 +186,10 @@ line exactly. An exchange still running at that instant is split there, and the
 rest is marked `continued` in the next log. The file is overwritten each time,
 never appended to.
 
-```
-# 11-03 21:42:03.456 traffic, last minute: 100 requests, 3.3 MB down, 6.5 KB up; …
-# 104 lines: 100 requests, 3.3 MB down (3460311 B), 6.5 KB up (6656 B)
-ws:input                     11-03 21:41:05.200 conn 2: 1 request, 180 B down, 24 B up; active 4.9 KB/s (0.0s busy); answered in 31ms by output
-ws:capture-request           11-03 21:41:10.231 conn 2: 1 request, 59.6 KB down, 310 B up; active 399.2 KB/s (0.1s busy); answered in 140ms by capture-data
-push:layout                  11-03 21:41:19.371 conn 2: 0 requests, 2.1 KB down, 0 B up; active 205.1 KB/s (0.0s busy)
-```
 
-**Which webtmux gets installed.** The launcher carries no webtmux binary, so a
+### Which webtmux gets installed
+
+ The launcher carries no webtmux binary, so a
 webtmux fix reaches existing launchers without updating them. It looks, in order:
 
 1. **A webtmux already on the target**, if its `--version` matches what the
@@ -201,7 +210,9 @@ upgrades your remote mid-session; `--webtmux-version` overrides. Binaries are
 cached by hash under `~/.cache/webtmux/webtmux-<sha>`, so repeat launches transfer
 nothing and versions coexist.
 
-**Security model: SSH is the way in.** Nothing about the URL is secret — it can
+### Security model: SSH is the way in
+
+ Nothing about the URL is secret — it can
 sit in browser history, bookmarks or a synced profile. What lets a browser in is
 a session cookie, and the only way to get one starts with an SSH login:
 
