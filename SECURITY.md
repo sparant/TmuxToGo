@@ -156,7 +156,20 @@ forward would hand them to every app on the phone.
   `no-store`. The service's Content-Security-Policy is never changed: when a
   header or a head `<meta>` policy would refuse the script, nothing is added.
   The script runs with the service page's own rights, so it could read what
-  that page can; it reads no input or content and makes no request. It
+  that page can. It does read the page's content for one purpose (item 354b):
+  a small picture of the page's current state for webtmux's tiles (a jpeg of
+  at most 60 KB, drawn from a copy of the page's DOM with its computed styles,
+  its already-loaded same-origin images and same-origin background images read
+  from the cache). It draws one only when the frame's parent webtmux page asks
+  (the message must come from `window.parent` at one of webtmux's two origins)
+  or when the page is hidden, at most once every 2 seconds, and posts it to
+  webtmux's origins only (a reply goes to the asker's origin alone). It makes
+  no network request except those same-origin cache reads, and sends no input
+  values (password and file fields are blanked). The page accepts the picture
+  only from the frame it made, at the service's origin, and only as a small
+  image. Canvas, WebGL and video content, cross-origin images and web fonts may
+  not appear; a service whose policy refuses `data:` images (for example
+  `default-src 'self'`) gets the script but no picture. It
   rewrites a clicked link naming a configured service's remote port to the
   local one, opens links to other hosts in a new tab (`noopener`), and posts
   the screen's path to the webtmux page that frames it. Its configuration is

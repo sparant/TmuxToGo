@@ -8,7 +8,10 @@ package launch
 // The service's security policy is never changed: when its Content-Security-
 // Policy (a header, or a <meta> in the head) would refuse the script, the
 // screen passes without it. The script's configuration is port numbers and
-// webtmux's own origins: no token, ticket or cookie.
+// webtmux's own origins: no token, ticket or cookie. The script also draws the
+// page as a small picture (item 354b) when webtmux's frame asks or the page is
+// hidden: it reads the page's content for that, sends it only to webtmux's
+// origins, and makes no request but same-origin cache reads (see SECURITY.md).
 
 import (
 	"bytes"

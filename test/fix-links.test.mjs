@@ -147,3 +147,15 @@ test('the dialogue is the agreed text', () => {
   assert.equal([d.title, ...d.body].join(' '), "nb is on a different port here. On the remote machine nb uses port 8080. Here it's on 57933, because 8080 is already in use on this computer. Links inside nb that name port 8080 won't open. Fix links for this service? Each time a nb screen loads, webtmux adds a small script to it. It runs only inside nb. It does three things: turns links to port 8080 into links to 57933, so they open here; opens links to other websites in your normal browser instead of here; keeps the address bar and back/forward up to date when nb changes screens without reloading. It doesn't read what you type or the content you're viewing, and it doesn't send anything anywhere except to this webtmux. nb itself isn't changed: the script is added on the way to this screen and removed when you turn this off. Some services refuse added scripts; if nb does, it simply works as it does now.");
   assert.deepEqual([d.yes, d.no, d.after], ['Fix links', 'Not now', "You can change this anytime in nb's settings."]);
 });
+
+test('item 354b: the snapshot request is read only from window.parent at webtmux\'s origin', () => {
+  const f = frame();
+  const parent = f.posted; // the frame's parent object records posts; the script needs no document to refuse
+  const before = parent.length;
+  const win = f.on.message;
+  assert.equal(typeof win, 'function');
+  // Wrong source or origin: nothing happens (no throw, no post, no rendering started).
+  win({ source: {}, origin: CFG.parents[0], data: { webtmux: 'snapshot-request' } });
+  win({ source: undefined, origin: CFG.parents[0], data: { webtmux: 'snapshot-request' } });
+  assert.equal(parent.length, before); // nothing was posted for the refused asks
+});

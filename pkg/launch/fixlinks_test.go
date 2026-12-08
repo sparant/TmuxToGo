@@ -313,3 +313,28 @@ func TestFixLinksSetting(t *testing.T) {
 		t.Fatalf("public: %+v", list)
 	}
 }
+
+// Item 354b: the served script answers the page's snapshot request, for webtmux's origins only.
+func TestFixLinksScriptCarriesTheSnapshotAnswer(t *testing.T) {
+	g := newFixRig(t)
+	g.set(true)
+	_, script := g.get(g.base + fixLinksPath)
+	for _, want := range []string{"snapshot-request", "e.source !== w.parent", "cfg.parents", "image/jpeg", "SHOT_GAP = 2000", "pagehide"} {
+		if !strings.Contains(script, want) {
+			t.Errorf("script lacks %q", want)
+		}
+	}
+	for _, bad := range []string{"'*'", `"*"`, "XMLHttpRequest", "sendBeacon", "WebSocket", "localStorage", "document.cookie"} {
+		if strings.Contains(script, bad) {
+			t.Errorf("script must not contain %q", bad)
+		}
+	}
+	// Absent where the script is not served or added.
+	g.set(false)
+	if r, body := g.get(g.base + fixLinksPath); r.StatusCode != 404 || strings.Contains(body, "snapshot") {
+		t.Fatalf("off: %d %q", r.StatusCode, body)
+	}
+	if _, body := g.screen("/data.json"); strings.Contains(body, "snapshot") {
+		t.Fatalf("%q", body)
+	}
+}
