@@ -4,7 +4,14 @@ Save a pane buffer to a file, and upload and download files between your machine
 
 ## Save pane buffer to a file
 
-![Save replayed: the ⤓ dropdown explains where a save lands up front, and Save confirms the exact path the file was written to](../screenshots/save-file.gif)
+<table>
+<tr>
+<td valign="top"><img src="../screenshots/save-file.gif" alt="Save replayed: the ⤓ dropdown explains where a save lands up front, and Save confirms the exact path the file was written to" width="440"></td>
+<td valign="top">
+<img src="img/duo-transfer-flat-portrait.jpg" alt="The Save Buffer sheet on a Duo opened flat in portrait: save the entire scrollback or only the visible screen, download or copy it, or save to a path on the tmux machine" width="180">
+</td>
+</tr>
+</table>
 
 - ⤓ (one of the toolbar's ⋯ tools) saves the focused pane's buffer — the **entire scrollback** (the default) or just the visible screen: download to the browser, or write a file on the machine webtmux runs on — container-aware, with the save location explained up front and configurable via `WEBTMUX_SAVE_DIR` / `WEBTMUX_PATH_MAP` / `WEBTMUX_HOME` / `WEBTMUX_IN_CONTAINER` (details in the save section below).
 

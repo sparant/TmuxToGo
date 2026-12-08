@@ -23,7 +23,14 @@ A UI replacement for tmux Prefix+W: create, delete, reorder and move windows and
 - **One row of toggles** at the top, each naming both choices and lighting the current one: **session | all**, **float | mount** (over the terminal, or beside it with the terminal narrowed), and **pin | auto** (stays open, or closes when you go back to the terminal).
 - **Two views.** **session** shows session tabs, with the current session's windows below; **all** shows every session with its windows, like tmux's `prefix + w` tree, for when you've forgotten which session a window is in. Arrow keys cross sessions, ←/→ fold one away, and the choice is remembered.
 
-<img src="../screenshots/sidebar-tree.jpg" alt="The sidebar's all-windows view: every session with its windows beneath it, each row carrying its stoplight and how long it has been that way, and each session's own &quot;+&quot; new-window buttons" width="21%">
+<table>
+<tr>
+<td valign="top"><img src="../screenshots/sidebar-tree.jpg" alt="The sidebar's all-windows view: every session with its windows beneath it, each row carrying its stoplight and how long it has been that way, and each session's own &quot;+&quot; new-window buttons" width="170"></td>
+<td valign="top">
+<img src="img/duo-sidebar-propped.jpg" alt="The windows sidebar in the bottom panel of a propped Duo, with the terminal above it" width="180"> <img src="img/duo-sidebar-book.jpg" alt="The windows sidebar in the right panel of a Duo in book posture" width="260">
+</td>
+</tr>
+</table>
 
 - Arrow keys or hovering preview a window live in the real terminal; Enter or click commits, Esc puts everything back.
 - The frame (solid cyan) always marks whatever holds the keyboard: the terminal, or the sidebar while you arrow through it (a text field keeps its caret instead). Clicking a row, a recents tab or a service moves the keys, and the frame, to what it shows; Enter after arrowing does the same.
@@ -47,7 +54,14 @@ A UI replacement for tmux Prefix+W: create, delete, reorder and move windows and
 
 Manage your fleet of windows and keep your attention on the windows that matter. The most recent ones you accessed are immediately available in recent tabs - for preview or bringing into focus.
 
-![The toolbar: five most-recently-used window tabs with stoplight dots, and the flashing attention arrow counting unseen windows](../screenshots/toolbar-recents.jpg)
+<table>
+<tr>
+<td valign="top"><img src="../screenshots/toolbar-recents.jpg" alt="The toolbar: five most-recently-used window tabs with stoplight dots, and the flashing attention arrow counting unseen windows" width="440"></td>
+<td valign="top">
+<img src="img/duo-recents-closed.jpg" alt="The recents strip along the top of the closed Duo outer screen, with the side bar buttons down the right edge" width="180"> <img src="img/duo-recents-flat-landscape.jpg" alt="The recents strip along the top of a Duo opened flat in landscape" width="260">
+</td>
+</tr>
+</table>
 
 A tab flashes amber when its window has stopped working, and an arrow flashes when a window that is not currently visible needs attention. Viewing the window stops its flash.
 
@@ -79,7 +93,14 @@ A tab flashes amber when its window has stopped working, and an arrow flashes wh
 
 A Mac-style Exposé of every window, 9 (or 4) at a time. Filter by name, scroll for more, and sort by recency to find what you were working on. A **Show** filter narrows it to one status — working / needs you / idle — a triage board when a dozen agents are running.
 
-![Exposé replayed: Ctrl+Alt+F opens the mosaic at 3×3, the header's Grid toggle switches to 2×2 and back, typing filters by name, Enter switches the focused view](../screenshots/expose.gif)
+<table>
+<tr>
+<td valign="top"><img src="../screenshots/expose.gif" alt="Exposé replayed: Ctrl+Alt+F opens the mosaic at 3×3, the header's Grid toggle switches to 2×2 and back, typing filters by name, Enter switches the focused view" width="440"></td>
+<td valign="top">
+<img src="img/duo-expose-propped.jpg" alt="Exposé in the bottom panel of a propped Duo: six window tiles in a 2x3 grid" width="180"> <img src="img/duo-expose-book.jpg" alt="Exposé in the right panel of a Duo in book posture: window tiles beside the terminal" width="260">
+</td>
+</tr>
+</table>
 
 - Ctrl+Alt+F (tmux's `f`, find-window) opens it across every session; press again to close. On a Mac, spread two fingers on the trackpad to open, pinch to close.
 - **Grid** in the header picks 3×3 (default) or 2×2, and is remembered. 3×3 is labelled
@@ -122,7 +143,14 @@ A Mac-style Exposé of every window, 9 (or 4) at a time. Filter by name, scroll 
 
 Keep an eye on specific windows while you work in others, and jump to them quickly.
 
-![Pinned windows replayed: Ctrl+Alt+I docks a window in the edge bar; Ctrl+Alt+Shift+I floats another as a corner PiP box and a third in a second corner; Ctrl+Alt+H hides and restores the lot](../screenshots/preview-pip.gif)
+<table>
+<tr>
+<td valign="top"><img src="../screenshots/preview-pip.gif" alt="Pinned windows replayed: Ctrl+Alt+I docks a window in the edge bar; Ctrl+Alt+Shift+I floats another as a corner PiP box and a third in a second corner; Ctrl+Alt+H hides and restores the lot" width="420"></td>
+<td valign="top">
+<img src="img/duo-pinned-propped.jpg" alt="Pinned windows as tiles in the bottom panel of a propped Duo" width="180"> <img src="img/duo-pinned-book.jpg" alt="Pinned windows as tiles in the right panel of a Duo in book posture" width="260"> <img src="img/duo-pinned-flat-landscape.jpg" alt="The pinned bar along the bottom of a Duo opened flat in landscape" width="260">
+</td>
+</tr>
+</table>
 
 - Hover a window in the sidebar for a **pin** left of its ×: it pins that window to the docked bar, or unpins it. A pinned window keeps its pin lit.
 - Ctrl+Alt+I pins/unpins the focused window in the **docked bar**; Ctrl+Alt+Shift+I puts it in a free **corner PiP box** (or back to the bar). Ctrl+Alt+H hides/shows all pinned windows, keeping every window where it was.
@@ -142,7 +170,14 @@ Keep an eye on specific windows while you work in others, and jump to them quick
   from the side's own bar size (200 px until you change it, at most 3/4 of the window): on a
   382 px phone that leaves the terminal 182 px. **Drag its inner edge to resize** — tiles grow with it, so you can read a window without opening it; double-click resets. Top/bottom and left/right sizes are remembered separately.
 
-![Pinned bar resize replayed: dragging the docked bar's inner edge up makes its tiles bigger, dragging it back shrinks them, and a double-click resets the size](../screenshots/preview-bar-resize.gif)
+<table>
+<tr>
+<td valign="top"><img src="../screenshots/preview-bar-resize.gif" alt="Pinned bar resize replayed: dragging the docked bar's inner edge up makes its tiles bigger, dragging it back shrinks them, and a double-click resets the size" width="440"></td>
+<td valign="top">
+<img src="img/duo-pinbar-resize-flat-landscape.jpg" alt="The docked pinned bar with its tiles on a Duo opened flat in landscape (the bar docked, not mid-drag)" width="260">
+</td>
+</tr>
+</table>
 
 - **Float or Mount.** The docked bar has the same **float | mount** choice as the sidebar. *Mount* (the default) reserves a strip of the window, so every terminal resizes when the bar shows or hides. *Float* draws the bar translucent over the terminals, which keep their size. Set it from the bar's float | mount button, its ⋯ menu, the tools' *Pinned bar position* or Settings (*Pinned bar placement*). It applies only to the docked bar, so it matters in the open layouts (a desktop browser, an iPad, the open iPhone Duo); corner boxes always float, and the full-screen and panel grids of a phone are unaffected. On the phone's closed layout the app floats the bar for you, so tmux is never resized.
 - A pinned window leaves the [recent tabs](#toolbar-and-recent-tabs) while it's here, and returns to its old slot when it is unpinned or the pinned windows are hidden.

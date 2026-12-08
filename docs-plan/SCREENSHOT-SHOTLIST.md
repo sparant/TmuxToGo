@@ -1,6 +1,6 @@
 # Screenshot shot list (item 351)
 
-Every desktop screenshot the README and docs use, with the iPhone Duo captures each one needs. Duo captures are not taken yet: README.md and the docs carry `TODO(duo-shots)` comments with the final file names, and no image tag points at a missing file. When a capture exists, save it as `docs/img/duo-<feature>-<posture>.png`, add the image tag next to the TODO and delete the comment.
+Every desktop screenshot the README and docs use, with the iPhone Duo captures each one needs. Duo captures were taken 2026-12-08 (rig: DocShotsUITests) and embedded in README.md and docs/*.md as `docs/img/duo-<feature>-<posture>.jpg` (downscaled to 700 px wide; book and flat-landscape shots rotated upright). The README and docs carry no placeholder for a missing shot; the owed list is the last section of this file.
 
 Postures (the five the README describes): `closed` (outer screen), `propped` (partly folded, fold across, top and bottom), `book` (partly folded, fold down the middle), `flat-landscape` and `flat-portrait` (open flat). Capture size: the screen that hosts the app; inner-screen shots are saved in the screen's own portrait orientation, so rotate book shots before use.
 
@@ -77,3 +77,14 @@ Needs manual capture (or a driver fix), old file kept:
 - Row 6 `help-overlay.jpg`: no driver takes it. Show: the hold-Ctrl+Alt help overlay on the 220x50 staged session, terminal dimmed, recents strip outlined, arrows from notes to the options menu, stoplight, time in state, the tab and its hover x, plus the pinned bar Float/Mount control.
 - Row 17 `copy-buffers.gif`: scene `copy-buffers` in `driver-gifs.js` fails on the current UI (`webtmux-sidebar h3.clip-h` is not visible, so the hover never happens). Fix the driver (open the Copy buffers section first), then `SCENES=copy-buffers run-gifs.sh`.
 - Row 21 `save-file.gif`: scene `save-file` fails (the "Save all" button stays disabled; the save form flow changed). Fix the driver, then `SCENES=save-file`.
+
+## 6. Duo shots still owed (2026-12-08)
+
+Embed each next to its desktop screenshot when taken (see DUO-SHOTS-RIG-LIMITS.md for why the rig cannot):
+- duo-stoplights-closed (stoplight colours and durations; also serves rows 14 and 15): README stoplights block, docs/stoplights.md.
+- duo-preview-propped (hover preview, rows 2 and 10), duo-newcmds-propped (row 3), duo-alerts-closed (row 5), duo-help-closed and duo-help-propped (row 6, help overlay; a driver gap too): docs/navigating-windows.md.
+- duo-split-flat-landscape and duo-splitchooser-flat-landscape (rows 11, 12): README split block, docs/navigating-windows.md.
+- duo-capture-propped (capture on top, sidebar below): README and docs/copy-capture-find.md use duo-find-closed and duo-copymode-propped instead.
+- duo-appearance-flat-portrait and a usable duo-rendering-propped (the one taken shows escaped `\uXXXX` text instead of glyphs, so it is left out): docs/appearance-and-input.md. The README appearance block shows duo-settings-first-closed instead.
+- duo-scrollback-closed (row 26): docs/connection-and-tmux.md. Transfer-files sheet (row 20): the transfer shot taken is the Save Buffer sheet.
+- Not embedded though present: duo-lastused-*, duo-keynav-*, duo-sequences-*, duo-workqueue-*, duo-settings-first-flat-portrait, duo-find-flat-landscape (shows a "Signing in" spinner), duo-pinbar-flat-portrait, duo-expose-flat-*, duo-keyboard-closed/flat-*, duo-pinned-flat-portrait, duo-recents-flat-portrait; duo-restore-book (row 16) not scripted.

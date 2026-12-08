@@ -6,7 +6,14 @@ Copy buffers, copy mode, reading and searching a window's whole scrollback, and 
 
 Copy several things, then paste them one at a time — instead of each copy silently destroying the last.
 
-![Copy buffers replayed: two selections copied without a paste in between become two buffers, the sidebar floats itself in on each copy, then picking a row decides which one Ctrl+V types into the pane](../screenshots/copy-buffers.gif)
+<table>
+<tr>
+<td valign="top"><img src="../screenshots/copy-buffers.gif" alt="Copy buffers replayed: two selections copied without a paste in between become two buffers, the sidebar floats itself in on each copy, then picking a row decides which one Ctrl+V types into the pane" width="440"></td>
+<td valign="top">
+<img src="img/duo-copy-buffers-book.jpg" alt="The copy buffers section of the sidebar, in the right panel of a Duo in book posture; no buffer has been copied yet, so the list is empty" width="260">
+</td>
+</tr>
+</table>
 
 **The focused buffer is the clipboard.** Focusing a row writes it to the system clipboard, so Cmd/Ctrl+V keeps working everywhere, including other apps.
 
@@ -36,7 +43,14 @@ A program on the tmux machine — a CLI printing a login URL or a token — can 
 
 ## Copy, scroll & clipboard
 
-![Copy mode replayed: scrolling up enters copy mode, drag selects in the scrollback, Ctrl+C copies and stays in copy mode, then ordinary typing drops straight back to the prompt](../screenshots/copy-scroll.gif)
+<table>
+<tr>
+<td valign="top"><img src="../screenshots/copy-scroll.gif" alt="Copy mode replayed: scrolling up enters copy mode, drag selects in the scrollback, Ctrl+C copies and stays in copy mode, then ordinary typing drops straight back to the prompt" width="440"></td>
+<td valign="top">
+<img src="img/duo-copymode-propped.jpg" alt="Copy mode on in the top half of a propped Duo, with the copy-mode position counter and the Live button, and the windows sidebar below" width="180">
+</td>
+</tr>
+</table>
 
 - Smart copy-mode typing: in a scrolled-up pane, copy-mode motions work but ordinary typing returns to the prompt — no swallowed keystrokes.
 - Cmd/Ctrl+C copies and stays in copy mode (each copy is kept, see [copy buffers](#copy-buffers)); Cmd/Ctrl+V leaves copy mode first so the paste lands at the prompt. Dragging to the pane edge auto-scrolls; the highlight clears after copying.
@@ -50,7 +64,14 @@ A program on the tmux machine — a CLI printing a login URL or a token — can 
 
 tmux keeps a window's history; the browser only ever has its screen. These read the whole history and work with it, without putting the live pane into copy mode.
 
-![A capture: a read-only view of a pane's whole history in the pane's place, the find bar matching in it with pinned highlights, and the sidebar listing the window's capture and marks beneath its row](../screenshots/scrollback-reader.jpg)
+<table>
+<tr>
+<td valign="top"><img src="../screenshots/scrollback-reader.jpg" alt="A capture: a read-only view of a pane's whole history in the pane's place, the find bar matching in it with pinned highlights, and the sidebar listing the window's capture and marks beneath its row" width="440"></td>
+<td valign="top">
+<img src="img/duo-find-closed.jpg" alt="Tools, Find on screen on the closed Duo: the find bar above the keyboard" width="180"> <img src="img/duo-find-propped.jpg" alt="The find bar and keyboard on a propped Duo" width="180">
+</td>
+</tr>
+</table>
 
 - **Capture and View** (`Ctrl+Option+R`, or ≣ among the toolbar's ⋯ tools): a read-only capture of the focused pane's whole history, shown in the pane's place at the same size. Split (`Ctrl+Option+Enter`) to read there while you keep typing in the live pane.
   - It is a snapshot: new output shows as a count in its header. Click the count to read again at the end, or ↻ to read again where you are; **↶ undo** puts back the copy a re-read replaced.

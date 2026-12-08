@@ -27,12 +27,27 @@ webtmux changes layout live as you fold and unfold the Duo, without reloading or
 | Posture | What you get |
 |---|---|
 | **Closed**, portrait or landscape | The window fills the outer screen. The recents strip sits at the top; the buttons for the menu, Servers, connection status, tools, NORMAL/COPY and the windows sidebar sit in the system's side bar. |
-| **Propped** (partly folded, fold across: top and bottom) | Terminals fill the top half. The bottom half is a panel that shows the windows sidebar, pinned windows, Exposé or the keyboard, with the recents strip along its top and a column of buttons down its edge. |
+| **Propped** (partly folded, fold across: top and bottom) | Terminals fill the top half. The bottom half is a panel that shows the windows sidebar, pinned windows, Exposé or the keyboard, with a column of buttons down its edge and a row of buttons along its bottom. |
 | **Book** (partly folded, fold down the middle: side by side) | Terminals on the left; the panel on the right with the windows sidebar, pinned windows or Exposé. The keyboard spans both halves. |
 | **Open flat, landscape** | One full view across the whole inner screen, with the recents strip and the side buttons as in the closed layout. |
-| **Open flat, portrait** | One full view with webtmux's full toolbar; the buttons sit in the top row, clear of the camera. |
+| **Open flat, portrait** | One full view with the recents strip along the top and webtmux's full toolbar in a row along the bottom, just above the keyboard. |
 
-<!-- TODO(duo-shot): docs/img/duo-postures-overview.png (see docs-plan/SCREENSHOT-SHOTLIST.md) -->
+<table align="center">
+<tr>
+<td align="center" valign="bottom"><img src="img/duo-recents-closed.jpg" alt="Closed: the outer screen with the recents strip along the top and the side bar buttons down the right edge" width="130"></td>
+<td align="center" valign="bottom"><img src="img/duo-sidebar-propped.jpg" alt="Propped: a terminal in the top half and the windows sidebar in the bottom half" width="130"></td>
+<td align="center" valign="bottom"><img src="img/duo-sidebar-flat-portrait.jpg" alt="Open flat, portrait: recents strip on top, toolbar above the keyboard" width="130"></td>
+<td align="center" valign="bottom"><img src="img/duo-sidebar-flat-landscape.jpg" alt="Open flat, landscape: one view across the inner screen with the side buttons on the right" width="200"></td>
+<td align="center" valign="bottom"><img src="img/duo-sidebar-book.jpg" alt="Book: a terminal on the left and the windows sidebar on the right" width="200"></td>
+</tr>
+<tr>
+<td align="center"><sub>Closed</sub></td>
+<td align="center"><sub>Propped</sub></td>
+<td align="center"><sub>Flat, portrait</sub></td>
+<td align="center"><sub>Flat, landscape</sub></td>
+<td align="center"><sub>Book</sub></td>
+</tr>
+</table>
 
 On a regular iPhone the closed layout is used (portrait), with the buttons in a top row. On an iPad the open layout is used, and you can open several windows of the app side by side.
 
