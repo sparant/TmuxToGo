@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createSettings } from '../resources/js/settings-registry.js';
 import { historyEntries, tmuxWatcher, NEW_WINDOWS } from '../resources/js/settings/tmux.js';
-import { terminalGroup, SCROLL_MODES, FONT_OTHER, installedFaces } from '../resources/js/settings/terminal.js';
+import { terminalGroup, SCROLL_MODES } from '../resources/js/settings/terminal.js';
+import { appearanceGroup, FONT_OTHER, installedFaces } from '../resources/js/settings/appearance.js';
 import { MOUSE_MODES } from '../resources/js/mouse-mode.js';
 import { FONT_SIZE_KEY, FONT_SIZE_MIN, FONT_SIZE_MAX, FONT_SIZE_DEFAULT, saveFontSize } from '../resources/js/font-size.js';
 import { DARK_THEMES, LIGHT_THEMES, APPEARANCES, APPEARANCE_KEY, DARK_THEME_KEY, LIGHT_THEME_KEY, saveTheme, saveAppearance, saveWeight, saveSpacing, SPACING_MAX, SPACING_STEP } from '../resources/js/term-theme.js';
@@ -50,8 +51,9 @@ const make = ({ store = {}, storage = {}, probe = PROBE, win = {} } = {}) => {
   const stateStore = fakeStore(store);
   const st = fakeStorage(storage);
   const manager = fakeManager(stateStore, st, probe);
-  const group = { ...terminalGroup, entries: () => terminalGroup.entries({ storage: st, win }) };
-  return { stateStore, st, manager, s: createSettings({ groups: [group], deps: { stateStore, manager } }) };
+  const env = { storage: st, win };
+  const groups = [{ ...appearanceGroup, entries: () => appearanceGroup.entries(env) }, { ...terminalGroup, entries: () => terminalGroup.entries(env) }];
+  return { stateStore, st, manager, s: createSettings({ groups, deps: { stateStore, manager } }) };
 };
 
 test('the twelve entries, then the Scrollback section: ids, kinds, scopes, limits', () => {
@@ -64,25 +66,34 @@ test('the twelve entries, then the Scrollback section: ids, kinds, scopes, limit
     ['terminal.historyLimit', 'range', 'tmux', NEW_WINDOWS],
     ['terminal.persistHistory', 'action', 'tmux', NEW_WINDOWS],
   ]);
-  assert.equal(e.slice(0, 12).some((x) => 'section' in x), false, 'the rest of the group has no heading');
+  assert.equal(e.slice(7, 12).some((x) => 'section' in x), false, 'the rest of the Terminal group has no heading');
   assert.equal(e[13].opensForm, true, 'a host closes its settings to let the form show');
   e.length = 12;
   assert.equal(e.some((x) => x.id === 'terminal.webgl' || /WebGL/.test(x.label)), false, 'WebGL moved to Diagnostics (item 342)');
-  assert.deepEqual(e.map((x) => [x.id, x.kind, x.scope]), [
-    ['terminal.mouseMode', 'choice', 'shared'], ['terminal.scrollMode', 'choice', 'shared'], ['terminal.appearance', 'choice', 'device'],
-    ['terminal.darkTheme', 'choice', 'device'], ['terminal.lightTheme', 'choice', 'device'],
-    ['terminal.fontSize', 'range', 'device'], ['terminal.fontWeight', 'choice', 'device'], ['terminal.letterSpacing', 'range', 'device'],
-    ['terminal.fontFamily', 'choice', 'device'],
-    ['terminal.text', 'toggle', 'device'], ['terminal.applications', 'action', 'shared'], ['terminal.proseMarks', 'toggle', 'device'],
+  // Item 345: the look is the Appearance group (a Theme section and a Terminal section); ids unchanged.
+  assert.deepEqual(e.map((x) => [x.group, x.id, x.kind, x.scope, x.section]), [
+    ['appearance', 'terminal.appearance', 'choice', 'device', 'Theme'], ['appearance', 'terminal.darkTheme', 'choice', 'device', 'Theme'],
+    ['appearance', 'terminal.lightTheme', 'choice', 'device', 'Theme'],
+    ['appearance', 'terminal.fontSize', 'range', 'device', 'Terminal'], ['appearance', 'terminal.fontWeight', 'choice', 'device', 'Terminal'],
+    ['appearance', 'terminal.letterSpacing', 'range', 'device', 'Terminal'], ['appearance', 'terminal.fontFamily', 'choice', 'device', 'Terminal'],
+    ['terminal', 'terminal.mouseMode', 'choice', 'shared', undefined], ['terminal', 'terminal.scrollMode', 'choice', 'shared', undefined],
+    ['terminal', 'terminal.text', 'toggle', 'device', undefined], ['terminal', 'terminal.applications', 'action', 'shared', undefined],
+    ['terminal', 'terminal.proseMarks', 'toggle', 'device', undefined],
   ]);
-  assert.deepEqual(e[0].options.map((o) => o.value), MOUSE_MODES);
-  assert.deepEqual(e[1].options.map((o) => o.value), SCROLL_MODES);
-  assert.deepEqual(e[2].options.map((o) => o.value), APPEARANCES);
-  assert.deepEqual(e[3].options.map((o) => o.value), DARK_THEMES, 'the dark group only');
-  assert.deepEqual(e[4].options.map((o) => o.value), LIGHT_THEMES, 'the light group only');
-  assert.deepEqual([e[5].min, e[5].max, e[5].step], [FONT_SIZE_MIN, FONT_SIZE_MAX, 1]);
-  assert.deepEqual([e[7].min, e[7].max, e[7].step], [0, SPACING_MAX, SPACING_STEP]);
+  assert.deepEqual(e[0].options.map((o) => o.value), APPEARANCES);
+  assert.deepEqual(e[1].options.map((o) => o.value), DARK_THEMES, 'the dark group only');
+  assert.deepEqual(e[2].options.map((o) => o.value), LIGHT_THEMES, 'the light group only');
+  assert.deepEqual([e[3].min, e[3].max, e[3].step], [FONT_SIZE_MIN, FONT_SIZE_MAX, 1]);
+  assert.deepEqual([e[5].min, e[5].max, e[5].step], [0, SPACING_MAX, SPACING_STEP]);
+  assert.deepEqual(e[7].options.map((o) => o.value), MOUSE_MODES);
+  assert.deepEqual(e[8].options.map((o) => o.value), SCROLL_MODES);
   assert.equal(e[9].label, 'Prose text', 'the one prose switch (items 278, 302)');
+  // Font name (the Font sub-control) sits in the Terminal section too, and none of these is in Terminal.
+  const { s: s2 } = make({ storage: { [FONT_FAMILY_KEY]: 'Comic Mono' } });
+  const fc = s2.snapshot().entries.find((x) => x.id === 'terminal.fontCustom');
+  assert.deepEqual([fc.group, fc.section, fc.parent], ['appearance', 'Terminal', 'terminal.fontFamily']);
+  const inTerminal = s.snapshot().entries.filter((x) => x.group === 'terminal').map((x) => x.id);
+  assert.equal(inTerminal.some((id) => /font|Theme|appearance|letterSpacing/i.test(id)), false, 'the look is not in Terminal any more');
 });
 
 test("the scroll modes are terminal-unit.js's list", () => {
@@ -94,7 +105,7 @@ test("the scroll modes are terminal-unit.js's list", () => {
 test('defaults as the page reads them', () => {
   const { s } = make();
   assert.deepEqual(s.snapshot().entries.map((x) => x.value),
-    ['adaptive-probe', 'adaptive-probe', 'system', 'soft', 'cream', FONT_SIZE_DEFAULT, 'regular', 0, '', true, null, true, null, null, null, null]);
+    ['system', 'soft', 'cream', FONT_SIZE_DEFAULT, 'regular', 0, '', 'adaptive-probe', 'adaptive-probe', true, null, true, null, null, null, null]);
 });
 
 test('mouse and scroll go through the toolbar\'s setters (the focused view writes the shared section)', () => {
