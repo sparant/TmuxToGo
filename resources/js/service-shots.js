@@ -37,6 +37,17 @@ export function snapshotMessage(event, { frameWindow, service }) {
 }
 
 // The request the page sends a frame (only to that frame, only to its own origin).
+// The host's `servicePreview { instance, image }` command (item 354c): the phone app's own snapshot
+// of a service view. Returns the bare instance id and the image when `args` is acceptable (an
+// instance ref `svcinst:<id>` of at most 80 chars, a jpeg or png data URL within SHOT_MAX_CHARS),
+// else null. The caller still checks that the instance exists.
+export function hostPreviewArgs(args, bareId) {
+  if (!args || typeof args !== 'object' || typeof args.instance !== 'string' || !validShotImage(args.image)) return null;
+  if (args.instance.length > 80 || !args.instance.startsWith('svcinst:')) return null;
+  const id = bareId(args.instance);
+  return id && /^[A-Za-z0-9_.-]+$/.test(id) ? { id, image: args.image } : null;
+}
+
 export const SNAPSHOT_REQUEST = Object.freeze({ webtmux: 'snapshot-request' });
 
 const safeStorage = () => { try { return globalThis.localStorage || null; } catch { return null; } };
@@ -79,11 +90,12 @@ export class ServiceShots {
   ids() { return Object.keys(this._load()); }
 
   // Keep `img` for `id`. False when it is not a picture we accept, or came too soon after the last.
-  put(id, img) {
+  // `force`: the host's own picture (taken when its view closes) skips the minimum gap.
+  put(id, img, { force = false } = {}) {
     if (typeof id !== 'string' || !id || !validShotImage(img)) return false;
     const o = { ...this._load() };
     const t = this.now();
-    if (o[id] && t - o[id].at < SHOT_MIN_GAP_MS) return false;
+    if (!force && o[id] && t - o[id].at < SHOT_MIN_GAP_MS) return false;
     if (o[id]?.img === img) { o[id] = { img, at: t }; this._save(o); return false; }   // unchanged
     o[id] = { img, at: t };
     const ids = Object.keys(o).sort((a, b) => o[b].at - o[a].at);

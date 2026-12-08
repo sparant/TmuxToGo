@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ServiceShots, validShotImage, snapshotMessage, SHOT_MAX_CHARS, SHOT_KEEP, SHOT_KEY, SHOT_MIN_GAP_MS,
+  ServiceShots, hostPreviewArgs, validShotImage, snapshotMessage, SHOT_MAX_CHARS, SHOT_KEEP, SHOT_KEY, SHOT_MIN_GAP_MS,
 } from '../resources/js/service-shots.js';
 import { paintServiceArt } from '../resources/js/service-tile-art.js';
 
@@ -153,4 +153,28 @@ test('tile: repainting with the same content keeps the element; a new image repl
   assert.equal(frame.children.length, 1);
   assert.equal(paintServiceArt(frame, { lines: [] }), 'none');
   assert.equal(frame.children.length, 0);
+});
+
+test('hostPreviewArgs (item 354c): an instance ref and a jpeg/png data URL within the bound, else null', () => {
+  const bare = (v) => (v.startsWith('svcinst:') ? v.slice(8) : '');
+  assert.deepEqual(hostPreviewArgs({ instance: 'svcinst:ab-1', image: img() }, bare), { id: 'ab-1', image: img() });
+  assert.deepEqual(hostPreviewArgs({ instance: 'svcinst:a', image: 'data:image/png;base64,iVBOR' }, bare), { id: 'a', image: 'data:image/png;base64,iVBOR' });
+  for (const bad of [
+    null, 'x', {}, { instance: 'svcinst:a' }, { image: img() },
+    { instance: 'svcinst:a', image: 'data:image/svg+xml;base64,PHN2Zz4=' },
+    { instance: 'svcinst:a', image: 'http://x/y.jpg' },
+    { instance: 'svcinst:a', image: `data:image/jpeg;base64,${'A'.repeat(SHOT_MAX_CHARS)}` },
+    { instance: 'tmux:@3', image: img() }, { instance: 'service:web', image: img() }, { instance: 'svcinst:', image: img() },
+    { instance: 'svcinst:a b', image: img() }, { instance: 'svcinst:<x>', image: img() },
+    { instance: `svcinst:${'a'.repeat(80)}`, image: img() }, { instance: 7, image: img() },
+  ]) assert.equal(hostPreviewArgs(bad, bare), null, JSON.stringify(bad)?.slice(0, 60));
+});
+
+test('put with force (the host\'s picture) skips the minimum gap; without it a quick second is refused', () => {
+  const now = clock();
+  const s = new ServiceShots(mem(), { now });
+  assert.equal(s.put('a', img('AAAA')), true);
+  assert.equal(s.put('a', img('BBBB')), false, 'too soon');
+  assert.equal(s.put('a', img('BBBB'), { force: true }), true);
+  assert.equal(s.get('a'), img('BBBB'));
 });

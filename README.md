@@ -1557,7 +1557,7 @@ service stays registered). A third, `stepAsideServiceInstance { id }`, is the pa
 ×: it hides the shown instance and moves the pane on as closing a Recents tab does, while the instance, its
 frame, history, Last used and Exposé entries stay (only `closeServiceInstance` removes it). All three answer
 `false` for an unknown id, a ref of another kind, or without the flag; `stepAsideServiceInstance` also
-answers `false` for an instance that is not shown. `openService { name }` with `service:<name>` stays as it was.
+answers `false` for an instance that is not shown. `servicePreview { instance: 'svcinst:<id>', image }` (item 354c) hands the page the app's own snapshot of an instance's view as that instance's preview (Pinned, Exposé, Last used tiles): `image` is a jpeg or png data URL of at most 60 KB; it answers `false` for an unknown instance (shown or not), another kind of ref, a bad image, an unchanged picture or without the flag. `openService { name }` with `service:<name>` stays as it was.
 With the flag, the `openService` message the page posts also carries `instance: 'svcinst:<id>'`, the
 instance being shown (absent for an older host), and while a service is shown in the app's region
 `state.focusedItem` is that `svcinst:<id>` (the page draws no cover then, so the focused terminal is still

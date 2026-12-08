@@ -138,6 +138,14 @@ export class ServiceFrames {
     try { w.postMessage(SNAPSHOT_REQUEST, new URL(s.url).origin); return true; } catch { return false; }
   }
 
+  // The host's own picture of instance `id` (bare; `servicePreview`, item 354c). Only a known
+  // instance keeps one; it need not be shown (the host sends it as its region closes, and the
+  // instance is stepped aside by the time it arrives).
+  putHostShot(id, image) {
+    if (!this.instances?.has?.(id)) return false;
+    return this.shots.put(id, image, { force: true });
+  }
+
   // While the page runs, every shown service is asked again now and then.
   _startShotTimer() {
     if (this._shotTimer || typeof this.win.setInterval !== 'function') return;

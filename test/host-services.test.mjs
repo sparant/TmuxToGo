@@ -246,3 +246,14 @@ test('stepAside (item 329): an instance shown in the app\'s region closes the re
 test('stepAsideServiceInstance is a services command', () => {
   assert.ok(SERVICES_COMMANDS.includes('stepAsideServiceInstance'));
 });
+
+test('servicePreview (item 354c) is a services command; it stores the app\'s picture for a known instance only', () => {
+  assert.ok(SERVICES_COMMANDS.includes('servicePreview'));
+  const m = fakeManager({ hosted: true });
+  const inst = m.services.instances.create('grafana', { path: '/' });
+  const image = 'data:image/jpeg;base64,/9j/4AAQ';
+  assert.equal(m.services.putHostShot(inst.id, image), true, 'known instance, not shown: kept');
+  assert.equal(m.services.shot(instanceItem(inst.id, { name: inst.name, service: 'grafana' })), image);
+  assert.equal(m.services.putHostShot('nope', image), false, 'unknown instance');
+  assert.equal(m.services.putHostShot(inst.id, 'data:text/html;base64,AAAA'), false);
+});
