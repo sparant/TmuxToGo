@@ -470,7 +470,7 @@ async function main() {
     if (await sb((n) => n.treeView)) { await sb((n) => { n.toggleTree(); return true; }); await settle(); }
     await clearMoves();
     await sb((n, r) => { r.querySelector('.session-tab[data-sname="ops"]').click(); return true; }); await settle();
-    const flat = await sb((n, r) => [...r.querySelectorAll('.window-tab')].map((e) => e.dataset.sess + ':' + e.dataset.win));
+    const flat = await sb((n, r) => [...r.querySelectorAll('.window-tab[data-win]')].map((e) => e.dataset.sess + ':' + e.dataset.win));
     check('333 flat: the session row click lists that session\'s windows', flat.length > 0 && flat.every((x) => x.startsWith('ops:')), flat.join(' '));
     const mv1 = await movesOf('D1');
     check('333 flat: ...and sends no select-window or switch-session', mv1.length === 0, mv1.map((m) => m.type + ' ' + m.arg).join(', '));

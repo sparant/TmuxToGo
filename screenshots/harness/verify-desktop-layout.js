@@ -527,9 +527,10 @@ async function desktopSize(browser, vp) {
     await sidebarSections(page, `${tag} sidebar, attached session`, { names });
     await pageChecks(page, `${tag} sidebar mounted + toolbar + pinned bar`, { onscreen: ['window.splitManager.sidebar'] });
     await page.screenshot({ path: `${SHOTS}/desktop-layout-${tag}-load.png` });
-    // Switch to the long session from its tab, as a person does: the wave-13 overlap.
+    // List the long session from its tab, as a person does: the wave-13 overlap. (Item 333: the click only
+    // lists its windows; the pane stays on its own session.)
     await page.evaluate(() => { [...window.splitManager.sidebar.shadowRoot.querySelectorAll('.session-tab')].find((e) => /claude-editors/.test(e.textContent))?.click(); });
-    if (await waitOr(page, `${tag}: switched to the 24-window session from its tab`, () => window.splitManager.focusedUnit?.layout?.sessionName === 'claude-editors'
+    if (await waitOr(page, `${tag}: the 24-window session's windows listed from its tab`, () => window.splitManager.sidebar.shadowRoot.querySelector('.window-tab[data-win]')?.dataset.sess === 'claude-editors'
       && window.splitManager.sidebar.shadowRoot.querySelectorAll('.window-tab[data-win]').length >= 10)) {
       await sidebarSections(page, `${tag} sidebar, 24-window session`, { names });
     }
