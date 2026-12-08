@@ -11,7 +11,7 @@ import { readWebgl } from './diagnostics.js';
 import { defaultScrollMode } from '../scroll-default.js';
 import { historyEntries, tmuxWatcher, REASON_RO, REASON_WAIT } from './tmux.js';
 import { scrollbackHint, focusedWindow, windowTag, windowLimit, HISTORY_PRESETS, formatLines } from '../scrollback.js';
-import { wording } from '../touch-wording.js';
+import { wording, foldMouse, mouseHelpFor, scrollHelpFor } from '../touch-wording.js';
 import { leftOptionApplies, loadLeftOptionAlt, saveLeftOptionAlt } from '../option-alt.js';
 
 // terminal-unit.js SCROLL_MODES (not importable here: it loads xterm); a test checks
@@ -63,13 +63,15 @@ export const terminalGroup = Object.freeze({
       {
         id: 'terminal.mouseMode',
         label: () => wording().mouseLabel,
-        help: () => wording().mouseHelp,
+        // The selected value's own sentence, read each time the snapshot is built (item 352).
+        help: (deps) => mouseHelpFor(readMouse(deps)),
         kind: 'choice',
         scope: 'shared',
         options: () => optionList(wording().mouseOptions),
-        read: readMouse,
+        // On touch a stored auto+ reads as Auto (the same for a tap), never rewritten.
+        read: (deps) => foldMouse(readMouse(deps)),
         write: (deps, v) => {
-          if (readMouse(deps) === v) return true;
+          if (readMouse(deps) === v || foldMouse(readMouse(deps)) === v) return true;
           const tb = tbOf(deps);
           if (typeof tb?.setMouseMode === 'function') { tb.setMouseMode(v); return readMouse(deps) === v; }
           return deps?.stateStore?.patchSection?.('renderer', { mouseMode: v }) === true;
@@ -78,7 +80,7 @@ export const terminalGroup = Object.freeze({
       {
         id: 'terminal.scrollMode',
         label: () => wording().scrollLabel,
-        help: () => wording().scrollHelp,
+        help: (deps) => scrollHelpFor(readScroll(deps)),
         kind: 'choice',
         scope: 'shared',
         options: () => optionList(wording().scrollOptions),
