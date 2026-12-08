@@ -652,3 +652,59 @@ func TestLooksLikeHTTP(t *testing.T) {
 		}
 	}
 }
+
+// An adopted launcher hands its minted token to the page it served, with no
+// fragment (the installed Chrome app drops one): only a same-origin fetch of
+// the page itself gets it. A website, another service's page on 127.0.0.1, a
+// script tag, a foreign Host, a missing header all do not.
+func TestHTTPFrontHandoffGivesTheTokenOnlyToThePage(t *testing.T) {
+	u := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {})
+	s, addr, _ := frontFor(t, u)
+	s.handoff = true
+	_, port, _ := net.SplitHostPort(addr)
+	own := "GET /_launcher/handoff HTTP/1.1\r\nHost: " + addr + "\r\nSec-Fetch-Site: same-origin\r\nSec-Fetch-Dest: empty\r\nX-Webtmux-Handoff: 1\r\n"
+	cases := []struct {
+		name, raw string
+		want      int
+	}{
+		{"the page", own + "\r\n", 200},
+		{"the page with its own Origin", own + "Origin: http://" + addr + "\r\n\r\n", 200},
+		{"foreign Host (rebinding)", strings.Replace(own, "Host: "+addr, "Host: evil.example:"+port, 1) + "\r\n", 403},
+		{"website", strings.Replace(own, "same-origin", "cross-site", 1) + "\r\n", 403},
+		{"another port's page", strings.Replace(own, "same-origin", "same-site", 1) + "\r\n", 403},
+		{"script tag", strings.Replace(own, "Dest: empty", "Dest: script", 1) + "\r\n", 403},
+		{"no Sec-Fetch (plain client)", "GET /_launcher/handoff HTTP/1.1\r\nHost: " + addr + "\r\nX-Webtmux-Handoff: 1\r\n\r\n", 403},
+		{"no handoff header", strings.Replace(own, "X-Webtmux-Handoff: 1\r\n", "", 1) + "\r\n", 403},
+		{"foreign Origin", own + "Origin: http://evil.example\r\n\r\n", 403},
+	}
+	c, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	br := bufio.NewReader(c)
+	for _, tc := range cases {
+		raw := strings.Replace(tc.raw, `\r\n`, "\r\n", -1)
+		resp, body := roundTrip(t, c, br, raw)
+		if resp.StatusCode != tc.want {
+			t.Fatalf("%s: %d %q, want %d", tc.name, resp.StatusCode, body, tc.want)
+		}
+		if tc.want == 200 {
+			if !strings.Contains(body, testPageToken) {
+				t.Fatalf("%s: body %q lacks the token", tc.name, body)
+			}
+			// The Chrome app path: no fragment, the handed token opens the services.
+			r2, b2 := roundTrip(t, c, br, "GET /_launcher/services?t="+testPageToken+" HTTP/1.1\r\nHost: "+addr+"\r\n\r\n")
+			if r2.StatusCode != 200 {
+				t.Fatalf("services with the handed token: %d %q", r2.StatusCode, b2)
+			}
+		} else if strings.Contains(body, testPageToken) {
+			t.Fatalf("%s: refusal leaked the token", tc.name)
+		}
+	}
+	// Without a minted token (the launch-key route, or the front-end's own) there is no handoff at all.
+	s.handoff = false
+	if resp, _ := roundTrip(t, c, br, own+"\r\n"); resp.StatusCode != 403 {
+		t.Fatalf("handoff off: %d", resp.StatusCode)
+	}
+}

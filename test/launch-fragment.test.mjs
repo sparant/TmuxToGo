@@ -93,3 +93,43 @@ test('no storage at all (blocked) is harmless', () => {
   assert.equal(storedLaunchToken(w), '');
   clearStoredLaunchToken(w);
 });
+
+// The installed Chrome app opens its saved address: no fragment. The launcher hands the token over.
+function withXhr(w, { status = 200, body = JSON.stringify({ token: TOKEN }), hostname = '127.0.0.1', calls = [] } = {}) {
+  w.location.hostname = hostname;
+  w.XMLHttpRequest = class {
+    open(m, u, async) { calls.push({ m, u, async }); }
+    setRequestHeader(k, v) { calls.push({ k, v }); }
+    send() { this.status = status; this.responseText = body; }
+  };
+  return calls;
+}
+
+test('the Chrome app (no fragment, nothing stored) gets the token from the launcher handoff', () => {
+  const w = fakeWin({});
+  const calls = withXhr(w);
+  assert.equal(readLaunchFragment(w), true);
+  assert.equal(w.webtmux_launch_token, TOKEN);
+  assert.deepEqual(calls[0], { m: 'GET', u: '/_launcher/handoff', async: false });
+  assert.deepEqual(calls[1], { k: 'X-Webtmux-Handoff', v: '1' });
+  assert.equal(storedLaunchToken(w), TOKEN);
+});
+
+test('the launcher handoff beats a stored token from an earlier launch', () => {
+  const NEW = 'B'.repeat(43);
+  const w = fakeWin({ store: { [STORE_KEY]: TOKEN } });
+  withXhr(w, { body: JSON.stringify({ token: NEW }) });
+  readLaunchFragment(w);
+  assert.equal(w.webtmux_launch_token, NEW);
+});
+
+test('no handoff on a non-loopback address, with an injected token, or on a refusal', () => {
+  const far = fakeWin({}); const c1 = withXhr(far, { hostname: 'example.com' });
+  assert.equal(readLaunchFragment(far), false); assert.deepEqual(c1, []);
+  const has = fakeWin({ token: 'x' }); const c2 = withXhr(has);
+  readLaunchFragment(has); assert.deepEqual(c2, []);
+  const no = fakeWin({}); withXhr(no, { status: 403, body: 'refused' });
+  assert.equal(readLaunchFragment(no), false); assert.equal(no.webtmux_launch_token, '');
+  const bad = fakeWin({}); withXhr(bad, { body: JSON.stringify({ token: 'short' }) });
+  assert.equal(readLaunchFragment(bad), false);
+});
