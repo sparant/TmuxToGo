@@ -68,3 +68,12 @@ It reads a table of (file name, view description, steps) so a new capture is one
 - README.md: hero (propped, book), postures overview, and one Duo image per "What you can do" block as listed in the table (`<!-- duo: ... -->` comments).
 - docs/iphone-app.md: postures overview.
 - Feature docs: the Duo capture next to its desktop screenshot, as in the table's last column.
+
+## 5. Desktop refresh status (2026-12-08, from trial/next efce6d9)
+
+Refreshed with the harness (`run.sh`, `DRIVER=driver-features.js`, `run-gifs.sh`): rows 1-5, 7-16, 18-20, 22-27 (24 files).
+
+Needs manual capture (or a driver fix), old file kept:
+- Row 6 `help-overlay.jpg`: no driver takes it. Show: the hold-Ctrl+Alt help overlay on the 220x50 staged session, terminal dimmed, recents strip outlined, arrows from notes to the options menu, stoplight, time in state, the tab and its hover x, plus the pinned bar Float/Mount control.
+- Row 17 `copy-buffers.gif`: scene `copy-buffers` in `driver-gifs.js` fails on the current UI (`webtmux-sidebar h3.clip-h` is not visible, so the hover never happens). Fix the driver (open the Copy buffers section first), then `SCENES=copy-buffers run-gifs.sh`.
+- Row 21 `save-file.gif`: scene `save-file` fails (the "Save all" button stays disabled; the save form flow changed). Fix the driver, then `SCENES=save-file`.
