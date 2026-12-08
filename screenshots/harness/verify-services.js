@@ -753,7 +753,7 @@ const ping = (port) => new Promise((resolve) => {
     await waitFor(async () => (await names())?.stale === true, 4000);
     const st = await names();
     check('287b: a refused token shows the Services header with the reopen line',
-      st && st.stale && /Reopen from the launcher to show services/.test(st.text) && st.text.includes('Services'), JSON.stringify(st));
+      st && st.stale && /key for this window is out of date/.test(st.text) && st.text.includes('Services'), JSON.stringify(st));
     check('287b: …and the stored token is dropped', (await p2.evaluate((k) => sessionStorage.getItem(k), KEY)) === null);
     await p2.close();
   }

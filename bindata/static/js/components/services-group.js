@@ -275,7 +275,7 @@ export function renderServicesGroup(host) {
     <div class="services-group" data-group="services" data-stale="1">
       <style>${SERVICES_STYLE}</style>
       <h3>Services</h3>
-      <div class="svc-empty svc-stale">Reopen from the launcher to show services</div>
+      <div class="svc-empty svc-stale">The launcher's key for this window is out of date. Reload the window; if that does not help, run the launcher again.</div>
     </div>`;
   }
   if (!sf || !sf.launcher) return '';
