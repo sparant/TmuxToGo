@@ -662,6 +662,20 @@ const ping = (port) => new Promise((resolve) => {
   await ev(() => { const p = window.webtmux.manager.pip; if (p.hidden) p.setHidden(false); });
   const tileOk = await waitFor(async () => { const t = await pipTile(NB7); return t && t.svc && t.name.includes('nb') && t.text.includes('127.0.0.1:18181'); }, 4000);
   check('…a tile in the pinned bar with its name and address', tileOk !== null, JSON.stringify(await pipTile(NB7)));
+  // Item 354: the tile is a designed card until the service gives a picture, then the picture.
+  const artOf = (id) => ev((id) => { const a = window.webtmux.manager.pip.shadowRoot?.querySelector(`.ptile[data-window="${id}"] .svc-art`);
+    return a ? { kind: a.dataset.kind, img: a.querySelector('img')?.getAttribute('src') || '', text: a.textContent } : null; }, id);
+  const card7 = await waitFor(async () => { const a = await artOf(NB7); return a && a.kind === 'card' && a.text.includes('127.0.0.1:18181'); }, 3000);
+  check('354: nothing captured: the tile is a designed card with the name and address', card7 !== null, JSON.stringify(await artOf(NB7)));
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  await ev((m) => window.postMessage({ webtmux: 'snapshot', image: m }, '*'), PNG);
+  await sleep(300);
+  check('354: a snapshot message from the page itself (not the service frame) is refused', (await artOf(NB7)).kind === 'card');
+  await ev(([b, img]) => window.webtmux.manager.services.shots.put(b, img), [BARE, PNG]);
+  const img7 = await waitFor(async () => { const a = await artOf(NB7); return a && a.kind === 'image' && a.img === PNG; }, 3000);
+  check('354: a stored picture replaces the card in the pinned tile', img7 !== null, JSON.stringify(await artOf(NB7)));
+  check('354: …and in the Exposé tile', await ev((id) => window.webtmux.manager.exposeItems().some((e) => e.item.id === id && e.image.startsWith('data:image/png')), NB7));
+  check('354: …kept in the page storage', await ev(() => (localStorage.getItem('wt-service-shots') || '').includes('data:image/png')));
   check('…stored as its item ref in the shared pinned set', await waitFor(() => pipWins().includes(NB7), 4000) !== null, JSON.stringify(pipWins()));
   check('…and not asked of the capture cache (a service has no screen)',
     await ev((id) => !window.webtmux.manager.captureCache.get?.(id), NB7));
@@ -753,7 +767,7 @@ const ping = (port) => new Promise((resolve) => {
     await waitFor(async () => (await names())?.stale === true, 4000);
     const st = await names();
     check('287b: a refused token shows the Services header with the reopen line',
-      st && st.stale && /Reopen from the launcher to show services/.test(st.text) && st.text.includes('Services'), JSON.stringify(st));
+      st && st.stale && /key for this window is out of date/.test(st.text) && st.text.includes('Services'), JSON.stringify(st));
     check('287b: …and the stored token is dropped', (await p2.evaluate((k) => sessionStorage.getItem(k), KEY)) === null);
     await p2.close();
   }
@@ -807,7 +821,7 @@ const ping = (port) => new Promise((resolve) => {
       if (req.url === '/__webtmux/fix-links.js') {
         scriptAsked++;
         res.writeHead(200, { 'Content-Type': 'text/javascript' });
-        return res.end(SCRIPT.replace('})(__WEBTMUX_FIX_CONFIG__);', `})(${JSON.stringify({ parents: ['http://localhost:8090'], services: [{ r: R, l: L, self: true }] })});`));
+        return res.end(SCRIPT.replace('})(__WEBTMUX_FIX_CONFIG__);', `})(${JSON.stringify({ links: true, parents: ['http://localhost:8090'], services: [{ r: R, l: L, self: true }] })});`));
       }
       if (req.headers['sec-fetch-dest'] === 'iframe') { loads++; path = req.url; }
       res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });

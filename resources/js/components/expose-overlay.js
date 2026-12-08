@@ -15,6 +15,7 @@
 // renders with correct cell geometry. Live xterm tiles are capped at N_MAX; the
 // overflow degrades to a plain-text <pre> (SGR stripped) so huge window counts
 // never exhaust renderer resources.
+import { paintServiceArt } from '../service-tile-art.js';
 import { emptyTapAction, PressKind } from '../empty-tap.js';
 import { LitElement, html, css, unsafeCSS } from 'lit';
 import { UI_FONT_CSS } from '../ui-font.js';
@@ -1676,6 +1677,9 @@ class WebtmuxExpose extends LitElement {
       rec.pre = pre;
     }
 
+    // A service's tile: its last picture, else the designed card (item 354).
+    if (entry.item) paintServiceArt(frame, entry);
+
     const label = document.createElement('div');
     label.className = 'tile-label';
     const left = document.createElement('span');
@@ -1781,6 +1785,7 @@ class WebtmuxExpose extends LitElement {
       this._rebuildTerm(rec, entry);
       return;
     }
+    if (entry.item) paintServiceArt(rec.frame, entry);
     // The hash covers the screen and the labels: the same one is already drawn.
     if (entry.hash && rec.drawnHash === entry.hash) return;
     rec.drawnHash = entry.hash;

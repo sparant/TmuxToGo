@@ -104,6 +104,10 @@ type supervisor struct {
 	// openFragment is added to the address opened in the browser (never
 	// printed or logged): an adopted launcher's minted token as "#wlt=<token>".
 	openFragment string
+	// handoff: launchToken was minted here (adopted webtmux, no launch key),
+	// so /_launcher/handoff gives it to the page this front served (see
+	// handoffAllowed). Off, the page has the token another way.
+	handoff bool
 	// cookieName is webtmux's session cookie name, never passed to a private
 	// service (cookies on 127.0.0.1 are shared across ports).
 	cookieName string

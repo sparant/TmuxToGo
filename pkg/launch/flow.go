@@ -777,6 +777,7 @@ func adopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state
 	// No launch key here, so /_launcher/ (presence, services) has a token of
 	// its own per launch (adoptLaunchToken): the front-end's, or one minted here.
 	sup.launchToken, sup.openFragment = adoptLaunchToken(env.adoptToken)
+	sup.handoff = sup.openFragment != ""
 	sup.setTrafficLog(o.trafficLog)
 	state.emit(StateStarting, sup.url)
 	return sup.run(ctx)

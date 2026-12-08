@@ -1882,6 +1882,28 @@ test('stepAsideServiceInstance (item 329): refused without the feature, uses ste
   assert.deepEqual(stepped, [], 'refused without the serviceInstances feature');
 });
 
+test('servicePreview (item 354c): refused without the feature, passes a checked picture for a known instance', async () => {
+  const got = [];
+  const mk = (profile) => {
+    const b = createHostBridge({ handler: recorder(), schedule: frames().schedule, init: { v: 1, profile } });
+    const m = liveManager([], []);
+    m.services.putHostShot = (id, image) => { got.push([id, image]); return id === 'aaaa'; };
+    b.attach(m);
+    return b;
+  };
+  const image = 'data:image/jpeg;base64,/9j/4AAQ';
+  const b = mk({ serviceInstances: true });
+  await tick();
+  assert.equal(b.command('servicePreview', { instance: 'svcinst:aaaa', image }), true);
+  assert.equal(b.command('servicePreview', { instance: 'svcinst:gone', image }), false, 'unknown instance');
+  for (const a of [{ instance: 'svcinst:aaaa', image: 'data:text/html;base64,AAAA' }, { instance: 'tmux:@3', image }, { instance: 'svcinst:aaaa' }, { image }, null, undefined])
+    assert.equal(b.command('servicePreview', a), false, JSON.stringify(a)?.slice(0, 50));
+  assert.deepEqual(got, [['aaaa', image], ['gone', image]], 'only a well-formed picture reaches the store');
+  got.length = 0;
+  assert.equal(mk({}).command('servicePreview', { instance: 'svcinst:aaaa', image }), false);
+  assert.deepEqual(got, [], 'refused without the serviceInstances feature');
+});
+
 // ---- the shown instance and the launcher's ports (item 298 step 2) --------------------------------
 
 test('openService names the shown instance for a host that takes instances; focusedItem follows it', async () => {

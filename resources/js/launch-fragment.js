@@ -22,15 +22,47 @@ export function clearStoredLaunchToken(win = window) {
   try { win.sessionStorage?.removeItem(STORE_KEY); } catch { /* storage blocked */ }
 }
 
+// An installed Chrome app opens its saved address and drops any fragment, so the page may load
+// with neither fragment nor a (current) stored token. The launcher served this page itself, so it
+// hands the token over on request: GET /_launcher/handoff, which answers only this page's own
+// same-origin fetch (Sec-Fetch-Site same-origin + the X-Webtmux-Handoff header; see
+// pkg/launch/front_http.go). Synchronous on purpose: every reader of webtmux_launch_token runs at
+// startup and expects it set, and the launcher is on loopback. Only asked on a loopback address
+// (a launcher's front is nowhere else) and only when nothing injected a token.
+export const HANDOFF_URL = '/_launcher/handoff';
+
+export function isLoopbackHost(hostname) {
+  return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]';
+}
+
+export function fetchHandoff(win = window) {
+  try {
+    if (!isLoopbackHost(win.location.hostname)) return '';
+    const x = new win.XMLHttpRequest();
+    x.open('GET', HANDOFF_URL, false);
+    x.setRequestHeader('X-Webtmux-Handoff', '1');
+    x.send();
+    if (x.status !== 200) return '';
+    const t = JSON.parse(x.responseText)?.token;
+    return typeof t === 'string' && /^[A-Za-z0-9_-]{32,}$/.test(t) ? t : '';
+  } catch { return ''; }
+}
+
 export function readLaunchFragment(win = window) {
   const loc = win.location;
   const m = /^#(?:.*&)?wlt=([A-Za-z0-9_-]{32,})(?:&.*)?$/.exec(loc.hash || '');
   if (!m) {
-    // A reload: no fragment. Use the tab's stored token, only where none is present.
+    // No fragment (a reload, or the Chrome app): ask the launcher, else use the tab's stored
+    // token, only where none is present. The launcher's is first: a relaunch mints a new one.
     if (win.webtmux_launch_token) return false;
-    const kept = storedLaunchToken(win);
+    const kept = fetchHandoff(win) || storedLaunchToken(win);
     if (!kept) return false;
-    try { win.webtmux_launch_token = kept; return win.webtmux_launch_token === kept; } catch { return false; }
+    try {
+      win.webtmux_launch_token = kept;
+      const ok = win.webtmux_launch_token === kept;
+      if (ok) storeLaunchToken(win, kept);
+      return ok;
+    } catch { return false; }
   }
   let took = false;
   if (!win.webtmux_launch_token) {

@@ -10,6 +10,7 @@ import { AddressHistory } from '../resources/js/service-history.js';
 
 const SRC = readFileSync(new URL('../pkg/launch/fixlinks.js', import.meta.url), 'utf8');
 const CFG = {
+  links: true,
   parents: ['http://127.0.0.1:7000', 'http://localhost:7000'],
   services: [{ r: 8080, l: 57933, self: true }, { r: 3000, l: 3000 }, { r: 5000, l: 5001, open: true }],
 };
@@ -146,4 +147,28 @@ test('the dialogue is the agreed text', () => {
   const d = S.fixLinksDialogue('nb', 8080, 57933);
   assert.equal([d.title, ...d.body].join(' '), "nb is on a different port here. On the remote machine nb uses port 8080. Here it's on 57933, because 8080 is already in use on this computer. Links inside nb that name port 8080 won't open. Fix links for this service? Each time a nb screen loads, webtmux adds a small script to it. It runs only inside nb. It does three things: turns links to port 8080 into links to 57933, so they open here; opens links to other websites in your normal browser instead of here; keeps the address bar and back/forward up to date when nb changes screens without reloading. It doesn't read what you type or the content you're viewing, and it doesn't send anything anywhere except to this webtmux. nb itself isn't changed: the script is added on the way to this screen and removed when you turn this off. Some services refuse added scripts; if nb does, it simply works as it does now.");
   assert.deepEqual([d.yes, d.no, d.after], ['Fix links', 'Not now', "You can change this anytime in nb's settings."]);
+});
+
+test('item 354b: the snapshot request is read only from window.parent at webtmux\'s origin', () => {
+  const f = frame();
+  const parent = f.posted; // the frame's parent object records posts; the script needs no document to refuse
+  const before = parent.length;
+  const win = f.on.message;
+  assert.equal(typeof win, 'function');
+  // Wrong source or origin: nothing happens (no throw, no post, no rendering started).
+  win({ source: {}, origin: CFG.parents[0], data: { webtmux: 'snapshot-request' } });
+  win({ source: undefined, origin: CFG.parents[0], data: { webtmux: 'snapshot-request' } });
+  assert.equal(parent.length, before); // nothing was posted for the refused asks
+});
+
+test('item 354b: with links off the script rewrites nothing and reports nothing, but still answers snapshots', () => {
+  const posted = []; const on = {};
+  const location = new URL('http://127.0.0.1:57933/');
+  const window = { location, history: { pushState() {}, replaceState() {} }, open: () => { throw new Error('opened'); }, addEventListener: (n, f) => { on[n] = f; } };
+  window.parent = { postMessage: (m, o) => posted.push({ m, o }) }; window.top = window.parent;
+  vm.runInNewContext(SRC.replace('})(__WEBTMUX_FIX_CONFIG__);', `})(${JSON.stringify({ ...CFG, links: false })});`), { window, document: {}, URL });
+  assert.equal(on.click, undefined); assert.equal(on.auxclick, undefined); assert.equal(on.popstate, undefined);
+  assert.equal(window.history.pushState.length, 0);
+  assert.deepEqual(posted, []);
+  assert.equal(typeof on.message, 'function');
 });

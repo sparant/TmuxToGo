@@ -133,6 +133,7 @@ import { PINS_MODES } from './hosted-pins.js';
 import { normalizeSection, sectionState, toggleAction, SECTIONS } from './sidebar-sections.js';
 import { fullKeyTarget, pinnedKeyAction, fullPanelsEnd, textKeys } from './full-panels.js';
 import { settings as pageSettings } from './settings-registry.js';
+import { hostPreviewArgs } from './service-shots.js';
 import { themeEcho, loadTheme, THEME_KEY, APPEARANCE_KEY, DARK_THEME_KEY, LIGHT_THEME_KEY, setHostAppearance } from './term-theme.js';
 import { setScrollHosted } from './scroll-default.js';
 import { createLookStorage } from './look-storage.js';
@@ -288,7 +289,10 @@ export const SERVICES_FEATURE = 'services';
 // that one for good; the service stays registered) take the id from the list. stepAsideServiceInstance
 // { id } (item 329) hides the shown instance and moves the pane on as the page's own bar × does; the
 // instance, its frame, history, Last used and Exposé entries stay.
-export const SERVICES_COMMANDS = Object.freeze(['openService', 'openServiceInstance', 'closeServiceInstance', 'stepAsideServiceInstance']);
+// servicePreview { instance, image } (item 354c) is the app's own snapshot of an instance's view (a
+// jpeg or png data URL of at most 60 KB): the page keeps it as that instance's preview (service-shots.js);
+// false for an unknown instance or an image the page does not accept.
+export const SERVICES_COMMANDS = Object.freeze(['openService', 'openServiceInstance', 'closeServiceInstance', 'stepAsideServiceInstance', 'servicePreview']);
 // With a compose source: the feature and its command (getClips, getClip, getViewText,
 // profile.pasteToHost and the `paste` message come with it).
 export const COMPOSE_FEATURE = 'compose';
@@ -1812,6 +1816,12 @@ export function createHostBridge({
           manager.pickItem(it);
           scheduleState();
           return true;
+        }
+        case 'servicePreview': {
+          const svc = manager?.services;
+          if (profile.serviceInstances !== true || !svc?.launcher || typeof svc.putHostShot !== 'function') return false;
+          const p = hostPreviewArgs(args, hostInstanceId);
+          return p ? svc.putHostShot(p.id, p.image) === true : false;
         }
         case 'otherTerminal': {
           if (!otherOn || !isObj(args) || typeof manager.otherTerminal !== 'function' || profile.views !== 'two') return false;

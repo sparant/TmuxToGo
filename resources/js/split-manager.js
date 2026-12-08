@@ -3798,7 +3798,11 @@ export class SplitManager {
     const s = this.services?.info(item);
     if (!s) return null;
     const how = this.services.mode(item) === 'iframe' ? 'opens here' : 'opens in a new tab';
-    return { cols: 40, rows: 8, lines: ['', `  ◍ ${s.name}`, '', `  ${s.url || ''}`, `  ${s.alive ? 'answering' : 'not answering'} · ${how}`] };
+    // `image`: the last picture the service gave (service-shots.js), else `card`: the designed
+    // fallback; the lines stay under both (search, accessibility).
+    const image = this.services.shot?.(item) || '';
+    return { cols: 40, rows: 8, image, card: { name: s.name, address: s.url || '', alive: !!s.alive, how },
+      lines: ['', `  ◍ ${s.name}`, '', `  ${s.url || ''}`, `  ${s.alive ? 'answering' : 'not answering'} · ${how}`] };
   }
 
   // The Exposé's tiles for the items that are not windows: each drawn from a
@@ -3823,6 +3827,8 @@ export class SplitManager {
         index: item.index,
         name: item.name,
         title: item.title || '',
+        image: shot?.image || '',
+        card: shot?.card || null,
         cols: shot?.cols || 80,
         rows: shot?.rows || 24,
         lines: shot?.lines || ['', `  ${item.title || ''}`, '', `  ${item.index} ${item.name}`],

@@ -27,6 +27,7 @@ import { ServiceInstances } from './service-instances.js';
 import { commonStore, stateStore } from './state-store.js';
 import { AddressHistory } from './service-history.js';
 import { ResidentServices } from './service-residents.js';
+import { ServiceShots, snapshotMessage, SNAPSHOT_REQUEST, SHOT_REFRESH_MS } from './service-shots.js';
 import { queryFrame, parseAddress, frameAddress, fitLeft, leftService, scriptMessage } from './service-address.js';
 
 // How often the list (and each service's liveness) is asked again while the page runs.
@@ -83,8 +84,10 @@ function ensureStyle(doc) {
   doc.head.appendChild(st);
 }
 
+function storageOf(win) { try { return win.localStorage || null; } catch { return null; } }
+
 export class ServiceFrames {
-  constructor(mgr, { win = globalThis, model = null, store = commonStore, strip = stateStore } = {}) {
+  constructor(mgr, { win = globalThis, model = null, store = commonStore, strip = stateStore, shots = null } = {}) {
     this.mgr = mgr;
     this.win = win;
     const send = (payload) => {
@@ -112,11 +115,55 @@ export class ServiceFrames {
     this.instances.subscribe?.(() => this._instancesChanged());
     // Item 298: what the fix-links script in a service's frame says (checked per frame).
     win.addEventListener?.('message', (ev) => this._onFrameMessage(ev));
+    // Item 354: each instance's last picture (only what the service itself sends; service-shots.js).
+    this.shots = shots || new ServiceShots(storageOf(win));
+    this.shots.subscribe(() => this._shotsChanged());
+    this._shotTimer = null;
     store.onFirstLoad?.(() => { this._migrateLegacy(); this._instancesChanged(); });
     strip.onFirstLoad?.(() => this._migrateLegacy());
   }
 
+  // The last picture of instance `item`, a data URL, or '' (never captured).
+  shot(item) {
+    const id = instanceIdOf(item);
+    return id ? this.shots.get(id) : '';
+  }
+
+  // Ask a resident's frame for a picture. Only that frame, only at its service's origin; a page
+  // without the helper (integrations/service-snapshot-helper.js) never answers.
+  requestShot(e) {
+    const s = this.model.byName(e?.service);
+    const w = e?.frame?.contentWindow;
+    if (!s || !w) return false;
+    try { w.postMessage(SNAPSHOT_REQUEST, new URL(s.url).origin); return true; } catch { return false; }
+  }
+
+  // The host's own picture of instance `id` (bare; `servicePreview`, item 354c). Only a known
+  // instance keeps one; it need not be shown (the host sends it as its region closes, and the
+  // instance is stepped aside by the time it arrives).
+  putHostShot(id, image) {
+    if (!this.instances?.has?.(id)) return false;
+    return this.shots.put(id, image, { force: true });
+  }
+
+  // While the page runs, every shown service is asked again now and then.
+  _startShotTimer() {
+    if (this._shotTimer || typeof this.win.setInterval !== 'function') return;
+    this._shotTimer = this.win.setInterval(() => {
+      for (const e of this.residents.entries()) if (e.shown) this.requestShot(e);
+    }, SHOT_REFRESH_MS);
+  }
+
+  _shotsChanged() {
+    try {
+      this.mgr.pip?.servicesChanged?.();
+      this.mgr.expose?._refresh?.();
+      this.mgr.lastUsedPanel?.refreshOrder?.(true);
+    } catch (e) { /* not drawn yet */ }
+  }
+
   start() {
+    this._startShotTimer();
     this._refreshAndRetry();
     if (!this._timer && typeof this.win.setInterval === 'function') {
       this._timer = this.win.setInterval(() => this._refreshAndRetry(), SERVICES_POLL_MS);
@@ -453,6 +500,7 @@ export class ServiceFrames {
     cover.goTo = (path) => { hist.go(path); step(path); };
     leftBack.addEventListener('click', () => { hist.pending = hist.index; step(cover.path); });
     frame.addEventListener('load', async () => {
+      this.win.setTimeout?.(() => this.requestShot(cover), 1500);   // item 354: a first picture
       if (!fetchFn) return;
       const spoke = cover.spoke;   // the script already gave this document's address
       cover.spoke = false;
@@ -497,6 +545,8 @@ export class ServiceFrames {
   _onFrameMessage(ev) {
     for (const e of this.residents.entries()) {
       const s = this.model.byName(e.service);
+      const snap = snapshotMessage(ev, { frameWindow: e.frame?.contentWindow, service: s });
+      if (snap) { this.shots.put(e.id, snap.image); return; }
       const m = scriptMessage(ev, { frameWindow: e.frame?.contentWindow, service: s });
       if (!m) continue;
       if (m.kind === 'location') e.moved(m.path, m.how);
@@ -558,6 +608,7 @@ export class ServiceFrames {
   closeInstance(id) {
     const had = this.instances.has(id);
     this._dropFrame(id);
+    this.shots.remove(id);
     if (had) this.instances.close(id);
     this._pruneItems();
     return had;
@@ -578,7 +629,7 @@ export class ServiceFrames {
   // Close every instance of service `name`; returns how many.
   closeInstancesOf(name) {
     const ids = this.instances.byService(name).map((i) => i.id);
-    for (const id of ids) this._dropFrame(id);
+    for (const id of ids) { this._dropFrame(id); this.shots.remove(id); }
     this.instances.closeService(name);
     if (ids.length) this._pruneItems();
     return ids.length;
@@ -598,6 +649,7 @@ export class ServiceFrames {
   hide(unit) {
     const c = unit?.serviceCover;
     if (!c) return false;
+    this.requestShot(c);   // the frame stays alive, hidden: its answer lands after this
     this.residents.hide(c.id);
     this._apply(c);
     unit.serviceCover = null;
@@ -634,6 +686,8 @@ export class ServiceFrames {
       e.nameEl.textContent = `◍ ${i.name}`;
       e.frame.title = i.name;
     }
+    // A picture outlives nothing: the instance killed here or in another browser takes its picture.
+    if (this.store.loadedOnce) this.shots.prune(this.instances.all().map((i) => i.id));
     try {
       this.mgr._refreshInstanceLabels?.();
       this.mgr.sidebar?.requestUpdate?.();

@@ -145,6 +145,15 @@ func (s *supervisor) launcherHandler(port int) http.Handler {
 		token = s.pages.token
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.handoff && r.URL.Path == handoffPath {
+			if why := handoffAllowed(r, port); why != "" {
+				http.Error(w, "launcher request refused ("+why+")", http.StatusForbidden)
+				return
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			writeJSON(w, map[string]string{"token": token})
+			return
+		}
 		if why := launcherAllowed(r, port, token); why != "" {
 			http.Error(w, "launcher request refused ("+why+")", http.StatusForbidden)
 			return
@@ -159,6 +168,44 @@ func (s *supervisor) launcherHandler(port int) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// handoffPath gives a page this front served the adopted launcher's token, so
+// it needs no "#wlt=" fragment: the installed Chrome app opens its saved
+// address and drops one. Only the page's own same-origin script may read it:
+//   - Host names this front's port (DNS rebinding);
+//   - Sec-Fetch-Site is same-origin and Sec-Fetch-Dest is empty (a fetch/XHR):
+//     a website, or a page of another service on 127.0.0.1 (same-site, other
+//     port), sends cross-site/same-site, and a <script src> has dest "script",
+//     so neither can read the answer (a browser sets these, a page cannot);
+//     a browser without them is refused (fail closed; the fragment still works);
+//   - the X-Webtmux-Handoff header, which no cross-origin request may add
+//     without a preflight this front never grants;
+//   - Origin, when sent, is this front's own.
+//
+// A local process can forge those headers, and so read the token: it could
+// already load the page itself, and an adopted webtmux's page needs no more.
+const handoffPath = launcherPrefix + "handoff"
+
+func handoffAllowed(r *http.Request, port int) string {
+	okHost := false
+	for _, a := range []string{fmt.Sprintf("127.0.0.1:%d", port), fmt.Sprintf("localhost:%d", port)} {
+		okHost = okHost || strings.EqualFold(r.Host, a)
+	}
+	switch {
+	case !okHost:
+		return "host"
+	case r.Method != http.MethodGet:
+		return "method"
+	case r.Header.Get("Sec-Fetch-Site") != "same-origin" || r.Header.Get("Sec-Fetch-Dest") != "empty":
+		return "not the page's own request"
+	case r.Header.Get("X-Webtmux-Handoff") != "1":
+		return "no handoff header"
+	}
+	if o := r.Header.Get("Origin"); o != "" && !strings.EqualFold(o, "http://"+r.Host) {
+		return "origin"
+	}
+	return ""
 }
 
 // launcherAllowed says why a /_launcher/ request is refused ("" when it is
