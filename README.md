@@ -1026,7 +1026,47 @@ than saving a text file needs):
 | `WEBTMUX_PATH_MAP`     | `host=server[,host2=server2]` prefix rewrites, applied to the pane's directory and to absolute paths you type — e.g. `/home/you/Projects=/data`                                                                                                                                                                     |
 | `WEBTMUX_SAVE_DIR`     | Declares a **shared** directory and enables server-side saving in a container; relative saves land here when the pane's own directory isn't visible. Created if missing. Outside a container this defaults to `$HOME`, then the process's working directory. A directory the user names in the dropdown takes precedence |
 | `WEBTMUX_HOME`         | What `~` expands to. Unset inside a container, `~` is refused rather than expanded to the image's own home                                                                                                                                                                                                               |
-| `WEBTMUX_IN_CONTAINER` | `1`/`0` to override container auto-detection, which only affects the _wording_ of the explanation                                                                                                                                                                                                                        |
+| `WEBTMUX_IN_CONTAINER` | `1`/`0` to force container detection on or off when the automatic probes (`/.dockerenv`, `/run/.containerenv`, pid 1's cgroup) get it wrong. It decides whether an unset save directory is refused (container) or falls back to `$HOME` (no container) |
+
+#### Setting up saving: the four cases
+
+1. **No container.** webtmux and tmux share a filesystem, so there is nothing to set.
+   A plain file name saves in the pane's own directory.
+2. **A container with a shared folder.** Mount one directory into the container, name it
+   in `WEBTMUX_SAVE_DIR`, and map the host path tmux reports onto it with
+   `WEBTMUX_PATH_MAP`, so a plain file name still lands in the pane's directory. For
+   example, to share `/home/you/projects` as `/data`:
+
+   ```yaml
+   services:
+     webtmux:
+       volumes:
+         - /home/you/projects:/data
+       environment:
+         - WEBTMUX_SAVE_DIR=/data
+         - WEBTMUX_PATH_MAP=/home/you/projects=/data
+   ```
+
+   A pane in `/home/you/projects/app` then saves into `/data/app`. A pane outside the
+   mapped folder saves into `WEBTMUX_SAVE_DIR`. `WEBTMUX_SAVE_DIR` is required even
+   with the mount: webtmux cannot tell a bind mount from the container's own
+   filesystem, so the variable is how you say the directory is shared. Leave
+   `WEBTMUX_HOME` unset unless the home directory is also mounted; `~` is then refused
+   rather than expanded to the container's own home.
+3. **A container with nothing shared.** Saving to a file is refused with a message,
+   because a file written inside the container could vanish with it. The save dropdown
+   asks for a directory you have mounted (see above); until you name one, **downloading
+   to the browser still works**, since it needs no directory on the server.
+4. **Checking what the server decided.** Open the save dropdown (⤓, behind ⋯): the line
+   above the file name is built from the server's answer. "Relative paths save in
+   `/data/app` (webtmux reaches `/home/you/projects/app` there)" means the mapping is
+   working. A warning line means the pane's directory is not visible to webtmux, or
+   that nothing is shared (case 3). There is no HTTP endpoint for it: the answer is a
+   `SaveEnv` sent over the page's websocket (fields `paneDir`, `baseDir`,
+   `paneVisible`, `mapped`, `container`, `home`, `writable`, `blocked`, `chosen`,
+   `chosenError`; see `webtty/savepath.go`). The server logs a line only for a
+   successful save (`saved pane %<id> buffer -> <path> (<n> bytes)`), not for what it
+   decided beforehand.
 
 ### Knowing which window needs you
 
