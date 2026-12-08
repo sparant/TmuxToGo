@@ -1859,6 +1859,29 @@ test('openServiceInstance / closeServiceInstance act on the named instance, for 
   assert.equal(old.command('closeServiceInstance', { id: 'svcinst:aaaa' }), false);
 });
 
+test('stepAsideServiceInstance (item 329): refused without the feature, uses stepAside, unknown id is a no-op', async () => {
+  const stepped = [];
+  const mk = (profile) => {
+    const b = createHostBridge({ handler: recorder(), schedule: frames().schedule, init: { v: 1, profile } });
+    const m = liveManager([], []);
+    m.services.stepAside = (id) => { stepped.push(id); return id === 'aaaa'; };
+    b.attach(m);
+    return b;
+  };
+  const b = mk({ serviceInstances: true });
+  await tick();
+  assert.equal(b.command('stepAsideServiceInstance', { id: 'svcinst:aaaa' }), true);
+  assert.deepEqual(stepped, ['aaaa']);
+  assert.equal(b.command('stepAsideServiceInstance', { id: 'svcinst:bbbb' }), false, 'not shown: stepAside answers false');
+  for (const id of ['svcinst:gone', 'tmux:@3', 'service:grafana', '', 7, undefined]) assert.equal(b.command('stepAsideServiceInstance', { id }), false, String(id));
+  assert.equal(b.command('stepAsideServiceInstance'), false);
+  assert.deepEqual(stepped, ['aaaa', 'bbbb'], 'only known ids reach stepAside');
+  stepped.length = 0;
+  const old = mk({});
+  assert.equal(old.command('stepAsideServiceInstance', { id: 'svcinst:aaaa' }), false);
+  assert.deepEqual(stepped, [], 'refused without the serviceInstances feature');
+});
+
 // ---- the shown instance and the launcher's ports (item 298 step 2) --------------------------------
 
 test('openService names the shown instance for a host that takes instances; focusedItem follows it', async () => {

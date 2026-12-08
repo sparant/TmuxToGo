@@ -283,8 +283,10 @@ export const SERVICES_FEATURE = 'services';
 // With the profile field serviceInstances (item 292): state.serviceInstances is the live instances
 // [{ id: 'svcinst:<id>', service, name, order }] in list order, and the commands
 // openServiceInstance { id } (open and show that one) and closeServiceInstance { id } (close
-// that one for good; the service stays registered) take the id from the list.
-export const SERVICES_COMMANDS = Object.freeze(['openService', 'openServiceInstance', 'closeServiceInstance']);
+// that one for good; the service stays registered) take the id from the list. stepAsideServiceInstance
+// { id } (item 329) hides the shown instance and moves the pane on as the page's own bar × does; the
+// instance, its frame, history, Last used and Exposé entries stay.
+export const SERVICES_COMMANDS = Object.freeze(['openService', 'openServiceInstance', 'closeServiceInstance', 'stepAsideServiceInstance']);
 // With a compose source: the feature and its command (getClips, getClip, getViewText,
 // profile.pasteToHost and the `paste` message come with it).
 export const COMPOSE_FEATURE = 'compose';
@@ -1785,7 +1787,8 @@ export function createHostBridge({
           return true;
         }
         case 'openServiceInstance':
-        case 'closeServiceInstance': {
+        case 'closeServiceInstance':
+        case 'stepAsideServiceInstance': {
           const svc = manager?.services;
           if (profile.serviceInstances !== true || !svc?.launcher || !isObj(args)) return false;
           const bare = hostInstanceId(args.id);
@@ -1793,6 +1796,12 @@ export function createHostBridge({
           if (!inst) return false;
           if (name === 'closeServiceInstance') {
             const ok = svc.closeInstance?.(bare) === true;
+            if (ok) scheduleState();
+            return ok;
+          }
+          if (name === 'stepAsideServiceInstance') {
+            // The page's bar × path (ServiceFrames.stepAside); false when that instance is not shown.
+            const ok = svc.stepAside?.(bare) === true;
             if (ok) scheduleState();
             return ok;
           }

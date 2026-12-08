@@ -224,3 +224,25 @@ test('sidebar kill (closeInstance) is what removes the instance', () => {
   assert.ok(!m.services.instances.has(inst.id));
   assert.equal(m.services.residents.get(inst.id) ?? undefined, undefined);
 });
+
+test('stepAside (item 329): an instance shown in the app\'s region closes the region and stays listed; one not shown does nothing', () => {
+  const m = fakeManager({ hosted: true });
+  let closed = 0;
+  m.services.host = { open: () => true, close: () => { closed++; return true; } };
+  const inst = m.services.instances.create('grafana', { path: '/' });
+  const other = m.services.instances.create('grafana', { path: '/x' });
+  assert.equal(m.services.stepAside(inst.id), false, 'not shown yet');
+  assert.equal(m.services.open(instanceItem(inst.id, { name: inst.name, service: 'grafana' })), true);
+  assert.equal(m.services.stepAside(other.id), false, 'another instance is not the shown one');
+  assert.equal(m.services.stepAside('nope'), false);
+  assert.equal(closed, 0);
+  assert.equal(m.services.stepAside(inst.id), true);
+  assert.equal(closed, 1);
+  assert.equal(m.services.hostShownInstance(), null);
+  assert.ok(m.services.instances.has(inst.id), 'instance kept');
+  assert.equal(m.services.stepAside(inst.id), false, 'no longer shown');
+});
+
+test('stepAsideServiceInstance is a services command', () => {
+  assert.ok(SERVICES_COMMANDS.includes('stepAsideServiceInstance'));
+});

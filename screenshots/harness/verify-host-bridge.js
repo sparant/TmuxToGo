@@ -1185,6 +1185,24 @@ async function serviceInstancesRun(browser, errors) {
   check(`${label}: focusedItem is the shown instance while the app's region shows it`, stShown.focusedItem === `svcinst:${second}`, String(stShown.focusedItem));
   const svcRow = stShown.services.find((x) => x.name === 'hbsvc');
   check(`${label}: state.services carries remotePort and localPort`, svcRow?.remotePort === 3000 && svcRow?.localPort === 18191, JSON.stringify(svcRow));
+  // Item 329: the app's native x steps the shown instance aside: the app is told to close its region, the
+  // instance stays (listed, in Last used and in Exposé); an unknown id or an instance not shown does nothing.
+  const nClose = (await msgs(page)).filter((x) => x.m.type === 'closeService').length;
+  const noSide = [await cmd(page, 'stepAsideServiceInstance', { id: 'svcinst:nope' }), await cmd(page, 'stepAsideServiceInstance', { id: `svcinst:${inst[0]}` }),
+    await cmd(page, 'stepAsideServiceInstance', { id: 'tmux:@3' }), await cmd(page, 'stepAsideServiceInstance', {})];
+  check(`${label}: stepAsideServiceInstance refuses an unknown id and an instance that is not shown, and tells the app nothing`,
+    noSide.every((x) => x === false) && (await msgs(page)).filter((x) => x.m.type === 'closeService').length === nClose, JSON.stringify(noSide));
+  check(`${label}: stepAsideServiceInstance is among the hello commands`, (await msgs(page)).find((x) => x.m.type === 'hello')?.m.commands.includes('stepAsideServiceInstance') === true);
+  const okSide = await cmd(page, 'stepAsideServiceInstance', { id: `svcinst:${second}` });
+  const kept = await page.evaluate((id) => { const m = window.splitManager; return {
+    shown: m.services.hostShownInstance(), has: m.services.instances.has(id),
+    last: m.lastUsedWindows().some((e) => e.id === `svcinst:${id}`), expose: m.exposeItems().some((e) => e.item.id === `svcinst:${id}`) }; }, second);
+  check(`${label}: stepAsideServiceInstance closes the app's region (the app is told) and keeps the instance in Last used and Exposé`,
+    okSide === true && (await msgs(page)).filter((x) => x.m.type === 'closeService').length === nClose + 1
+    && kept.shown === null && kept.has && kept.last && kept.expose, JSON.stringify(kept));
+  check(`${label}: …and stepping the same instance aside again does nothing`, await cmd(page, 'stepAsideServiceInstance', { id: `svcinst:${second}` }) === false);
+  const stillListed = await page.evaluate(() => window.webtmuxHost.getState().serviceInstances.length);
+  check(`${label}: …the state still lists both instances`, stillListed === 2, String(stillListed));
   const okClose = await cmd(page, 'closeServiceInstance', { id: `svcinst:${inst[0]}` });
   const after = await stateUntil(page, (x) => Array.isArray(x.serviceInstances) && x.serviceInstances.length === 1, 4000);
   check(`${label}: closeServiceInstance closes only that one, and the state message follows`,

@@ -535,12 +535,13 @@ export class ServiceFrames {
     return this.host.close?.() === true;
   }
 
-  // The bar's ×: the pane moves on to the next view (the one closing a recents tab picks,
+  // The bar's × (and the host's stepAsideServiceInstance): the pane moves on to the next view (the one closing a recents tab picks,
   // _pickWindowFor) and the instance stays open and listed (frame, history, Last used, Exposé).
   // Only closeInstance (the sidebar row's kill) removes it.
   stepAside(id) {
     const unit = (this.mgr.units || []).find((u) => u.serviceCover?.id === id);
-    if (!unit) return false;
+    // Shown in the app's region (hosted): the region gives way, as when a window is picked.
+    if (!unit) return this.hostShownInstance() === id ? this.closeHosted() : false;
     this.hide(unit);
     const next = this.mgr._pickWindowFor?.(unit);
     if (next) this.mgr._putWindowIn?.(unit, next.id, next.session, { why: 'close' });
