@@ -1,7 +1,8 @@
 // The Appearance group (item 345, user 2026-12-08: "might as well just move all of these to
 // appearance. Then appearance can have theme section and terminal section"): the Theme section
 // (appearance dark/light/system, the dark and light themes) and the Terminal section (text
-// size, weight, letter spacing, font and its Font name sub-control). They were the Terminal
+// size, weight, letter spacing, font and its Font name sub-control) and, first of them, the
+// Prose text master switch (item 353; it was in the Terminal group). They were the Terminal
 // group's; their ids and storage keys are unchanged (`idFrom: 'terminal'`: the registry lets an
 // entry keep the id prefix it was stored and looked up under), only the group moved.
 //
@@ -21,6 +22,8 @@ import {
 } from '../term-theme.js';
 import { CANDIDATE_FACES, loadFontFamily } from '../font-family.js';
 import { lookStorage } from '../look-storage.js';
+import { proseMode, WEBGL_REASON } from '../prose-mode.js';
+import { readWebgl } from './diagnostics.js';
 
 export const FONT_DEFAULT = '';
 export const FONT_SYSTEM = 'system';
@@ -41,6 +44,7 @@ export const appearanceGroup = Object.freeze({
   label: 'Appearance',
   entries: (env = {}) => {
     const storage = () => env.storage ?? lookStorage;
+    const W = () => env.win ?? globalThis.window;
     const faces = (deps) => {
       const tb = tbOf(deps);
       try { tb?._probeFonts?.(); } catch { /* a probe must not break a read */ }
@@ -119,6 +123,30 @@ export const appearanceGroup = Object.freeze({
           m.setTermTheme(v);
           return loadLightTheme(storage()) === v;
         },
+      },
+      {
+        // The one prose switch (items 278, 302, 353; prose-mode.js): on by default. The master switch,
+        // shown in Appearance > Terminal (idFrom keeps its id and storage).
+        id: 'terminal.text',
+        idFrom: 'terminal',
+        section: 'Terminal',
+        label: 'Prose text',
+        help: "Draws sentences, such as answers and messages, in an easier-to-read font; tables, boxes, columns and code stay monospace so they line up. This is the master switch. Off: everything is monospace, whatever an application says. On: each application can choose for itself. Under Applications, open an application and set its text to Follow the Prose text switch or Always monospace; an application's own choice wins for that application. Copying is unchanged.",
+        // The desktop's: the iPhone app has its own switch (the profile's proseText).
+        present: () => !globalThis.webtmuxHost,
+        kind: 'toggle',
+        scope: 'device',
+        read: () => (env.proseMode ?? proseMode).get() === 'smart',
+        write: (deps, v) => {
+          const pm = env.proseMode ?? proseMode;
+          const want = v ? 'smart' : 'mono';
+          if (pm.get() === want && !pm.overridden()) return true;
+          const m = mOf(deps);
+          if (typeof m?.setProseText === 'function') m.setProseText(want);
+          else pm.set(want);
+          return pm.get() === want;
+        },
+        applies: (deps) => (readWebgl(deps, W()) ? { applies: false, reason: WEBGL_REASON } : { applies: true }),
       },
       {
         id: 'terminal.fontSize',

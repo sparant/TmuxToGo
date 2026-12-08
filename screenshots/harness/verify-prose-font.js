@@ -1337,9 +1337,10 @@ async function main() {
     stateStore.patchSection('renderer', { webgl: true });
     const e = settings.snapshot().entries.find((x) => x.id === 'terminal.text');
     stateStore.patchSection('renderer', { webgl: was === undefined ? false : was });
-    return e && { applies: e.applies, reason: e.reason };
+    return e && { applies: e.applies, reason: e.reason, group: e.group, section: e.section, help: e.help };
   });
   check('with WebGL on, Terminal > Text is off and says why', gl?.applies === false && /WebGL/.test(gl?.reason || ''), JSON.stringify(gl));
+  check('item 353: the master switch is in Appearance > Terminal and its help says what it does', gl?.group === 'appearance' && gl?.section === 'Terminal' && /master switch/.test(gl?.help || '') && /Applications/.test(gl?.help || ''), JSON.stringify(gl));
   // Leave the switch off for what follows.
   await ev(() => window.splitManager.setProseText('mono'));
 

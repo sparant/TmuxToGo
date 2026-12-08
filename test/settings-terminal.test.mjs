@@ -66,7 +66,7 @@ test('the twelve entries, then the Scrollback section: ids, kinds, scopes, limit
     ['terminal.historyLimit', 'range', 'tmux', NEW_WINDOWS],
     ['terminal.persistHistory', 'action', 'tmux', NEW_WINDOWS],
   ]);
-  assert.equal(e.slice(7, 12).some((x) => 'section' in x), false, 'the rest of the Terminal group has no heading');
+  assert.equal(e.slice(8, 12).some((x) => 'section' in x), false, 'the rest of the Terminal group has no heading');
   assert.equal(e[13].opensForm, true, 'a host closes its settings to let the form show');
   e.length = 12;
   assert.equal(e.some((x) => x.id === 'terminal.webgl' || /WebGL/.test(x.label)), false, 'WebGL moved to Diagnostics (item 342)');
@@ -74,20 +74,25 @@ test('the twelve entries, then the Scrollback section: ids, kinds, scopes, limit
   assert.deepEqual(e.map((x) => [x.group, x.id, x.kind, x.scope, x.section]), [
     ['appearance', 'terminal.appearance', 'choice', 'device', 'Theme'], ['appearance', 'terminal.darkTheme', 'choice', 'device', 'Theme'],
     ['appearance', 'terminal.lightTheme', 'choice', 'device', 'Theme'],
+    ['appearance', 'terminal.text', 'toggle', 'device', 'Terminal'],
     ['appearance', 'terminal.fontSize', 'range', 'device', 'Terminal'], ['appearance', 'terminal.fontWeight', 'choice', 'device', 'Terminal'],
     ['appearance', 'terminal.letterSpacing', 'range', 'device', 'Terminal'], ['appearance', 'terminal.fontFamily', 'choice', 'device', 'Terminal'],
     ['terminal', 'terminal.mouseMode', 'choice', 'shared', undefined], ['terminal', 'terminal.scrollMode', 'choice', 'shared', undefined],
-    ['terminal', 'terminal.text', 'toggle', 'device', undefined], ['terminal', 'terminal.applications', 'action', 'shared', undefined],
+    ['terminal', 'terminal.applications', 'action', 'shared', undefined],
     ['terminal', 'terminal.proseMarks', 'toggle', 'device', undefined],
   ]);
   assert.deepEqual(e[0].options.map((o) => o.value), APPEARANCES);
   assert.deepEqual(e[1].options.map((o) => o.value), DARK_THEMES, 'the dark group only');
   assert.deepEqual(e[2].options.map((o) => o.value), LIGHT_THEMES, 'the light group only');
-  assert.deepEqual([e[3].min, e[3].max, e[3].step], [FONT_SIZE_MIN, FONT_SIZE_MAX, 1]);
-  assert.deepEqual([e[5].min, e[5].max, e[5].step], [0, SPACING_MAX, SPACING_STEP]);
-  assert.deepEqual(e[7].options.map((o) => o.value), MOUSE_MODES);
-  assert.deepEqual(e[8].options.map((o) => o.value), SCROLL_MODES);
-  assert.equal(e[9].label, 'Prose text', 'the one prose switch (items 278, 302)');
+  assert.deepEqual([e[4].min, e[4].max, e[4].step], [FONT_SIZE_MIN, FONT_SIZE_MAX, 1]);
+  assert.deepEqual([e[6].min, e[6].max, e[6].step], [0, SPACING_MAX, SPACING_STEP]);
+  assert.deepEqual(e[8].options.map((o) => o.value), MOUSE_MODES);
+  assert.deepEqual(e[9].options.map((o) => o.value), SCROLL_MODES);
+  assert.equal(e[3].label, 'Prose text', 'the one prose switch (items 278, 302), the master, in Appearance > Terminal (item 353)');
+  assert.match(e[3].help, /master switch/);
+  assert.match(e[3].help, /Applications/);
+  assert.match(e[3].help, /own choice wins/);
+  assert.match(e[10].help, /Needs Prose text on/, 'Applications says it needs the master on');
   // Font name (the Font sub-control) sits in the Terminal section too, and none of these is in Terminal.
   const { s: s2 } = make({ storage: { [FONT_FAMILY_KEY]: 'Comic Mono' } });
   const fc = s2.snapshot().entries.find((x) => x.id === 'terminal.fontCustom');
@@ -105,7 +110,7 @@ test("the scroll modes are terminal-unit.js's list", () => {
 test('defaults as the page reads them', () => {
   const { s } = make();
   assert.deepEqual(s.snapshot().entries.map((x) => x.value),
-    ['system', 'soft', 'cream', FONT_SIZE_DEFAULT, 'regular', 0, '', 'adaptive-probe', 'adaptive-probe', true, null, true, null, null, null, null]);
+    ['system', 'soft', 'cream', true, FONT_SIZE_DEFAULT, 'regular', 0, '', 'adaptive-probe', 'adaptive-probe', null, true, null, null, null, null]);
 });
 
 test('mouse and scroll go through the toolbar\'s setters (the focused view writes the shared section)', () => {
