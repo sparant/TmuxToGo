@@ -82,7 +82,7 @@ import { copyText } from '../clipboard.js';
 import { copyBuffers } from '../copy-buffer-store.js';
 import { onScrollDefaultChange } from '../scroll-default.js';
 import { SCROLL_MODES as SCROLL_ORDER, normalizeScrollMode as normalizeScroll } from '../terminal-unit.js';
-import { wording } from '../touch-wording.js';
+import { wording, foldMouse } from '../touch-wording.js';
 import { MOUSE_MODES as MOUSE_ORDER, normalizeMouseMode as normalizeMouse } from '../mouse-mode.js';
 import { FONT_SIZE_DEFAULT, FONT_SIZE_MIN, FONT_SIZE_MAX, loadFontSize, clampFontSize } from '../font-size.js';
 import {
@@ -142,7 +142,7 @@ const modeName = (metaMap, cur) => (metaMap[cur] || metaMap['adaptive-probe']).n
 // in the dropdown, where it sits beside the choice it describes; repeating all
 // eight here made a wall of text to read past the two lines that mattered.
 const mouseCaptureTooltip = (mouseCur, scrollCur, fontPx, fontFace) => {
-  const m = MOUSE_META[mouseCur] || MOUSE_META['adaptive-probe'];
+  const m = MOUSE_META[foldMouse(mouseCur)] || MOUSE_META['adaptive-probe'];
   const w = SCROLL_META[scrollCur] || SCROLL_META['adaptive-probe'];
   return [
     'Mouse capture — who gets your gestures, the program or webtmux.',
@@ -2259,7 +2259,7 @@ class WebtmuxToolbar extends LitElement {
   // a time. The cost is a click to change a mode; the cyclers stay for the keyboard and
   // for anything that still wants to step.
   _mouseMenu() {
-    const cur = { mouse: normalizeMouse(this.mouseMode), scroll: normalizeScroll(this.scrollMode) };
+    const cur = { mouse: foldMouse(normalizeMouse(this.mouseMode)), scroll: normalizeScroll(this.scrollMode) };
     const group = (kind, title, order, metaMap, apply) => html`
       <div class="mtitle">${title}</div>
       ${order.map((m) => html`
@@ -2277,7 +2277,7 @@ class WebtmuxToolbar extends LitElement {
     return html`
       <div class="label-backdrop" @click=${() => { this.mouseMenuOpen = false; }}></div>
       <div class="label-menu mouse-menu" @click=${(e) => e.stopPropagation()}>
-        ${group('mouse', wording().mouseTitle, MOUSE_ORDER, MOUSE_META, (m) => settings.set('terminal.mouseMode', m))}
+        ${group('mouse', wording().mouseTitle, MOUSE_ORDER.filter((m) => foldMouse(m) === m), MOUSE_META, (m) => settings.set('terminal.mouseMode', m))}
         ${group('scroll', wording().scrollTitle, SCROLL_ORDER, SCROLL_META, (m) => settings.set('terminal.scrollMode', m))}
         ${this._themeRows()}
         ${this._fontSizeRows()}
@@ -4923,7 +4923,7 @@ class WebtmuxToolbar extends LitElement {
               normalizeMouse(this.mouseMode), normalizeScroll(this.scrollMode), this.fontSize, this._fontLabel(this.fontFamily)))}
             @mouseleave=${() => this._tipLeave()}
             @click=${() => { this._tipLeave(); this.mouseMenuOpen = !this.mouseMenuOpen; if (this.mouseMenuOpen) this.manager?.requestHistoryInfo?.(); }}
-          >🖱 ${modeName(MOUSE_META, normalizeMouse(this.mouseMode))}/${modeName(SCROLL_META, normalizeScroll(this.scrollMode))} ▾</button>
+          >🖱 ${modeName(MOUSE_META, foldMouse(normalizeMouse(this.mouseMode)))}/${modeName(SCROLL_META, normalizeScroll(this.scrollMode))} ▾</button>
           ${this.mouseMenuOpen ? this._mouseMenu() : ''}
         </div>`;
       case 'tools.togglePreview':
