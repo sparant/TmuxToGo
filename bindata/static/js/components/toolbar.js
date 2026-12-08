@@ -82,6 +82,7 @@ import { copyText } from '../clipboard.js';
 import { copyBuffers } from '../copy-buffer-store.js';
 import { onScrollDefaultChange } from '../scroll-default.js';
 import { SCROLL_MODES as SCROLL_ORDER, normalizeScrollMode as normalizeScroll } from '../terminal-unit.js';
+import { wording } from '../touch-wording.js';
 import { MOUSE_MODES as MOUSE_ORDER, normalizeMouseMode as normalizeMouse } from '../mouse-mode.js';
 import { FONT_SIZE_DEFAULT, FONT_SIZE_MIN, FONT_SIZE_MAX, loadFontSize, clampFontSize } from '../font-size.js';
 import {
@@ -111,12 +112,11 @@ import { proseMode, WEBGL_REASON } from '../prose-mode.js';
 // terminal-unit.js owns. `name` is the short form the closed mouse button and the
 // dropdown rows show; `hint` is the sentence beside it. (This control moved here from
 // the sidebar, and then from a button of its own into the mouse-capture dropdown.)
-const SCROLL_META = {
-  'app':            { name: 'app',   hint: 'wheel always goes to the program (Claude/vim/less scroll themselves)' },
-  'buffer':         { name: 'buf',   hint: 'wheel always scrolls tmux history (copy-mode)' },
-  'adaptive-mode':  { name: 'auto',  hint: 'mouse-tracking / full-screen apps get the wheel; a plain shell scrolls history' },
-  'adaptive-probe': { name: 'auto+', hint: 'like auto, but probes the ambiguous case — tries the app, then scrolls history if it did not react' },
-};
+const SCROLL_META = Object.fromEntries([['app', 'app'], ['buffer', 'buf'], ['adaptive-mode', 'auto'], ['adaptive-probe', 'auto+']].map(([k, name]) => [k, {
+  name,
+  // The sentence follows the device's input (touch-wording.js): a swipe or a tap on a touch screen.
+  get hint() { return wording().scrollHints[k]; },
+}]));
 
 // Mouse click/drag modes — the same four-way question asked about the OTHER
 // gesture: who gets a button press, the program or a text selection. See
@@ -126,12 +126,11 @@ const SCROLL_META = {
 // two axes were two adjacent buttons and nothing on either said which gesture it
 // governed. Now they are two titled groups in one dropdown, so the group heading does
 // that job and the mode keeps only its bare name.
-const MOUSE_META = {
-  'app':            { name: 'app',   hint: 'every click and drag goes to the program; dragging never selects' },
-  'buffer':         { name: 'buf',   hint: 'every click and drag selects text; the program sees no mouse at all' },
-  'adaptive-mode':  { name: 'auto',  hint: 'a program that asked for the mouse (Claude/vim/htop) gets it; anywhere else, dragging selects' },
-  'adaptive-probe': { name: 'auto+', hint: 'clicks still reach the program, but click-and-DRAG selects text — tmux copy mode is entered automatically if needed' },
-};
+const MOUSE_META = Object.fromEntries([['app', 'app'], ['buffer', 'buf'], ['adaptive-mode', 'auto'], ['adaptive-probe', 'auto+']].map(([k, name]) => [k, {
+  name,
+  // The sentence follows the device's input (touch-wording.js): a swipe or a tap on a touch screen.
+  get hint() { return wording().mouseHints[k]; },
+}]));
 
 // The closed button has to answer "what am I in?" without a click, so it shows both
 // current modes by their short names. A metaMap lookup that can't fail: an unknown
@@ -148,9 +147,9 @@ const mouseCaptureTooltip = (mouseCur, scrollCur, fontPx, fontFace) => {
   return [
     'Mouse capture — who gets your gestures, the program or webtmux.',
     '',
-    `click+drag: ${m.name} — ${m.hint}`,
+    `${wording().mouseTitle} ${m.name} — ${m.hint}`,
     '',
-    `scroll wheel: ${w.name} — ${w.hint}`,
+    `${wording().scrollMenu}: ${w.name} — ${w.hint}`,
     '',
     `text: ${fontPx}px${fontFace ? ', ' + fontFace : ''} — size with ${chord('=')} / ${chord('−')}`,
     '',
@@ -2278,8 +2277,8 @@ class WebtmuxToolbar extends LitElement {
     return html`
       <div class="label-backdrop" @click=${() => { this.mouseMenuOpen = false; }}></div>
       <div class="label-menu mouse-menu" @click=${(e) => e.stopPropagation()}>
-        ${group('mouse', 'click+drag:', MOUSE_ORDER, MOUSE_META, (m) => settings.set('terminal.mouseMode', m))}
-        ${group('scroll', 'copymode on scroll:', SCROLL_ORDER, SCROLL_META, (m) => settings.set('terminal.scrollMode', m))}
+        ${group('mouse', wording().mouseTitle, MOUSE_ORDER, MOUSE_META, (m) => settings.set('terminal.mouseMode', m))}
+        ${group('scroll', wording().scrollTitle, SCROLL_ORDER, SCROLL_META, (m) => settings.set('terminal.scrollMode', m))}
         ${this._themeRows()}
         ${this._fontSizeRows()}
         ${this._textStyleRows()}
