@@ -88,3 +88,39 @@ Embed each next to its desktop screenshot when taken (see DUO-SHOTS-RIG-LIMITS.m
 - duo-appearance-flat-portrait and a usable duo-rendering-propped (the one taken shows escaped `\uXXXX` text instead of glyphs, so it is left out): docs/appearance-and-input.md. The README appearance block shows duo-settings-first-closed instead.
 - duo-scrollback-closed (row 26): docs/connection-and-tmux.md. Transfer-files sheet (row 20): the transfer shot taken is the Save Buffer sheet.
 - Not embedded though present: duo-lastused-*, duo-keynav-*, duo-sequences-*, duo-workqueue-*, duo-settings-first-flat-portrait, duo-find-flat-landscape (shows a "Signing in" spinner), duo-pinbar-flat-portrait, duo-expose-flat-*, duo-keyboard-closed/flat-*, duo-pinned-flat-portrait, duo-recents-flat-portrait; duo-restore-book (row 16) not scripted.
+
+## 7. Images now in docs/img (2026-12-08, DocShots run r5, plain-ASCII sample text; 760 px high, book and flat-landscape upright)
+
+- duo-copy-buffers-book.jpg: book; copy buffers list in the sidebar
+- duo-copymode-propped.jpg: propped; tmux copy mode with the capture
+- duo-expose-book.jpg: book; Exposé mosaic of window tiles
+- duo-expose-closed.jpg: closed (outer screen); Exposé mosaic of window tiles
+- duo-expose-flat-landscape.jpg: open flat, landscape; Exposé mosaic of window tiles
+- duo-expose-flat-portrait.jpg: open flat, portrait; Exposé mosaic of window tiles
+- duo-expose-propped.jpg: propped; Exposé mosaic of window tiles
+- duo-find-closed.jpg: closed (outer screen); Find with highlights in captures
+- duo-hero-book.jpg: book; hero view: terminal with recents, sidebar and buttons
+- duo-hero-closed.jpg: closed (outer screen); hero view: terminal with recents, sidebar and buttons
+- duo-hero-flat-landscape.jpg: open flat, landscape; hero view: terminal with recents, sidebar and buttons
+- duo-hero-flat-portrait.jpg: open flat, portrait; hero view: terminal with recents, sidebar and buttons
+- duo-hero-propped.jpg: propped; hero view: terminal with recents, sidebar and buttons
+- duo-keyboard-book.jpg: book; app keyboard with its key row
+- duo-keyboard-closed.jpg: closed (outer screen); app keyboard with its key row
+- duo-keyboard-flat-landscape.jpg: open flat, landscape; app keyboard with its key row
+- duo-keyboard-flat-portrait.jpg: open flat, portrait; app keyboard with its key row
+- duo-keyboard-propped.jpg: propped; app keyboard with its key row
+- duo-linkmenu-closed.jpg: closed (outer screen); status button link menu with tmux settings
+- duo-pinbar-flat-landscape.jpg: open flat, landscape; docked pinned bar
+- duo-pinbar-flat-portrait.jpg: open flat, portrait; docked pinned bar
+- duo-pinned-book.jpg: book; pinned windows
+- duo-pinned-closed.jpg: closed (outer screen); pinned windows
+- duo-pinned-flat-landscape.jpg: open flat, landscape; pinned windows
+- duo-pinned-flat-portrait.jpg: open flat, portrait; pinned windows
+- duo-pinned-propped.jpg: propped; pinned windows
+- duo-sidebar-book.jpg: book; windows sidebar, all sessions and windows
+- duo-sidebar-closed.jpg: closed (outer screen); windows sidebar, all sessions and windows
+- duo-sidebar-flat-landscape.jpg: open flat, landscape; windows sidebar, all sessions and windows
+- duo-sidebar-flat-portrait.jpg: open flat, portrait; windows sidebar, all sessions and windows
+- duo-sidebar-propped.jpg: propped; windows sidebar, all sessions and windows
+
+Gallery tiles (450x300) in docs/img/grid: duo-closed, duo-propped, duo-flat, duo-book (from the heroes) and four desktop tiles.
