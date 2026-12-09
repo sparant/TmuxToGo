@@ -106,7 +106,7 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 15
 const HEADER_MAX = 36;
 
 // The registry's groups, in the order the page lists them (each group subplan adds its own).
-const GROUP_IDS = ['expose', 'sidebar', 'preview', 'terminal', 'tmux', 'toolbar', 'tools', 'profile'];
+const GROUP_IDS = ['expose', 'sidebar', 'preview', 'appearance', 'terminal', 'tmux', 'toolbar', 'tools', 'diagnostics', 'profile'];
 
 const ALL = ['status', 'tools', 'mode', 'sidebar'];
 const CLOSED = { toolbar: 'recents', hostControls: ALL, hostInput: true, sidebar: 'floating' };
@@ -304,7 +304,7 @@ async function exposeClosedPart(browser, errors) {
     JSON.stringify(got?.groups?.map((g) => g.id)) === JSON.stringify(GROUP_IDS)
     && JSON.stringify(got?.entries?.filter((e) => e.group === 'expose').map((e) => e.id)) === JSON.stringify(['expose.statusFilter', 'expose.searchBuffers', 'expose.grid', 'expose.sort', 'expose.queueAttention', 'expose.queueIdle', 'expose.queueBackground', 'expose.queueWorking', 'expose.queueNone'])
     && got.groups.every((g) => typeof g.label === 'string' && g.label)
-    && got.entries.every((e) => GROUP_IDS.includes(e.group) && e.id.startsWith(`${e.group}.`))
+    && got.entries.every((e) => GROUP_IDS.includes(e.group) && (e.id.startsWith(`${e.group}.`) || (e.group === 'appearance' && e.id.startsWith('terminal.'))))
     && got.current === 'terminal', JSON.stringify({ groups: got?.groups, ids: got?.entries?.map((e) => e.id) }));
 
   // Start from known values (set by the host itself).
@@ -1226,11 +1226,15 @@ async function terminalDeskPart(browser, errors) {
   for (const [id, v] of [['terminal.mouseMode', 'adaptive-probe'], ['terminal.scrollMode', 'adaptive-probe']]) await cmd(page, 'setSetting', { id, value: v });
   await sleep(500);
   const snap = await lastSettings(page);
-  check(`${label}: the terminal group: eleven entries, mouse and scroll and WebGL shared, the look this browser's, then the Scrollback section`,
+  check(`${label}: the appearance group (item 345): the Theme section, then the Terminal section's look, all this browser's`,
+    JSON.stringify(snap?.entries?.filter((e) => e.group === 'appearance').map((e) => [e.id, e.scope, e.section])) === JSON.stringify([
+      ['terminal.appearance', 'device', 'Theme'], ['terminal.darkTheme', 'device', 'Theme'], ['terminal.lightTheme', 'device', 'Theme'],
+      ['terminal.fontSize', 'device', 'Terminal'], ['terminal.fontWeight', 'device', 'Terminal'], ['terminal.letterSpacing', 'device', 'Terminal'], ['terminal.fontFamily', 'device', 'Terminal']]),
+    JSON.stringify(snap?.entries?.filter((e) => e.group === 'appearance').map((e) => e.id)));
+  check(`${label}: the terminal group: mouse and scroll shared, then the Scrollback section (the look is in Appearance, WebGL in Diagnostics)`,
     JSON.stringify(snap?.entries?.filter((e) => e.group === 'terminal').map((e) => [e.id, e.scope])) === JSON.stringify([
-      ['terminal.mouseMode', 'shared'], ['terminal.scrollMode', 'shared'], ['terminal.appearance', 'device'], ['terminal.darkTheme', 'device'], ['terminal.lightTheme', 'device'], ['terminal.fontSize', 'device'],
-      ['terminal.fontWeight', 'device'], ['terminal.letterSpacing', 'device'], ['terminal.fontFamily', 'device'], ['terminal.fontCustom', 'device'],
-      ['terminal.webgl', 'shared'], ['terminal.scrollbackLines', 'tmux'], ['terminal.scrollbackWindow', 'tmux'], ['terminal.historyLimit', 'tmux'], ['terminal.persistHistory', 'tmux']])
+      ['terminal.mouseMode', 'shared'], ['terminal.scrollMode', 'shared'],
+      ['terminal.scrollbackLines', 'tmux'], ['terminal.scrollbackWindow', 'tmux'], ['terminal.historyLimit', 'tmux'], ['terminal.persistHistory', 'tmux']])
     && snap.entries.filter((e) => e.group === 'terminal' && e.section).length === 4 && entryIn(snap, 'terminal.scrollbackWindow')?.opensForm === true
     && /^Scrollback — this terminal \(window \d+: /.test(entryIn(snap, 'terminal.scrollbackLines')?.section || ''),
     JSON.stringify(snap?.entries?.filter((e) => e.group === 'terminal').map((e) => e.id)));
@@ -1299,12 +1303,23 @@ async function terminalDeskPart(browser, errors) {
   await page.evaluate(() => { const m = window.splitManager; m.setFontSize(null); m.setAppearance('system'); m.setTermTheme('soft'); m.setTermTheme('cream'); m.setFontWeight('regular'); m.setLetterSpacing(0); m.setFontFamily(''); m.toolbar.mouseMenuOpen = false; });
   await cmd(page, 'setSetting', { id: 'terminal.mouseMode', value: 'adaptive-probe' });
 
-  // The custom font field.
+  // The custom font field: a sub-control of Font, listed only while Other… is chosen (item 343).
+  const hidden0 = await lastSettings(page);
+  check(`${label}: no Font name row until Other… is chosen`, !entryIn(hidden0, 'terminal.fontCustom')
+    && entryIn(hidden0, 'terminal.fontFamily')?.options?.some((o) => o.value === 'custom' && o.label === 'Other\u2026'));
+  await cmd(page, 'setSetting', { id: 'terminal.fontFamily', value: 'custom' });
+  const shown0 = await until(async () => { const s = await lastSettings(page); return entryIn(s, 'terminal.fontCustom') ? s : null; });
+  const ents0 = (shown0?.entries || []).filter((e) => e.group === 'appearance');
+  const at0 = ents0.findIndex((e) => e.id === 'terminal.fontCustom');
+  check(`${label}: choosing Other… lists Font name right under Font, with parent terminal.fontFamily`,
+    at0 > 0 && ents0[at0 - 1].id === 'terminal.fontFamily' && ents0[at0].parent === 'terminal.fontFamily' && ents0[at0].label === 'Font name');
   const okCustom = await cmd(page, 'setSetting', { id: 'terminal.fontCustom', value: 'Courier New' });
   const pushedOther = await until(async () => { const s = await lastSettings(page); return valueIn(s, 'terminal.fontCustom') === 'Courier New' ? s : null; });
   check(`${label}: setSetting('terminal.fontCustom', 'Courier New') puts it first in the terminal's font, pushed`,
     okCustom === true && !!pushedOther && /^"?Courier New/.test((await termView(page)).family || ''), JSON.stringify({ fam: (await termView(page)).family, v: valueIn(pushedOther, 'terminal.fontFamily') }));
-  await cmd(page, 'setSetting', { id: 'terminal.fontCustom', value: '' });
+  await cmd(page, 'setSetting', { id: 'terminal.fontFamily', value: '' });
+  const gone0 = await until(async () => { const s = await lastSettings(page); return !entryIn(s, 'terminal.fontCustom') ? s : null; });
+  check(`${label}: Default after Other clears the name and hides Font name`, !!gone0 && valueIn(gone0, 'terminal.fontFamily') === '');
 
   // Taken over: the Mouse capture & text tool is not drawn.
   await openTray(page);
@@ -1317,18 +1332,6 @@ async function terminalDeskPart(browser, errors) {
   check(`${label}: hostSettings [] draws it again`, (await termView(page)).mouseTool);
   await foldTray(page);
 
-  // WebGL: stored, and used when the page loads again.
-  const okGl = await cmd(page, 'setSetting', { id: 'terminal.webgl', value: true });
-  check(`${label}: setSetting('terminal.webgl', true) is stored (shared) and pushed`,
-    okGl === true && (await storeSection(page, 'renderer')).webgl === true && !!(await pushedValue(page, 'terminal.webgl', true)));
-  await sleep(1500);   // past the store's write to tmux
-  let asked = false;
-  page.on('request', (r) => { if (/addon-webgl/.test(r.url())) asked = true; });
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await sleep(3500);
-  check(`${label}: … after a reload the terminal loads the WebGL renderer`, asked, JSON.stringify({ asked, webgl: (await termView(page)).webgl }));
-  await cmd(page, 'setSetting', { id: 'terminal.webgl', value: false });
-  await sleep(1500);
   await ctx.close();
 }
 

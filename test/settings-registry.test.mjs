@@ -204,10 +204,19 @@ test('subscribe: told on set, run, notify and attach; unsubscribe stops it', () 
 });
 
 test("the page's registry: the group list, and every page group builds", () => {
-  assert.deepEqual(GROUPS.map((g) => g.id), ['expose', 'sidebar', 'preview', 'terminal', 'tmux', 'toolbar', 'tools', 'profile']);
-  assert.deepEqual(settings.groups, [{ id: 'expose', label: 'Exposé' }, { id: 'sidebar', label: 'Sidebar' }, { id: 'preview', label: 'Pinned' }, { id: 'terminal', label: 'Terminal' }, { id: 'tmux', label: 'tmux' },
-    { id: 'toolbar', label: 'Toolbar' }, { id: 'tools', label: 'Tools' }, { id: 'profile', label: 'View profile' }]);
+  assert.deepEqual(GROUPS.map((g) => g.id), ['expose', 'sidebar', 'preview', 'appearance', 'terminal', 'tmux', 'toolbar', 'tools', 'diagnostics', 'profile']);
+  assert.deepEqual(settings.groups, [{ id: 'expose', label: 'Exposé' }, { id: 'sidebar', label: 'Sidebar' }, { id: 'preview', label: 'Pinned' }, { id: 'appearance', label: 'Appearance' }, { id: 'terminal', label: 'Terminal' }, { id: 'tmux', label: 'tmux' },
+    { id: 'toolbar', label: 'Toolbar' }, { id: 'tools', label: 'Tools' }, { id: 'diagnostics', label: 'Diagnostics' }, { id: 'profile', label: 'View profile' }]);
   assert.ok(settings.has('expose.grid'));
+});
+
+test('an entry may keep the id prefix it had before it moved group (idFrom); any other foreign prefix is refused', () => {
+  const ok = { id: 'g', label: 'G', entries: () => [{ id: 'old.n', idFrom: 'old', label: 'N', kind: 'toggle', scope: 'device', read: () => true, write: () => true }] };
+  const s = createSettings({ groups: [ok] });
+  assert.equal(s.snapshot().entries[0].group, 'g');
+  assert.equal(s.snapshot().entries[0].id, 'old.n');
+  const bad = { id: 'g', label: 'G', entries: () => [{ id: 'old.n', label: 'N', kind: 'toggle', scope: 'device', read: () => true, write: () => true }] };
+  assert.throws(() => createSettings({ groups: [bad] }), /bad id/);
 });
 
 test('options, min, max and step may be functions of deps, read at each snapshot and set', () => {

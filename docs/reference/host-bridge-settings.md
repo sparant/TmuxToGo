@@ -24,7 +24,7 @@ service stays registered). A third, `stepAsideServiceInstance { id }`, is the pa
 ×: it hides the shown instance and moves the pane on as closing a Recents tab does, while the instance, its
 frame, history, Last used and Exposé entries stay (only `closeServiceInstance` removes it). All three answer
 `false` for an unknown id, a ref of another kind, or without the flag; `stepAsideServiceInstance` also
-answers `false` for an instance that is not shown. `openService { name }` with `service:<name>` stays as it was.
+answers `false` for an instance that is not shown. `openService { name }` with `service:<name>` stays as it was. `servicePreview { instance: 'svcinst:<id>', image }` (item 354c) hands the page the app's own snapshot of an instance's view as that instance's preview.
 With the flag, the `openService` message the page posts also carries `instance: 'svcinst:<id>'`, the
 instance being shown (absent for an older host), and while a service is shown in the app's region
 `state.focusedItem` is that `svcinst:<id>` (the page draws no cover then, so the focused terminal is still
@@ -317,7 +317,7 @@ same value are the same write and the same message.
   `terminal.fontWeight` (`regular`, `light`), `terminal.letterSpacing` (0–2 px, step 0.5),
   `terminal.fontFamily` (`''` Default, `system`, then each monospaced face installed in this
   browser — the list grows while the page probes, so its `options` change — and `custom`,
-  labelled "Other: <face>", while a face outside the list is in use) and `terminal.fontCustom`
+  labelled "Other…", always offered) and `terminal.fontCustom`
   (`text`, at most 80: names any face; empty goes back to Default) — all `device`, this
   browser only; `terminal.webgl` (toggle, `shared`; read when a terminal starts, so it takes
   effect when the page reloads); then the section *Scrollback* (entries carry `section: 'Scrollback'`; a host draws a heading for
@@ -326,7 +326,7 @@ same value are the same write and the same message.
   says how full the window is), `terminal.historyLimit` (range 0–1,000,000 `lines`: what new windows get, `set-option -g
   history-limit`; `scope: 'tmux'`) and the action `terminal.persistHistory` (also writes that default into the tmux config
   file). Picking `custom` in `terminal.fontFamily` only keeps the face
-  in use: a new one is named with `terminal.fontCustom`. With `terminal` in `hostSettings` the
+  in use and shows `terminal.fontCustom` (a sub-control, `parent: 'terminal.fontFamily'`, "Font name"), where a new one is named; picking anything else hides it. An entry may carry `parent` (the id of the entry it is a sub-control of) and a page-side `visibleWhen` (false: left out of the snapshot; get and set still work). With `terminal` in `hostSettings` the
   toolbar's "Mouse capture & text" tool, which holds only these, is not drawn.
 - *tmux* (group `tmux`, scope `tmux`: one answer for the whole tmux server): `tmux.statusLine`,
   `tmux.clipboard` (a program's copy reaches this browser: `set-clipboard`),

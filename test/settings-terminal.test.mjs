@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createSettings } from '../resources/js/settings-registry.js';
 import { historyEntries, tmuxWatcher, NEW_WINDOWS } from '../resources/js/settings/tmux.js';
-import { terminalGroup, SCROLL_MODES, FONT_OTHER, installedFaces } from '../resources/js/settings/terminal.js';
+import { terminalGroup, SCROLL_MODES } from '../resources/js/settings/terminal.js';
+import { appearanceGroup, FONT_OTHER, installedFaces } from '../resources/js/settings/appearance.js';
 import { MOUSE_MODES } from '../resources/js/mouse-mode.js';
 import { FONT_SIZE_KEY, FONT_SIZE_MIN, FONT_SIZE_MAX, FONT_SIZE_DEFAULT, saveFontSize } from '../resources/js/font-size.js';
 import { DARK_THEMES, LIGHT_THEMES, APPEARANCES, APPEARANCE_KEY, DARK_THEME_KEY, LIGHT_THEME_KEY, saveTheme, saveAppearance, saveWeight, saveSpacing, SPACING_MAX, SPACING_STEP } from '../resources/js/term-theme.js';
@@ -50,39 +51,54 @@ const make = ({ store = {}, storage = {}, probe = PROBE, win = {} } = {}) => {
   const stateStore = fakeStore(store);
   const st = fakeStorage(storage);
   const manager = fakeManager(stateStore, st, probe);
-  const group = { ...terminalGroup, entries: () => terminalGroup.entries({ storage: st, win }) };
-  return { stateStore, st, manager, s: createSettings({ groups: [group], deps: { stateStore, manager } }) };
+  const env = { storage: st, win };
+  const groups = [{ ...appearanceGroup, entries: () => appearanceGroup.entries(env) }, { ...terminalGroup, entries: () => terminalGroup.entries(env) }];
+  return { stateStore, st, manager, s: createSettings({ groups, deps: { stateStore, manager } }) };
 };
 
 test('the twelve entries, then the Scrollback section: ids, kinds, scopes, limits', () => {
   const { s } = make();
   const e = s.snapshot().entries;
   // Settings > Terminal > Scrollback: this window's form, the default for new windows, saving it.
-  assert.deepEqual(e.slice(14).map((x) => [x.id, x.kind, x.scope, x.section]), [
+  assert.deepEqual(e.slice(12).map((x) => [x.id, x.kind, x.scope, x.section]), [
     ['terminal.scrollbackLines', 'choice', 'tmux', 'Scrollback \u2014 this terminal'],
     ['terminal.scrollbackWindow', 'action', 'tmux', 'Scrollback \u2014 this terminal'],
     ['terminal.historyLimit', 'range', 'tmux', NEW_WINDOWS],
     ['terminal.persistHistory', 'action', 'tmux', NEW_WINDOWS],
   ]);
-  assert.equal(e.slice(0, 14).some((x) => 'section' in x), false, 'the rest of the group has no heading');
-  assert.equal(e[15].opensForm, true, 'a host closes its settings to let the form show');
-  e.length = 14;
-  assert.deepEqual(e.map((x) => [x.id, x.kind, x.scope]), [
-    ['terminal.mouseMode', 'choice', 'shared'], ['terminal.scrollMode', 'choice', 'shared'], ['terminal.appearance', 'choice', 'device'],
-    ['terminal.darkTheme', 'choice', 'device'], ['terminal.lightTheme', 'choice', 'device'],
-    ['terminal.fontSize', 'range', 'device'], ['terminal.fontWeight', 'choice', 'device'], ['terminal.letterSpacing', 'range', 'device'],
-    ['terminal.fontFamily', 'choice', 'device'], ['terminal.fontCustom', 'text', 'device'], ['terminal.webgl', 'toggle', 'shared'],
-    ['terminal.text', 'toggle', 'device'], ['terminal.applications', 'action', 'shared'], ['terminal.proseMarks', 'toggle', 'device'],
+  assert.equal(e.slice(8, 12).some((x) => 'section' in x), false, 'the rest of the Terminal group has no heading');
+  assert.equal(e[13].opensForm, true, 'a host closes its settings to let the form show');
+  e.length = 12;
+  assert.equal(e.some((x) => x.id === 'terminal.webgl' || /WebGL/.test(x.label)), false, 'WebGL moved to Diagnostics (item 342)');
+  // Item 345: the look is the Appearance group (a Theme section and a Terminal section); ids unchanged.
+  assert.deepEqual(e.map((x) => [x.group, x.id, x.kind, x.scope, x.section]), [
+    ['appearance', 'terminal.appearance', 'choice', 'device', 'Theme'], ['appearance', 'terminal.darkTheme', 'choice', 'device', 'Theme'],
+    ['appearance', 'terminal.lightTheme', 'choice', 'device', 'Theme'],
+    ['appearance', 'terminal.text', 'toggle', 'device', 'Terminal'],
+    ['appearance', 'terminal.fontSize', 'range', 'device', 'Terminal'], ['appearance', 'terminal.fontWeight', 'choice', 'device', 'Terminal'],
+    ['appearance', 'terminal.letterSpacing', 'range', 'device', 'Terminal'], ['appearance', 'terminal.fontFamily', 'choice', 'device', 'Terminal'],
+    ['terminal', 'terminal.mouseMode', 'choice', 'shared', undefined], ['terminal', 'terminal.scrollMode', 'choice', 'shared', undefined],
+    ['terminal', 'terminal.applications', 'action', 'shared', undefined],
+    ['terminal', 'terminal.proseMarks', 'toggle', 'device', undefined],
   ]);
-  assert.deepEqual(e[0].options.map((o) => o.value), MOUSE_MODES);
-  assert.deepEqual(e[1].options.map((o) => o.value), SCROLL_MODES);
-  assert.deepEqual(e[2].options.map((o) => o.value), APPEARANCES);
-  assert.deepEqual(e[3].options.map((o) => o.value), DARK_THEMES, 'the dark group only');
-  assert.deepEqual(e[4].options.map((o) => o.value), LIGHT_THEMES, 'the light group only');
-  assert.deepEqual([e[5].min, e[5].max, e[5].step], [FONT_SIZE_MIN, FONT_SIZE_MAX, 1]);
-  assert.deepEqual([e[7].min, e[7].max, e[7].step], [0, SPACING_MAX, SPACING_STEP]);
-  assert.match(e[10].help, /reload/);
-  assert.equal(e[11].label, 'Prose text', 'the one prose switch (items 278, 302)');
+  assert.deepEqual(e[0].options.map((o) => o.value), APPEARANCES);
+  assert.deepEqual(e[1].options.map((o) => o.value), DARK_THEMES, 'the dark group only');
+  assert.deepEqual(e[2].options.map((o) => o.value), LIGHT_THEMES, 'the light group only');
+  assert.deepEqual([e[4].min, e[4].max, e[4].step], [FONT_SIZE_MIN, FONT_SIZE_MAX, 1]);
+  assert.deepEqual([e[6].min, e[6].max, e[6].step], [0, SPACING_MAX, SPACING_STEP]);
+  assert.deepEqual(e[8].options.map((o) => o.value), MOUSE_MODES);
+  assert.deepEqual(e[9].options.map((o) => o.value), SCROLL_MODES);
+  assert.equal(e[3].label, 'Prose text', 'the one prose switch (items 278, 302), the master, in Appearance > Terminal (item 353)');
+  assert.match(e[3].help, /master switch/);
+  assert.match(e[3].help, /Applications/);
+  assert.match(e[3].help, /own choice wins/);
+  assert.match(e[10].help, /Needs Prose text on/, 'Applications says it needs the master on');
+  // Font name (the Font sub-control) sits in the Terminal section too, and none of these is in Terminal.
+  const { s: s2 } = make({ storage: { [FONT_FAMILY_KEY]: 'Comic Mono' } });
+  const fc = s2.snapshot().entries.find((x) => x.id === 'terminal.fontCustom');
+  assert.deepEqual([fc.group, fc.section, fc.parent], ['appearance', 'Terminal', 'terminal.fontFamily']);
+  const inTerminal = s.snapshot().entries.filter((x) => x.group === 'terminal').map((x) => x.id);
+  assert.equal(inTerminal.some((id) => /font|Theme|appearance|letterSpacing/i.test(id)), false, 'the look is not in Terminal any more');
 });
 
 test("the scroll modes are terminal-unit.js's list", () => {
@@ -94,9 +110,7 @@ test("the scroll modes are terminal-unit.js's list", () => {
 test('defaults as the page reads them', () => {
   const { s } = make();
   assert.deepEqual(s.snapshot().entries.map((x) => x.value),
-    ['adaptive-probe', 'adaptive-probe', 'system', 'soft', 'cream', FONT_SIZE_DEFAULT, 'regular', 0, '', '', false, true, null, true, null, null, null, null]);
-  assert.equal(make({ win: { webtmux_webgl: true } }).s.get('terminal.webgl'), true, "the server's --enable-webgl seeds it");
-  assert.equal(make({ store: { renderer: { webgl: false } }, win: { webtmux_webgl: true } }).s.get('terminal.webgl'), false, 'a stored choice wins');
+    ['system', 'soft', 'cream', true, FONT_SIZE_DEFAULT, 'regular', 0, '', 'adaptive-probe', 'adaptive-probe', null, true, null, null, null, null]);
 });
 
 test('mouse and scroll go through the toolbar\'s setters (the focused view writes the shared section)', () => {
@@ -128,7 +142,7 @@ test('the look goes through the manager\'s setters into this browser\'s storage,
 test('limits: sizes outside 8–32 or off the step are refused, as are unknown themes', () => {
   const { s, manager } = make();
   for (const [id, v] of [['terminal.fontSize', 7], ['terminal.fontSize', 33], ['terminal.fontSize', 14.5], ['terminal.letterSpacing', 0.3],
-    ['terminal.letterSpacing', 3], ['terminal.appearance', 'auto'], ['terminal.darkTheme', 'cream'], ['terminal.lightTheme', 'soft'], ['terminal.darkTheme', 'neon'], ['terminal.fontWeight', 'bold'], ['terminal.mouseMode', 'auto'], ['terminal.webgl', 'on']]) {
+    ['terminal.letterSpacing', 3], ['terminal.appearance', 'auto'], ['terminal.darkTheme', 'cream'], ['terminal.lightTheme', 'soft'], ['terminal.darkTheme', 'neon'], ['terminal.fontWeight', 'bold'], ['terminal.mouseMode', 'auto']]) {
     assert.equal(s.set(id, v), false, `${id} = ${v}`);
   }
   assert.equal(manager.calls.length, 0);
@@ -137,7 +151,7 @@ test('limits: sizes outside 8–32 or off the step are refused, as are unknown t
 test('the font list is the probe\'s installed monospaced faces; reading it starts the probe', () => {
   const { s, manager } = make();
   assert.deepEqual(installedFaces(PROBE), ['JetBrains Mono']);
-  assert.deepEqual(s.entry('terminal.fontFamily').options.map((o) => o.value), ['', 'system', 'JetBrains Mono']);
+  assert.deepEqual(s.entry('terminal.fontFamily').options.map((o) => o.value), ['', 'system', 'JetBrains Mono', FONT_OTHER]);
   assert.ok(manager.toolbar.probes > 0);
   assert.equal(s.set('terminal.fontFamily', 'JetBrains Mono'), true);
   assert.deepEqual(manager.calls, [['font', 'JetBrains Mono']]);
@@ -146,26 +160,41 @@ test('the font list is the probe\'s installed monospaced faces; reading it start
   assert.equal(s.get('terminal.fontCustom'), '', 'no custom name while a listed face is in use');
 });
 
-test('a custom face: named in fontCustom, shown as Other; Other alone keeps it', () => {
-  const { s, st } = make();
-  assert.equal(s.entry('terminal.fontFamily').options.some((o) => o.value === FONT_OTHER), false, 'Other only while one is in use');
-  assert.equal(s.set('terminal.fontFamily', FONT_OTHER), false, 'Other is chosen by naming a face');
-  assert.equal(s.set('terminal.fontCustom', '  Comic Mono  '), true);
-  assert.equal(st.m.get(FONT_FAMILY_KEY), 'Comic Mono');
+test('Other font is a sub-control of Font: Other… always offered, the name field only while Other is chosen', () => {
+  const { s, st, manager } = make();
+  const ids = () => s.snapshot().entries.map((x) => x.id);
+  const font = () => s.entry('terminal.fontFamily');
+  assert.deepEqual(font().options.at(-1), { value: FONT_OTHER, label: 'Other\u2026' }, 'always offered');
+  assert.equal(ids().includes('terminal.fontCustom'), false, 'hidden unless Other');
+  assert.equal(ids().includes('terminal.fontFamily'), true);
+  assert.equal(s.set('terminal.fontFamily', FONT_OTHER), true, 'choosing Other…');
   assert.equal(s.get('terminal.fontFamily'), FONT_OTHER);
+  const e = s.snapshot().entries;
+  const i = e.findIndex((x) => x.id === 'terminal.fontCustom');
+  assert.equal(e[i - 1].id, 'terminal.fontFamily', 'directly under Font');
+  assert.equal(e[i].parent, 'terminal.fontFamily');
+  assert.equal(e[i].label, 'Font name');
+  assert.equal(e[i].help, 'The name of any font installed on this device');
+  assert.equal(e.some((x) => x.label === 'Other font'), false, 'no separate Other font row');
+  assert.deepEqual(manager.calls, [], 'choosing Other… alone changes no font');
+  assert.equal(s.set('terminal.fontCustom', '  Comic Mono  '), true, 'a name is stored');
+  assert.equal(st.m.get(FONT_FAMILY_KEY), 'Comic Mono');
   assert.equal(s.get('terminal.fontCustom'), 'Comic Mono');
-  assert.deepEqual(s.entry('terminal.fontFamily').options.at(-1), { value: FONT_OTHER, label: 'Other: Comic Mono' });
+  assert.equal(s.get('terminal.fontFamily'), FONT_OTHER);
   assert.equal(s.set('terminal.fontFamily', FONT_OTHER), true, 'keeping it is allowed');
-  assert.equal(s.set('terminal.fontCustom', ''), true, 'empty: the default');
+  assert.equal(s.set('terminal.fontFamily', ''), true, 'Default after Other clears the name');
+  assert.equal(st.m.get(FONT_FAMILY_KEY) || '', '');
   assert.equal(s.get('terminal.fontFamily'), '');
+  assert.equal(ids().includes('terminal.fontCustom'), false, 'hidden again');
   assert.equal(s.set('terminal.fontCustom', 'x'.repeat(81)), false);
 });
 
-test('WebGL: stored in the shared renderer section (read when a terminal starts)', () => {
-  const { s, stateStore } = make();
-  assert.equal(s.set('terminal.webgl', true), true);
-  assert.deepEqual(stateStore.writes, [{ renderer: { webgl: true } }]);
-  assert.equal(s.get('terminal.webgl'), true);
+test('a name already in use that is not listed shows as Other with its field; a listed face hides it', () => {
+  const { s } = make({ storage: { [FONT_FAMILY_KEY]: 'Comic Mono' } });
+  assert.equal(s.get('terminal.fontFamily'), FONT_OTHER);
+  assert.equal(s.snapshot().entries.some((x) => x.id === 'terminal.fontCustom' && x.value === 'Comic Mono'), true);
+  assert.equal(s.set('terminal.fontFamily', 'JetBrains Mono'), true);
+  assert.equal(s.snapshot().entries.some((x) => x.id === 'terminal.fontCustom'), false);
 });
 
 test("the menu's controls write only through the registry (one code path); the setters notify", () => {

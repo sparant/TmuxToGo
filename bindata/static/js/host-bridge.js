@@ -133,6 +133,7 @@ import { PINS_MODES } from './hosted-pins.js';
 import { normalizeSection, sectionState, toggleAction, SECTIONS } from './sidebar-sections.js';
 import { fullKeyTarget, pinnedKeyAction, fullPanelsEnd, textKeys } from './full-panels.js';
 import { settings as pageSettings } from './settings-registry.js';
+import { hostPreviewArgs } from './service-shots.js';
 import { themeEcho, loadTheme, THEME_KEY, APPEARANCE_KEY, DARK_THEME_KEY, LIGHT_THEME_KEY, setHostAppearance } from './term-theme.js';
 import { setScrollHosted } from './scroll-default.js';
 import { createLookStorage } from './look-storage.js';
@@ -237,6 +238,8 @@ export { TOOLBAR_PLACES };
 const PANEL_FEATURES = Object.freeze(['panelRegion', 'blocked', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'panelOverlay']);
 // With a settings registry: the feature, and the two commands, appended to the lists.
 export const SETTINGS_FEATURE = 'settings';
+// The pinned bar's Float/Mount asked by a host's settings call: the setting itself, or the Tools entry's option.
+export const placementAsk = (id, value) => (value === 'float' || value === 'mount') && (id === 'preview.placement' || id === 'tools.pinnedBar');
 export const SETTINGS_COMMANDS = Object.freeze(['setSetting', 'runAction']);
 // With a settings registry too: the page may ask the host to open its settings on a
 // group the host draws (bridge.openSettings, the `openSettings` message).
@@ -286,7 +289,10 @@ export const SERVICES_FEATURE = 'services';
 // that one for good; the service stays registered) take the id from the list. stepAsideServiceInstance
 // { id } (item 329) hides the shown instance and moves the pane on as the page's own bar × does; the
 // instance, its frame, history, Last used and Exposé entries stay.
-export const SERVICES_COMMANDS = Object.freeze(['openService', 'openServiceInstance', 'closeServiceInstance', 'stepAsideServiceInstance']);
+// servicePreview { instance, image } (item 354c) is the app's own snapshot of an instance's view (a
+// jpeg or png data URL of at most 60 KB): the page keeps it as that instance's preview (service-shots.js);
+// false for an unknown instance or an image the page does not accept.
+export const SERVICES_COMMANDS = Object.freeze(['openService', 'openServiceInstance', 'closeServiceInstance', 'stepAsideServiceInstance', 'servicePreview']);
 // With a compose source: the feature and its command (getClips, getClip, getViewText,
 // profile.pasteToHost and the `paste` message come with it).
 export const COMPOSE_FEATURE = 'compose';
@@ -1811,6 +1817,12 @@ export function createHostBridge({
           scheduleState();
           return true;
         }
+        case 'servicePreview': {
+          const svc = manager?.services;
+          if (profile.serviceInstances !== true || !svc?.launcher || typeof svc.putHostShot !== 'function') return false;
+          const p = hostPreviewArgs(args, hostInstanceId);
+          return p ? svc.putHostShot(p.id, p.image) === true : false;
+        }
         case 'otherTerminal': {
           if (!otherOn || !isObj(args) || typeof manager.otherTerminal !== 'function' || profile.views !== 'two') return false;
           let arrange = args.arrange;
@@ -1828,6 +1840,8 @@ export function createHostBridge({
           return manager.pasteDraft(args) === true;
         case 'setSetting': {
           if (!settings || !isObj(args) || typeof args.id !== 'string') return false;
+          // The pinned bar's Float/Mount from the app's Settings is the person's tap (item 338).
+          if (placementAsk(args.id, args.value)) return gate.asTap(() => settings.set(args.id, args.value, { strict: true }));
           return settings.set(args.id, args.value, { strict: true });
         }
         case 'runAction': {
@@ -1835,7 +1849,13 @@ export function createHostBridge({
           const id = typeof args === 'string' ? args : isObj(args) ? args.id : undefined;
           if (!settings || typeof id !== 'string') return false;
           // `tools.save` ("Save & transfer") was split in two; an old caller gets Save Buffer.
-          return settings.run(id === 'tools.save' ? 'tools.saveBuffer' : id, isObj(args) ? args.value : undefined);
+          const runId = id === 'tools.save' ? 'tools.saveBuffer' : id;
+          const value = isObj(args) ? args.value : undefined;
+          // The Tools menu's Float/Mount likewise (item 338): a tap, so under the app's view it is
+          // the dockPinnedBar intent; run as a bridge change it wrote the page's own saved value
+          // and the view's float/mount still won, so nothing moved.
+          if (placementAsk(runId, value)) return gate.asTap(() => settings.run(runId, value));
+          return settings.run(runId, value);
         }
         default:
           return false;

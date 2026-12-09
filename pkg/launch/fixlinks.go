@@ -1,14 +1,19 @@
 package launch
 
-// Fix links (item 298 step 2): while the person has it on for a private
-// service (`fixLinks` in the services list), that service's front end adds one
-// script tag to each HTML screen it loads and serves the script
-// (fixlinks.js) from the service's own origin. Off (the default) adds nothing.
+// Fix links (item 298 step 2) and the snapshot answer (item 354b): the front
+// end of every private service adds one script tag to each HTML screen it loads
+// and serves the script (fixlinks.js) from the service's own origin. The script's
+// snapshot half is passive and always there; its link-rewriting half runs only
+// while the person has Fix links on for the service (`fixLinks` in the services
+// list; off by default).
 //
 // The service's security policy is never changed: when its Content-Security-
 // Policy (a header, or a <meta> in the head) would refuse the script, the
 // screen passes without it. The script's configuration is port numbers and
-// webtmux's own origins: no token, ticket or cookie.
+// webtmux's own origins: no token, ticket or cookie. The script also draws the
+// page as a small picture (item 354b) when webtmux's frame asks or the page is
+// hidden: it reads the page's content for that, sends it only to webtmux's
+// origins, and makes no request but same-origin cache reads (see SECURITY.md).
 
 import (
 	"bytes"
@@ -48,6 +53,9 @@ type fixPort struct {
 }
 
 type fixConfig struct {
+	// Links says Fix links is on for this service: the link-rewriting half of the script
+	// runs only then. The snapshot half (item 354b) runs for every private service.
+	Links    bool      `json:"links"`
 	Services []fixPort `json:"services"`
 	Parents  []string  `json:"parents"`
 }
@@ -59,11 +67,17 @@ func (m *ServiceManager) fixOn(f *serviceForward) bool {
 	return !f.public && f.svc.FixLinks != nil && *f.svc.FixLinks
 }
 
+// injectOn says whether f's service gets the script at all: every private
+// service does (item 354b: it answers the page's snapshot request, passively);
+// Fix links only decides whether its link-rewriting half runs.
+func (m *ServiceManager) injectOn(f *serviceForward) bool { return !f.public }
+
 // fixScript is the script as f's service gets it: every configured service's
 // remote and local port, f's own marked.
 func (m *ServiceManager) fixScript(f *serviceForward) string {
+	links := m.fixOn(f)
 	m.mu.Lock()
-	cfg := fixConfig{Services: []fixPort{}, Parents: append([]string{}, m.pageOrigins...)}
+	cfg := fixConfig{Links: links, Services: []fixPort{}, Parents: append([]string{}, m.pageOrigins...)}
 	names := make([]string, 0, len(m.fwd))
 	for n := range m.fwd {
 		names = append(names, n)
@@ -79,13 +93,16 @@ func (m *ServiceManager) fixScript(f *serviceForward) string {
 		cfg.Services = append(cfg.Services, fixPort{Remote: g.port, Local: local, Self: g == f, Open: g.public})
 	}
 	m.mu.Unlock()
+	if !links {
+		cfg.Services = []fixPort{} // nothing to rewrite: the other services' ports stay unsaid
+	}
 	b, _ := json.Marshal(cfg)
 	return strings.Replace(fixLinksScript, "})("+fixLinksPlaceholder+");", "})("+string(b)+");", 1)
 }
 
 func (m *ServiceManager) serveFixScript(w http.ResponseWriter, f *serviceForward) {
 	w.Header().Set("Cache-Control", "no-store")
-	if !m.fixOn(f) {
+	if !m.injectOn(f) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}

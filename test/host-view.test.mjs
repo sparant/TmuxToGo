@@ -3,6 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHostBridge, FEATURES } from '../resources/js/host-bridge.js';
 import { VIEW_PANELS } from '../resources/js/view-apply.js';
+import { createSettings } from '../resources/js/settings-registry.js';
+import { previewGroup } from '../resources/js/settings/preview.js';
+import { toolsGroup } from '../resources/js/settings/tools.js';
 
 const recorder = () => { const msgs = []; return { msgs, postMessage: (m) => msgs.push(JSON.parse(JSON.stringify(m))) }; };
 const frames = () => { const q = []; return { schedule: (fn) => q.push(fn), run: () => { const fs = q.splice(0); fs.forEach((f) => f()); } }; };
@@ -222,6 +225,31 @@ test('the pinned bar\'s Float/Mount is the dockPinnedBar intent while the view d
   assert.equal(h.msgs.filter((m) => m.type === 'intent').length, n, 'already docked: no intent');
   b.view({ rev: 8, panels: panels({}), pinnedBar: { shown: true, docked: false } });
   assert.equal(b.profile.pins, 'viewFloating');
+});
+
+// Item 338: the app's Settings/Tools menu reaches the page as setSetting / runAction, which run as
+// the bridge's own changes. Float/Mount from there must be the person's tap, so under the app's view
+// it is the dockPinnedBar intent (not the page's saved value, which the view's float/mount overrides).
+test('the host\'s Float/Mount (setSetting, runAction) is the dockPinnedBar intent under the view', async () => {
+  const h = recorder(); const f = frames(); const p = page();
+  p.pip.barDocked = true;
+  const stateStore = { section: () => ({}), patchSection: () => true };
+  const settings = createSettings({ groups: [previewGroup, toolsGroup], deps: { stateStore, manager: p.manager } });
+  const b = createHostBridge({ handler: h, schedule: f.schedule, settings });
+  b.attach(p.manager);
+  await flush(f);
+  b.view({ rev: 7, panels: panels({}), pinnedBar: { shown: true, docked: false } });
+  p.pip.hostProfile = b.profile;
+  assert.equal(b.profile.pins, 'viewFloating');
+  const intents = () => h.msgs.filter((m) => m.type === 'intent');
+  assert.equal(b.command('runAction', { id: 'tools.pinnedBar', value: 'mount' }), true);
+  assert.deepEqual(intents().at(-1), { type: 'intent', intent: 'dockPinnedBar', docked: true, rev: 7 });
+  assert.equal(p.pip.overlay, false, 'the page\'s saved value is not written');
+  assert.equal(b.command('setSetting', { id: 'preview.placement', value: 'mount' }), true);
+  assert.equal(intents().length, 2);
+  // an edge move is still the bridge's own change
+  assert.equal(b.command('runAction', { id: 'tools.pinnedBar', value: 'top' }), true);
+  assert.equal(intents().length, 2);
 });
 
 // ---- worklist item 177: the person's close is the app's, and a closing tap is only that ----

@@ -19,6 +19,11 @@
 //                                   one of its `options` when it has them, or
 //                                   undefined; `ctx` from the page's own caller)
 //     applies?(deps) → { applies, reason },
+//     parent? (the id of the entry this one is a sub-control of: a host draws it right under
+//              that row, indented), visibleWhen?(deps) (false: left out of the snapshot while
+//              it does not matter; get and set still work, unlike present()),
+//     idFrom? (the id prefix when it is not the group's: an entry that moved group keeps the id its
+//              storage and hosts know it by; item 345),
 //     section? (a heading inside the group that a run of entries sit under: a host draws it),
 //     opensForm? (an action that shows a form of its own: a host closes its settings),
 //     symbol? (a system symbol name a native host may draw beside the label),
@@ -43,10 +48,12 @@ import { stateStore, commonStore } from './state-store.js';
 import { exposeGroup } from './settings/expose.js';
 import { sidebarGroup } from './settings/sidebar.js';
 import { previewGroup } from './settings/preview.js';
+import { appearanceGroup } from './settings/appearance.js';
 import { terminalGroup } from './settings/terminal.js';
 import { tmuxGroup } from './settings/tmux.js';
 import { toolbarGroup } from './settings/toolbar.js';
 import { toolsGroup } from './settings/tools.js';
+import { diagnosticsGroup } from './settings/diagnostics.js';
 import { profileGroup } from './settings/profile.js';
 import { BOTTOM_BAR_EVENT } from './bottom-bar.js';
 
@@ -56,7 +63,7 @@ export const SCOPES = Object.freeze(['shared', 'device', 'tmux']);
 export const CURRENTS = Object.freeze(['expose', 'sidebar', 'preview', 'terminal']);
 
 // The page's groups, in the order a host lists them. 03–07 each add one line.
-export const GROUPS = Object.freeze([exposeGroup, sidebarGroup, previewGroup, terminalGroup, tmuxGroup, toolbarGroup, toolsGroup, profileGroup]);
+export const GROUPS = Object.freeze([exposeGroup, sidebarGroup, previewGroup, appearanceGroup, terminalGroup, tmuxGroup, toolbarGroup, toolsGroup, diagnosticsGroup, profileGroup]);
 
 const DYNAMIC_FIELDS = ['label', 'help', 'section', 'options', 'min', 'max', 'step', 'symbol'];
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -91,7 +98,7 @@ export function validValue(def, value) {
 // the page's own groups).
 function checkDef(group, def) {
   const where = `settings: ${group.id}: ${def?.id}`;
-  if (!isObj(def) || typeof def.id !== 'string' || !def.id.startsWith(`${group.id}.`)) throw new Error(`${where}: bad id`);
+  if (!isObj(def) || typeof def.id !== 'string' || !def.id.startsWith(`${def.idFrom || group.id}.`)) throw new Error(`${where}: bad id`);
   if (!KINDS.includes(def.kind)) throw new Error(`${where}: unknown kind ${def.kind}`);
   if (!SCOPES.includes(def.scope)) throw new Error(`${where}: unknown scope ${def.scope}`);
   if (typeof def.label !== 'function' && (typeof def.label !== 'string' || !def.label)) throw new Error(`${where}: no label`);
@@ -104,6 +111,8 @@ function checkDef(group, def) {
   if (def.on !== undefined && (def.kind !== 'action' || typeof def.on !== 'function')) throw new Error(`${where}: on() is for an action`);
   if (def.symbol !== undefined && typeof def.symbol !== 'function' && typeof def.symbol !== 'string') throw new Error(`${where}: a symbol is a name`);
   if (def.section !== undefined && typeof def.section !== 'function' && (typeof def.section !== 'string' || !def.section)) throw new Error(`${where}: a section is a name`);
+  if (def.visibleWhen !== undefined && typeof def.visibleWhen !== 'function') throw new Error(`${where}: visibleWhen() is a function`);
+  if (def.parent !== undefined && (typeof def.parent !== 'string' || !def.parent)) throw new Error(`${where}: a parent is an entry id`);
   if (def.present !== undefined && typeof def.present !== 'function') throw new Error(`${where}: present() is a function`);
   return def;
 }
@@ -149,6 +158,10 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
     try { return def.present(d) !== false; } catch { return true; }
   };
 
+  const visibleOf = (def) => {
+    if (typeof def.visibleWhen !== 'function') return true;
+    try { return def.visibleWhen(d) !== false; } catch { return true; }
+  };
   const appliesOf = (def) => {
     if (typeof def.applies !== 'function') return { applies: true, reason: null };
     try {
@@ -191,6 +204,7 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
     if (!a.applies && a.reason) e.reason = a.reason;
     e.inView = def.inView === true;
     if (typeof def.symbol === 'string' && def.symbol) e.symbol = def.symbol;
+    if (typeof def.parent === 'string' && def.parent) e.parent = def.parent;
     if (typeof def.section === 'string' && def.section) e.section = def.section;
     if (def.opensForm === true) e.opensForm = true;
     if (typeof def.hostControl === 'string' && def.hostControl) e.hostControl = def.hostControl;
@@ -289,7 +303,7 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
     // { rev, current, groups, entries } with every value read now. `rev` goes up by
     // one each time the content differs from the snapshot before it.
     snapshot() {
-      const content = { current: currentOf(d), entries: [...defs.values()].filter(presentOf).map(describe) };
+      const content = { current: currentOf(d), entries: [...defs.values()].filter((x) => presentOf(x) && visibleOf(x)).map(describe) };
       const json = JSON.stringify(content);
       if (json !== lastJson) {
         if (lastJson !== null) rev += 1;
