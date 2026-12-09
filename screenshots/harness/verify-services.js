@@ -881,7 +881,8 @@ const ping = (port) => new Promise((resolve) => {
     await sleep(400);
     await frameOf().click('#jump');
     check('location-only: a clicked in-page anchor shows its #fragment in the bar, as a real browser does',
-      await waitFor(async () => (await fx()).addr === '/#install', 5000) !== null, JSON.stringify(await fx()));
+      await waitFor(async () => (await fx()).addr === '/#install', 5000) !== null,
+      JSON.stringify(await fx()));
     await frameOf().evaluate(() => { history.back(); });
     check('location-only: …and the address goes back without it', await waitFor(async () => (await fx()).addr === '/', 5000) !== null, JSON.stringify(await fx()));
     check('location-only: …no link is rewritten or blocked', (await frameOf().evaluate(() => document.getElementById('remote').href)) === `http://localhost:${R}/next`);

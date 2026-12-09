@@ -53,10 +53,11 @@ export const leftService = (before, answer, service) => !!answer && !!service &&
   && before > 0 && answer.loads === before;
 
 // A message from the fix-links script in a service's frame (pkg/launch/fixlinks.js), checked:
-// it must come from this frame's window, from the service's own origin, and the service must
-// have Fix links on. -> {kind:'location', how, path} | {kind:'open', port, path} | null.
+// it must come from this frame's window and from the service's own origin, and the service
+// must be private. A location report is taken with Fix links on or off; an 'open' request only
+// with Fix links on. -> {kind:'location', how, path} | {kind:'open', port, path} | null.
 export function scriptMessage(event, { frameWindow, service }) {
-  if (!service || service.fixLinks !== true || service.public === true) return null;
+  if (!service || service.public === true) return null;
   if (!frameWindow || event?.source !== frameWindow) return null;
   let origin;
   try { origin = new URL(service.url).origin; } catch { return null; }
@@ -66,7 +67,7 @@ export function scriptMessage(event, { frameWindow, service }) {
   if (!d.path.startsWith('/') || d.path.startsWith('//') || d.path.startsWith('/\\') || /[\u0000-\u0020\u007f]/.test(d.path)) return null;
   if (d.path.split(/[?#]/)[0] === AUTH_PATH) return null;
   if (d.webtmux === 'location' && ['load', 'push', 'replace', 'pop'].includes(d.how)) return { kind: 'location', how: d.how, path: d.path };
-  if (d.webtmux === 'open' && Number.isInteger(d.port) && d.port > 0 && d.port <= 65535) return { kind: 'open', port: d.port, path: d.path };
+  if (d.webtmux === 'open' && service.fixLinks === true && Number.isInteger(d.port) && d.port > 0 && d.port <= 65535) return { kind: 'open', port: d.port, path: d.path };
   return null;
 }
 
