@@ -96,7 +96,7 @@ const SURFACES = [
 
 // What does not match the plan today, from the audit (plan-artifacts/tile-grid-233/audit.md). Each
 // entry is "surface/check"; a driver reads PENDING[its name]. Reconciled by the baseline run (see
-// HANDOFF-233-phase3.md for the run log and the audit row behind each entry).
+// the run log and the audit row behind each entry; retired HANDOFF-233-phase3.md, in git at 97e1cc6c).
 const PENDING = require('./tilegrid-pending.js');
 
 // ---- in-page accessors: one table per surface kind -------------------------------------------

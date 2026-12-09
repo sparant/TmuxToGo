@@ -3,6 +3,8 @@
 `plan-webtmux-multimachine.md` — created 2026-07-29. **Master plan** for `/workspace/webtmux`
 (branch `local-main`). Sequences seven subplans; owns no worktree of its own.
 
+**Status:** NOT STARTED — 0 of 7 subplans built (checked against the code 2026-12-09: no `--hub` mode, no `placeKey(machine, …)`; only the per-machine settings of item 288 exist). Kept on purpose as the design for a feature not yet built. Prerequisites it names (the launcher library `pkg/launch`) have landed.
+
 ## Goal
 
 One browser tab shows windows from **several machines** at once: a split region on the
@@ -85,10 +87,10 @@ git -C /workspace/webtmux show local-main:resources/js/state-store.js | grep -q 
 **Soft notes (no gate).** `plan-webtmux-harden-guards.md` (permitWrite gating matrix,
 savepath confinement, capture fan-out cap) and `-parse.md` (controller identity races, ws read
 limits) overlap this plan's surface only at the edges; Stage H carries explicit tasks to honour
-whichever of them has landed. `plan-webtmux-portable-{vendor,release,fork}.md` touch asset
-loading / build / remotes only — no overlap. `plan-webtmux-portable-launcher.md` is 36/38 with
+whichever of them has landed. `plan-webtmux-portable-{vendor,release,fork}.md` (retired 2026-12-09) touch asset
+loading / build / remotes only — no overlap. `plan-webtmux-portable-launcher.md` (retired 2026-12-09; in git history) is 36/38 with
 both remainders verification-only (3.15e deferred, 3.21 user-executed); the user waived both on
-2026-11-13. **Stage L's extraction is now its own plan, `plan-webtmux-launcher-lib.md`**
+2026-11-13. **Stage L's extraction is now its own plan, `plan-webtmux-launcher-lib.md` (retired 2026-12-09; in git history)**
 (`pkg/launch`, shared with the standalone iPhone app in `/workspace/webtmux-ios`); Stage L gates
 on it landing and builds the hub's connection manager on top.
 

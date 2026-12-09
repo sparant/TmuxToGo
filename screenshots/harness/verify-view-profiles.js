@@ -1,4 +1,4 @@
-// Verification driver: view profiles (subplan 01 of plan-webtmux-view-profiles.md).
+// Verification driver: view profiles (subplan 01 of plan-webtmux-view-profiles.md, retired; in git at eb9dc9c1).
 //
 // Four pages on one tmux server:
 //   A, B  plain browsers, profile desktop-default          (they share one blob)

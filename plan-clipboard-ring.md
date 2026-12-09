@@ -1,6 +1,6 @@
 # plan-2026-11-21-clipboard-ring — the clipboard list becomes a fixed-size ring (10 by default, set in Settings) with clear one, clear all and a movable "next copy goes here" slot, plus a separate Pinned list outside the ring
 
-**Status:** IN PROGRESS — phases 0–3 and 4.1 done; 4.2 full verify-page not yet EXIT=0 (3 drivers to re-run under the lock); 9 of 13 tasks — 2026-11-22 (page branch feat/clipboard-ring; not landed)
+**Status:** PAGE LANDED on local-main d43eabd (2026-11-23); Phase 5 (the app UI test, tasks 5.1-5.3) is still owed — worklist item 99 — 2026-12-09
 **Kind:** plan
 **ETA:** T+15h 45m (work 13h 30m, wait 2h 15m; range T+13h–T+1d 2h); launch: not launched — first wave of user-facing work once suites are green (user, 2026-11-21)
 **Worklist:** item 99

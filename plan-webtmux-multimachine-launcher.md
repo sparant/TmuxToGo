@@ -16,21 +16,20 @@ block the other six.
 
 ## Prerequisite check
 
-`plan-webtmux-portable-launcher.md` is 36/38. Both remainders are verification-only — 3.15e
+`plan-webtmux-portable-launcher.md` (retired 2026-12-09; in git history) is 36/38. Both remainders are verification-only — 3.15e
 (fetch-path tests, deferred until a published `v0.1.0`) and 3.21 (real-world Mac check, needs the
 user). **Before starting:** either retire that plan under CLEANUP mode or record an explicit
 waiver here, so two plans aren't editing `webtmux-launch/` with different intents.
 
-```bash
-grep -c '^\s*- \[ \]' /workspace/webtmux/plan-webtmux-portable-launcher.md   # expect 0, or waive below
-```
+The portable-launcher plan was retired 2026-12-09 (36/38 at the time; both open items waived and the
+launcher has shipped releases since). Its last text is in git history.
 
 Waiver (fill in if proceeding with 2 open): the user waived both items on 2026-11-13 for the
-launcher split (`plan-webtmux-launcher-lib.md`), which this stage builds on. The same waiver
+launcher split (`plan-webtmux-launcher-lib.md` (retired 2026-12-09; in git history)), which this stage builds on. The same waiver
 applies here.
 
 **Second prerequisite (added 2026-11-13):** the extraction of decision 1 is done by
-`plan-webtmux-launcher-lib.md`, which also serves the iPhone app. Wait for it:
+`plan-webtmux-launcher-lib.md` (retired 2026-12-09; in git history), which also serves the iPhone app. Wait for it:
 
 ```bash
 git -C /workspace/webtmux cat-file -e local-main:pkg/launch/session.go   # the library has landed
@@ -43,7 +42,7 @@ git -C /workspace/webtmux cat-file -e local-main:pkg/launch/session.go   # the l
    shape — they just each assume one target. Extract them to an importable package
    (`pkg/launch`) and keep `main.go` as a thin CLI over it.
    The hub imports the same package. One implementation, three front-ends: the CLI, the hub, and
-   the iPhone app. **Done by `plan-webtmux-launcher-lib.md`** (2026-11-13), which fixes three
+   the iPhone app. **Done by `plan-webtmux-launcher-lib.md` (retired 2026-12-09; in git history)** (2026-11-13), which fixes three
    seams the hub must use, not bypass: `Transport` (how commands and the forward reach the target;
    the CLI's is the system `ssh`), `UI` (output, prompts, sign-in) and `Env` (config and cache
    dirs, network-change signal). `pkg/launch` imports only the standard library and
@@ -97,7 +96,7 @@ git -C /workspace/webtmux cat-file -e local-main:pkg/launch/session.go   # the l
 - [ ] **P0** 1.1 Create worktree; confirm gate and the prerequisite above. ~15m, Sonnet.
 - [x] **P0** 1.2 ~~Extract `sshRunner`, `probe`, `deployment`, `supervisor`, `targetConfig`,
   `attachScript` and `resolveSource` into an importable package~~ **Delivered by
-  `plan-webtmux-launcher-lib.md`** as `pkg/launch`. Here: confirm it has landed (the second
+  `plan-webtmux-launcher-lib.md` (retired 2026-12-09; in git history)** as `pkg/launch`. Here: confirm it has landed (the second
   prerequisite above) and read its package doc (`pkg/launch/doc.go`). Landed 2026-11-13. Note for
   1.3: `launchRun` and the build stamps are still package-level variables in `pkg/launch`. ~10m, Sonnet.
 - [ ] **P0** 1.3 Introduce a `Connection` type (built on `launch.Session`, one exec-ssh

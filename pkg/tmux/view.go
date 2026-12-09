@@ -17,7 +17,7 @@ import (
 // where the crop is (empty when the window fits the client). All three are
 // per-CLIENT, so every command here names this pane's own client and nothing
 // any other client sees moves. Measured on tmux 3.2a (see the
-// plan-webtmux-terminal-pan.md facts); the formats and flags exist since 3.0.
+// plan-webtmux-terminal-pan.md facts, retired; in git at eb9dc9c1); the formats and flags exist since 3.0.
 
 // ClientView is one client's view of its current window, in cells. ClientH is
 // the client's whole height, status line(s) included; Status is how many of

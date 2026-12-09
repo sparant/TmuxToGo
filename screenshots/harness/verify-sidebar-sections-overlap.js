@@ -17,7 +17,7 @@
 //   3. each section's heading, scrolled into view, is visible and is what a click there hits.
 //
 // Run exactly like run.sh does, with DRIVER=verify-sidebar-sections-overlap.js. Run against
-// 9c59f34 (or feat/grid-flow-250 at b55aec1) it fails: see HANDOFF-250.md, "251 second pass".
+// 9c59f34 (or feat/grid-flow-250 at b55aec1) it fails: see HANDOFF-250.md, "251 second pass" (retired; in git at 759260fe).
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 

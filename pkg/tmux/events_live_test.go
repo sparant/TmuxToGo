@@ -276,7 +276,7 @@ func TestLiveWatcherIsSilentWhenIdle(t *testing.T) {
 // TestLiveSwitchLatency measures how long a window switch made outside webtmux
 // (the phone's own Ctrl+B n, another client) takes to reach the layout: the
 // fixed 500 ms poll this replaces, then the event watcher. Logged with -v; the
-// numbers are in HANDOFF-246.md. The only assertion is that events are not worse.
+// numbers are in HANDOFF-246.md (retired; in git at 80e52aec). The only assertion is that events are not worse.
 func TestLiveSwitchLatency(t *testing.T) {
 	measure := func(events bool) (mean, p50, max time.Duration, perRefresh time.Duration) {
 		r := startLiveRig(t, events, time.Hour)

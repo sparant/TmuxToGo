@@ -2,7 +2,7 @@
 // tile-grid surface opens, right after a re-layout, right after a fast drag along the dots —
 // and a page the person turned to survives a pose change that arrives in two steps.
 //
-// The two causes this driver pins (HANDOFF-263.md):
+// The two causes this driver pins (HANDOFF-263.md, retired; in git at 15fac0dd):
 //   1. The dots turned the page on the browser's `click`. A touch that lands while the browser
 //      still carries the fling of a fast swipe just before it (a drag along the dots, ~300 ms)
 //      gets pointerdown/pointerup/touchend but NO click: Chromium spends that tap on stopping
