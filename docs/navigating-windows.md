@@ -25,9 +25,9 @@ A UI replacement for tmux Prefix+W: create, delete, reorder and move windows and
 
 <table>
 <tr>
-<td valign="top"><img src="../screenshots/sidebar-tree.jpg" alt="The sidebar's all-windows view: every session with its windows beneath it, each row carrying its stoplight and how long it has been that way, and each session's own &quot;+&quot; new-window buttons" width="170"></td>
+<td valign="top"><img src="../screenshots/sidebar-tree.jpg" alt="The sidebar's all-windows view: every session with its windows beneath it, each row carrying its stoplight and how long it has been that way, and each session's own &quot;+&quot; new-window buttons" height="260"></td>
 <td valign="top">
-<img src="img/duo-sidebar-propped.jpg" alt="The windows sidebar in the bottom panel of a propped Duo, with the terminal above it" width="180"> <img src="img/duo-sidebar-book.jpg" alt="The windows sidebar in the right panel of a Duo in book posture" width="260">
+<img src="img/duo-sidebar-propped.jpg" alt="The windows sidebar in the bottom panel of a propped Duo, with the terminal above it" height="260"> <img src="img/duo-sidebar-book.jpg" alt="The windows sidebar in the right panel of a Duo in book posture" height="260">
 </td>
 </tr>
 </table>
@@ -56,9 +56,9 @@ Manage your fleet of windows and keep your attention on the windows that matter.
 
 <table>
 <tr>
-<td valign="top"><img src="../screenshots/toolbar-recents.jpg" alt="The toolbar: five most-recently-used window tabs with stoplight dots, and the flashing attention arrow counting unseen windows" width="440"></td>
+<td valign="top"><img src="../screenshots/toolbar-recents.jpg" alt="The toolbar: five most-recently-used window tabs with stoplight dots, and the flashing attention arrow counting unseen windows" height="260"></td>
 <td valign="top">
-<img src="img/duo-recents-closed.jpg" alt="The recents strip along the top of the closed Duo outer screen, with the side bar buttons down the right edge" width="180"> <img src="img/duo-recents-flat-landscape.jpg" alt="The recents strip along the top of a Duo opened flat in landscape" width="260">
+<img src="img/duo-hero-closed.jpg" alt="The recents strip along the top of the closed Duo outer screen, with the side bar buttons down the right edge" height="260"> <img src="img/duo-hero-flat-landscape.jpg" alt="The recents strip along the top of a Duo opened flat in landscape" height="260">
 </td>
 </tr>
 </table>
@@ -95,9 +95,9 @@ A Mac-style Exposé of every window, 9 (or 4) at a time. Filter by name, scroll 
 
 <table>
 <tr>
-<td valign="top"><img src="../screenshots/expose.gif" alt="Exposé replayed: Ctrl+Alt+F opens the mosaic at 3×3, the header's Grid toggle switches to 2×2 and back, typing filters by name, Enter switches the focused view" width="440"></td>
+<td valign="top"><img src="../screenshots/expose.gif" alt="Exposé replayed: Ctrl+Alt+F opens the mosaic at 3×3, the header's Grid toggle switches to 2×2 and back, typing filters by name, Enter switches the focused view" height="260"></td>
 <td valign="top">
-<img src="img/duo-expose-propped.jpg" alt="Exposé in the bottom panel of a propped Duo: six window tiles in a 2x3 grid" width="180"> <img src="img/duo-expose-book.jpg" alt="Exposé in the right panel of a Duo in book posture: window tiles beside the terminal" width="260">
+<img src="img/duo-expose-propped.jpg" alt="Exposé in the bottom panel of a propped Duo: six window tiles in a 2x3 grid" height="260"> <img src="img/duo-expose-book.jpg" alt="Exposé in the right panel of a Duo in book posture: window tiles beside the terminal" height="260">
 </td>
 </tr>
 </table>
@@ -145,9 +145,9 @@ Keep an eye on specific windows while you work in others, and jump to them quick
 
 <table>
 <tr>
-<td valign="top"><img src="../screenshots/preview-pip.gif" alt="Pinned windows replayed: Ctrl+Alt+I docks a window in the edge bar; Ctrl+Alt+Shift+I floats another as a corner PiP box and a third in a second corner; Ctrl+Alt+H hides and restores the lot" width="420"></td>
+<td valign="top"><img src="../screenshots/preview-pip.gif" alt="Pinned windows replayed: Ctrl+Alt+I docks a window in the edge bar; Ctrl+Alt+Shift+I floats another as a corner PiP box and a third in a second corner; Ctrl+Alt+H hides and restores the lot" height="260"></td>
 <td valign="top">
-<img src="img/duo-pinned-propped.jpg" alt="Pinned windows as tiles in the bottom panel of a propped Duo" width="180"> <img src="img/duo-pinned-book.jpg" alt="Pinned windows as tiles in the right panel of a Duo in book posture" width="260"> <img src="img/duo-pinned-flat-landscape.jpg" alt="The pinned bar along the bottom of a Duo opened flat in landscape" width="260">
+<img src="img/duo-pinned-propped.jpg" alt="Pinned windows as tiles in the bottom panel of a propped Duo" height="260"> <img src="img/duo-pinned-book.jpg" alt="Pinned windows as tiles in the right panel of a Duo in book posture" height="260"> <img src="img/duo-pinned-flat-landscape.jpg" alt="The pinned bar along the bottom of a Duo opened flat in landscape" height="260">
 </td>
 </tr>
 </table>
@@ -172,9 +172,9 @@ Keep an eye on specific windows while you work in others, and jump to them quick
 
 <table>
 <tr>
-<td valign="top"><img src="../screenshots/preview-bar-resize.gif" alt="Pinned bar resize replayed: dragging the docked bar's inner edge up makes its tiles bigger, dragging it back shrinks them, and a double-click resets the size" width="440"></td>
+<td valign="top"><img src="../screenshots/preview-bar-resize.gif" alt="Pinned bar resize replayed: dragging the docked bar's inner edge up makes its tiles bigger, dragging it back shrinks them, and a double-click resets the size" height="260"></td>
 <td valign="top">
-<img src="img/duo-pinbar-resize-flat-landscape.jpg" alt="The docked pinned bar with its tiles on a Duo opened flat in landscape (the bar docked, not mid-drag)" width="260">
+<img src="img/duo-pinbar-flat-landscape.jpg" alt="The docked pinned bar with its tiles on a Duo opened flat in landscape (the bar docked, not mid-drag)" height="260">
 </td>
 </tr>
 </table>

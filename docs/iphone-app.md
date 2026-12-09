@@ -28,17 +28,17 @@ webtmux changes layout live as you fold and unfold the Duo, without reloading or
 |---|---|
 | **Closed**, portrait or landscape | The window fills the outer screen. The recents strip sits at the top; the buttons for the menu, Servers, connection status, tools, NORMAL/COPY and the windows sidebar sit in the system's side bar. |
 | **Propped** (partly folded, fold across: top and bottom) | Terminals fill the top half. The bottom half is a panel that shows the windows sidebar, pinned windows, Exposé or the keyboard, with a column of buttons down its edge and a row of buttons along its bottom. |
-| **Book** (partly folded, fold down the middle: side by side) | Terminals on the left; the panel on the right with the windows sidebar, pinned windows or Exposé. The keyboard spans both halves. |
-| **Open flat, landscape** | One full view across the whole inner screen, with the recents strip and the side buttons as in the closed layout. |
-| **Open flat, portrait** | One full view with the recents strip along the top and webtmux's full toolbar in a row along the bottom, just above the keyboard. |
+| **Book** (partly folded, fold down the middle: side by side) | The recents strip runs across the top. Terminals on the left; the panel on the right with the windows sidebar, pinned windows or Exposé. The keyboard spans both halves. |
+| **Open flat, landscape** | One full view across the whole inner screen, with the recents strip, the side buttons as in the closed layout and the pinned bar docked along the bottom. |
+| **Open flat, portrait** | One full view with the recents strip along the top, the pinned bar above, and webtmux's full toolbar in a row along the bottom, just above the keyboard. |
 
 <table align="center">
 <tr>
-<td align="center" valign="bottom"><img src="img/duo-recents-closed.jpg" alt="Closed: the outer screen with the recents strip along the top and the side bar buttons down the right edge" width="130"></td>
-<td align="center" valign="bottom"><img src="img/duo-sidebar-propped.jpg" alt="Propped: a terminal in the top half and the windows sidebar in the bottom half" width="130"></td>
-<td align="center" valign="bottom"><img src="img/duo-sidebar-flat-portrait.jpg" alt="Open flat, portrait: recents strip on top, toolbar above the keyboard" width="130"></td>
-<td align="center" valign="bottom"><img src="img/duo-sidebar-flat-landscape.jpg" alt="Open flat, landscape: one view across the inner screen with the side buttons on the right" width="200"></td>
-<td align="center" valign="bottom"><img src="img/duo-sidebar-book.jpg" alt="Book: a terminal on the left and the windows sidebar on the right" width="200"></td>
+<td align="center" valign="bottom"><img src="img/duo-hero-closed.jpg" alt="Closed: the outer screen with the recents strip along the top and the side bar buttons down the right edge" height="220"></td>
+<td align="center" valign="bottom"><img src="img/duo-hero-propped.jpg" alt="Propped: the terminal in the top half and the windows sidebar in the bottom half, with a column of buttons down its edge" height="220"></td>
+<td align="center" valign="bottom"><img src="img/duo-hero-flat-portrait.jpg" alt="Open flat, portrait: recents strip on top, the terminal, a pinned bar of tiles and the toolbar row along the bottom" height="220"></td>
+<td align="center" valign="bottom"><img src="img/duo-hero-flat-landscape.jpg" alt="Open flat, landscape: one view across the inner screen with the recents strip on top, a pinned bar along the bottom and the side buttons on the right" height="220"></td>
+<td align="center" valign="bottom"><img src="img/duo-hero-book.jpg" alt="Book: recents strip across the top, the terminal on the left and the windows sidebar in a panel on the right" height="220"></td>
 </tr>
 <tr>
 <td align="center"><sub>Closed</sub></td>

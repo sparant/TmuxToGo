@@ -17,9 +17,6 @@ Scrollback, connection health and the tmux settings webtmux manages.
 <table>
 <tr>
 <td valign="top"><img src="../screenshots/connection-spinner.gif" alt="The spinner replayed: blue and ticking while webtmux drives tmux, amber once tmux has been asked something and not answered, red and pulsing when the link is lost, and back to blue by itself when tmux answers again" width="300"></td>
-<td valign="top">
-<img src="img/duo-link-closed.jpg" alt="The link light at the bottom left of the closed Duo outer screen, green while connected" width="180">
-</td>
 </tr>
 </table>
 
@@ -28,9 +25,9 @@ Scrollback, connection health and the tmux settings webtmux manages.
 
 <table>
 <tr>
-<td valign="top"><img src="../screenshots/link-menu.jpg" alt="Clicking the spinner (ringed) opens the link menu: the connection's state in longhand, then the tmux settings — tmux status line, copy from a program to this browser, and run a command when a window is renamed — each saying who else it affects" width="170"></td>
+<td valign="top"><img src="../screenshots/link-menu.jpg" alt="Clicking the spinner (ringed) opens the link menu: the connection's state in longhand, then the tmux settings — tmux status line, copy from a program to this browser, and run a command when a window is renamed — each saying who else it affects" height="260"></td>
 <td valign="top">
-<img src="img/duo-linkmenu-closed.jpg" alt="The link menu on the closed Duo: Settings, the connection state, Reload, Check Connection, Launcher Log and Disconnect" width="180">
+<img src="img/duo-linkmenu-closed.jpg" alt="The link menu on the closed Duo: Settings, the connection state, Reload, Check Connection, Launcher Log and Disconnect" height="260">
 </td>
 </tr>
 </table>

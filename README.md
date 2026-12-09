@@ -10,9 +10,9 @@
 <td align="center"><a href="screenshots/split-view.gif"><img src="docs/img/grid/desktop-split.jpg" alt="Split view: two windows in one tab" width="225" height="150"></a><br><sub>Split views</sub></td>
 </tr>
 <tr>
-<td align="center"><a href="docs/img/duo-recents-closed.jpg"><img src="docs/img/grid/duo-closed.jpg" alt="Duo closed: outer screen with the recents strip" width="225" height="150"></a><br><sub>Duo closed</sub></td>
+<td align="center"><a href="docs/img/duo-hero-closed.jpg"><img src="docs/img/grid/duo-closed.jpg" alt="Duo closed: outer screen with the recents strip" width="225" height="150"></a><br><sub>Duo closed</sub></td>
 <td align="center"><a href="docs/img/duo-hero-propped.jpg"><img src="docs/img/grid/duo-propped.jpg" alt="Duo propped: terminal on top, sidebar below" width="225" height="150"></a><br><sub>Duo propped</sub></td>
-<td align="center"><a href="docs/img/duo-sidebar-flat-landscape.jpg"><img src="docs/img/grid/duo-flat.jpg" alt="Duo open flat, landscape" width="225" height="150"></a><br><sub>Duo flat</sub></td>
+<td align="center"><a href="docs/img/duo-hero-flat-landscape.jpg"><img src="docs/img/grid/duo-flat.jpg" alt="Duo open flat, landscape" width="225" height="150"></a><br><sub>Duo flat</sub></td>
 <td align="center"><a href="docs/img/duo-hero-book.jpg"><img src="docs/img/grid/duo-book.jpg" alt="Duo book: terminal left, panel right" width="225" height="150"></a><br><sub>Duo book</sub></td>
 </tr>
 </table>
@@ -64,11 +64,11 @@ The Webtmux app is built first for the iPhone Duo. It connects over SSH to a mac
 
 <table align="center">
 <tr>
-<td align="center" valign="bottom"><img src="docs/img/duo-recents-closed.jpg" alt="Closed: the outer screen with the recents strip along the top and the side bar buttons down the right edge" height="260"></td>
-<td align="center" valign="bottom"><img src="docs/img/duo-sidebar-propped.jpg" alt="Propped: a terminal in the top half and the windows sidebar in the bottom half" height="260"></td>
-<td align="center" valign="bottom"><img src="docs/img/duo-sidebar-flat-portrait.jpg" alt="Open flat, portrait: one view with the recents strip on top, the toolbar above the keyboard and the sidebar floating over the terminal" height="260"></td>
-<td align="center" valign="bottom"><img src="docs/img/duo-sidebar-flat-landscape.jpg" alt="Open flat, landscape: one view across the inner screen with the recents strip on top, the side buttons on the right and the sidebar floating over the terminal" height="260"></td>
-<td align="center" valign="bottom"><img src="docs/img/duo-sidebar-book.jpg" alt="Book: a terminal on the left and the windows sidebar in a panel on the right" height="260"></td>
+<td align="center" valign="bottom"><img src="docs/img/duo-hero-closed.jpg" alt="Closed: the outer screen with the recents strip along the top and the side bar buttons down the right edge" height="260"></td>
+<td align="center" valign="bottom"><img src="docs/img/duo-hero-propped.jpg" alt="Propped: the terminal in the top half and the windows sidebar in the bottom half, with a column of buttons down its edge" height="260"></td>
+<td align="center" valign="bottom"><img src="docs/img/duo-hero-flat-portrait.jpg" alt="Open flat, portrait: recents strip on top, the terminal, a pinned bar of tiles and the toolbar row along the bottom" height="260"></td>
+<td align="center" valign="bottom"><img src="docs/img/duo-hero-flat-landscape.jpg" alt="Open flat, landscape: one view across the inner screen with the recents strip on top, a pinned bar along the bottom and the side buttons on the right" height="260"></td>
+<td align="center" valign="bottom"><img src="docs/img/duo-hero-book.jpg" alt="Book: recents strip across the top, the terminal on the left and the windows sidebar in a panel on the right" height="260"></td>
 </tr>
 <tr>
 <td align="center"><sub>Closed</sub></td>
@@ -83,9 +83,9 @@ The Webtmux app is built first for the iPhone Duo. It connects over SSH to a mac
 
 **Propped** (partly folded, fold across: top and bottom). Terminals fill the top half. The bottom half is a panel for the windows sidebar, pinned windows, Exposé or the keyboard, with a column of buttons down its edge and a row of buttons along its bottom. The terminal you are reading never moves while you browse windows below it.
 
-**Book** (partly folded, fold down the middle: side by side). Terminals on the left, the panel on the right: windows, pinned windows or Exposé, with the keyboard spanning both halves along the bottom when you type.
+**Book** (partly folded, fold down the middle: side by side). The recents strip runs across the top. Terminals on the left, the panel on the right: windows, pinned windows or Exposé, with the buttons down the right edge and the keyboard spanning both halves along the bottom when you type.
 
-**Open flat**, landscape or portrait. One full view across the whole inner screen, over the fold, with the recents strip along the top. In landscape the side buttons are down the right edge as in the closed layout; in portrait the full toolbar is in a row along the bottom, just above the keyboard.
+**Open flat**, landscape or portrait. One full view across the whole inner screen, over the fold, with the recents strip along the top and the pinned bar docked along the bottom. In landscape the side buttons are down the right edge as in the closed layout; in portrait the full toolbar is in a row along the bottom, just above the keyboard.
 
 **Where things are on the Duo**
 
@@ -113,7 +113,7 @@ A dot on every window shows working, waiting for you or idle and for how long. W
 <tr>
 <td valign="top"><img src="screenshots/expose.gif" alt="Exposé replayed: every window as a live tile, filter by typing, press to jump" height="220"></td>
 <td valign="top">
-<img src="docs/img/duo-sidebar-propped.jpg" alt="The windows sidebar in the bottom panel of a propped Duo" height="220"> <img src="docs/img/duo-expose-propped.jpg" alt="Exposé in the bottom panel of a propped Duo" height="220"> <img src="docs/img/duo-recents-closed.jpg" alt="The recents strip on the closed Duo outer screen" height="220">
+<img src="docs/img/duo-sidebar-propped.jpg" alt="The windows sidebar in the bottom panel of a propped Duo" height="220"> <img src="docs/img/duo-expose-propped.jpg" alt="Exposé in the bottom panel of a propped Duo" height="220"> <img src="docs/img/duo-hero-closed.jpg" alt="Closed: the outer screen with the recents strip along the top and the side bar buttons down the right edge" height="220">
 </td>
 </tr>
 </table>
@@ -165,9 +165,6 @@ A list of copy buffers in the sidebar, and a program's "press c to copy" lands o
 <table>
 <tr>
 <td valign="top"><img src="screenshots/file-transfer.jpg" alt="Save and transfer: saving a pane buffer and uploading files" height="220"></td>
-<td valign="top">
-<img src="docs/img/duo-transfer-flat-portrait.jpg" alt="The Save Buffer sheet on a Duo opened flat in portrait" height="220">
-</td>
 </tr>
 </table>
 
@@ -177,9 +174,6 @@ Save a pane's buffer to a file on either machine, upload and download files. [Sa
 <table>
 <tr>
 <td valign="top"><img src="screenshots/terminal-rendering.jpg" alt="Glyph fidelity: box drawing and powerline glyphs rendering cleanly across three tmux panes" height="220"></td>
-<td valign="top">
-<img src="docs/img/duo-settings-first-closed.jpg" alt="Settings on the closed Duo, opening on the terminal page, with All Settings as the first row" height="220">
-</td>
 </tr>
 </table>
 
@@ -202,7 +196,7 @@ Dark and light themes, text size, weight, spacing and a built-in font so every d
 <tr>
 <td valign="top"><img src="screenshots/connection-spinner.gif" alt="The link light: green while connected, orange while waiting on tmux, red when the link is lost" height="220"></td>
 <td valign="top">
-<img src="docs/img/duo-link-closed.jpg" alt="The link light on the closed Duo outer screen, green while connected" height="220"> <img src="docs/img/duo-linkmenu-closed.jpg" alt="The link menu on the closed Duo" height="220">
+<img src="docs/img/duo-linkmenu-closed.jpg" alt="The link menu on the closed Duo" height="220">
 </td>
 </tr>
 </table>

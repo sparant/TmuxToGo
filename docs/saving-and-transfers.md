@@ -7,9 +7,6 @@ Save a pane buffer to a file, and upload and download files between your machine
 <table>
 <tr>
 <td valign="top"><img src="../screenshots/save-file.gif" alt="Save replayed: the ⤓ dropdown explains where a save lands up front, and Save confirms the exact path the file was written to" width="440"></td>
-<td valign="top">
-<img src="img/duo-transfer-flat-portrait.jpg" alt="The Save Buffer sheet on a Duo opened flat in portrait: save the entire scrollback or only the visible screen, download or copy it, or save to a path on the tmux machine" width="180">
-</td>
 </tr>
 </table>
 

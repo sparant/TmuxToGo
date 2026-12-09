@@ -6,9 +6,9 @@ Every global chord. Hold Ctrl+Option (Ctrl+Alt) for a second with no other key t
 
 <table>
 <tr>
-<td valign="top"><img src="../screenshots/keyboard-shortcuts.jpg" alt="The shortcuts overlay (Ctrl+Alt+K): every global chord with modifier labels matching your OS" width="440"></td>
+<td valign="top"><img src="../screenshots/keyboard-shortcuts.jpg" alt="The shortcuts overlay (Ctrl+Alt+K): every global chord with modifier labels matching your OS" height="260"></td>
 <td valign="top">
-<img src="img/duo-keyboard-propped.jpg" alt="The app keyboard in the bottom half of a propped Duo, with the key row of ctrl, alt, tab and tmux keys above it" width="180"> <img src="img/duo-keyboard-book.jpg" alt="The app keyboard across the bottom of a Duo in book posture, with the key row above it" width="260">
+<img src="img/duo-keyboard-propped.jpg" alt="The app keyboard in the bottom half of a propped Duo, with the key row of ctrl, alt, tab and tmux keys above it" height="260"> <img src="img/duo-keyboard-book.jpg" alt="The app keyboard across the bottom of a Duo in book posture, with the key row above it" height="260">
 </td>
 </tr>
 </table>
