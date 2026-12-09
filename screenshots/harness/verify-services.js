@@ -876,6 +876,9 @@ const ping = (port) => new Promise((resolve) => {
     const tags = () => frameOf().evaluate(() => document.querySelectorAll('script[src="/__webtmux/fix-links.js"]').length);
     // Location only (Fix links off, the default): the script is there but handles no link; it just reports the address.
     check('location-only: off by default the screen carries the one script (location only)', (await tags()) === 1 && scriptAsked > 0 && answer() === undefined, `${await tags()} ${scriptAsked}`);
+    // The click comes once the script has reported this document's load (the bar has heard from it).
+    await waitFor(() => p4.evaluate(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover')?.spoke === true), 6000);
+    await sleep(400);
     await frameOf().click('#jump');
     check('location-only: a clicked in-page anchor shows its #fragment in the bar, as a real browser does',
       await waitFor(async () => (await fx()).addr === '/#install', 5000) !== null, JSON.stringify(await fx()));
