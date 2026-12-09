@@ -92,7 +92,7 @@ test('address changes go to webtmux\'s origins only', () => {
   assert.equal(frame({ framed: false }).posted.length, 0);
 });
 
-test('the page takes a message only from this frame, this origin, with Fix links on', () => {
+test('the page takes a location from this frame and origin; an open request only with Fix links on', () => {
   const win = {};
   const service = { url: 'http://127.0.0.1:57933/', fixLinks: true };
   const data = { webtmux: 'location', how: 'push', path: '/a' };
@@ -100,7 +100,11 @@ test('the page takes a message only from this frame, this origin, with Fix links
   assert.deepEqual(scriptMessage(ev, { frameWindow: win, service }), { kind: 'location', how: 'push', path: '/a' });
   assert.equal(scriptMessage({ ...ev, origin: 'http://127.0.0.1:1' }, { frameWindow: win, service }), null);
   assert.equal(scriptMessage({ ...ev, source: {} }, { frameWindow: win, service }), null);
-  assert.equal(scriptMessage(ev, { frameWindow: win, service: { ...service, fixLinks: false } }), null);
+  // Location only (Fix links off or never answered): the address is still taken.
+  for (const fixLinks of [false, undefined]) {
+    assert.deepEqual(scriptMessage(ev, { frameWindow: win, service: { ...service, fixLinks } }), { kind: 'location', how: 'push', path: '/a' });
+    assert.equal(scriptMessage({ ...ev, data: { webtmux: 'open', port: 3000, path: '/' } }, { frameWindow: win, service: { ...service, fixLinks } }), null);
+  }
   assert.equal(scriptMessage(ev, { frameWindow: win, service: { ...service, public: true } }), null);
   for (const path of ['//evil.example/x', '/\\evil', 'http://x/', '/a b', '/__webtmux/service-auth?ticket=1', 5]) {
     assert.equal(scriptMessage({ ...ev, data: { ...data, path } }, { frameWindow: win, service }), null, String(path));
@@ -161,14 +165,37 @@ test('item 354b: the snapshot request is read only from window.parent at webtmux
   assert.equal(parent.length, before); // nothing was posted for the refused asks
 });
 
-test('item 354b: with links off the script rewrites nothing and reports nothing, but still answers snapshots', () => {
+test('with links off the script rewrites and blocks nothing, reports only its location, and still answers snapshots', () => {
   const posted = []; const on = {};
-  const location = new URL('http://127.0.0.1:57933/');
-  const window = { location, history: { pushState() {}, replaceState() {} }, open: () => { throw new Error('opened'); }, addEventListener: (n, f) => { on[n] = f; } };
-  window.parent = { postMessage: (m, o) => posted.push({ m, o }) }; window.top = window.parent;
+  const location = new URL('http://127.0.0.1:57933/book.html');
+  const history = { pushState(_s, _t, u) { location.href = new URL(u, location).href; }, replaceState() {} };
+  const window = { location, history, open: () => { throw new Error('opened'); }, addEventListener: (n, f) => { on[n] = f; } };
+  window.parent = { postMessage: (m, o) => posted.push({ m: { ...m }, o }) }; window.top = window.parent;
   vm.runInNewContext(SRC.replace('})(__WEBTMUX_FIX_CONFIG__);', `})(${JSON.stringify({ ...CFG, links: false })});`), { window, document: {}, URL });
-  assert.equal(on.click, undefined); assert.equal(on.auxclick, undefined); assert.equal(on.popstate, undefined);
-  assert.equal(window.history.pushState.length, 0);
-  assert.deepEqual(posted, []);
+  assert.equal(on.click, undefined); assert.equal(on.auxclick, undefined);   // no link handling at all
   assert.equal(typeof on.message, 'function');
+  // Only locations are said, to webtmux's origins, each with a plain path (no page content).
+  assert.deepEqual(posted.map((p) => p.m), CFG.parents.map(() => ({ webtmux: 'location', how: 'load', path: '/book.html' })));
+  assert.ok(posted.every((p) => CFG.parents.includes(p.o)));
+  // A clicked in-page anchor: the page's own jump changes the hash and the script says so.
+  posted.length = 0;
+  location.hash = '#install';
+  on.hashchange();
+  assert.deepEqual(posted.filter((p) => p.o === CFG.parents[0]).map((p) => p.m), [{ webtmux: 'location', how: 'pop', path: '/book.html#install' }]);
+  posted.length = 0;
+  history.pushState(null, '', '/book.html#usage');
+  assert.deepEqual(posted.filter((p) => p.o === CFG.parents[0]).map((p) => p.m), [{ webtmux: 'location', how: 'push', path: '/book.html#usage' }]);
+});
+
+test('Fix links off: a clicked in-page anchor updates the bar and history with its #fragment', () => {
+  const win = {};
+  const service = { url: 'http://127.0.0.1:57933/', fixLinks: false };
+  const from = (how, path) => scriptMessage({ source: win, origin: 'http://127.0.0.1:57933', data: { webtmux: 'location', how, path } }, { frameWindow: win, service });
+  const hist = new AddressHistory();
+  const load = from('load', '/book.html');
+  hist.moved(load.path, load.how);
+  const jump = from('pop', '/book.html#install');
+  hist.moved(jump.path, jump.how);
+  assert.equal(hist.current, '/book.html#install');
+  assert.equal(hist.back(), '/book.html');
 });

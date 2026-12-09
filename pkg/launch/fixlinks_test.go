@@ -345,3 +345,35 @@ func TestFixLinksScriptCarriesTheSnapshotAnswer(t *testing.T) {
 		t.Fatalf("%q", body)
 	}
 }
+
+// The location-only reporter: with Fix links off the injected script still tells the page where it
+// is, in "location only" mode. It is added to HTML screens of a private service (never a public
+// one), its config says links:false with no other service's port, and its link job (click
+// handling) is guarded by that flag, so it never alters a link.
+func TestLocationOnlyModeWithFixLinksOff(t *testing.T) {
+	g := newFixRig(t)
+	g.svcs[0].FixLinks = new(bool)
+	g.m.Sync(g.svcs)
+	g.lastSent()
+	if _, body := g.screen("/"); body != wantInjected {
+		t.Fatalf("not injected with Fix links off: %q", body)
+	}
+	_, script := g.get(g.base + fixLinksPath)
+	if !strings.Contains(script, `"links":false`) || !strings.Contains(script, `"services":[]`) {
+		t.Fatalf("config must say links:false and name no service: %q", script[len(script)-200:])
+	}
+	for _, want := range []string{"webtmux: 'location'", "'hashchange'", "'popstate'", "pushState"} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("script lacks the location report %q", want)
+		}
+	}
+	// Link handling is registered only inside `if (cfg.links)`; the reporter has none.
+	i := strings.Index(script, "addEventListener('click'")
+	j := strings.LastIndex(script[:i], "if (cfg.links)")
+	if i < 0 || j < 0 || strings.Contains(script[j:i], "}") {
+		t.Fatalf("the click handler must be guarded by cfg.links")
+	}
+	if strings.Count(script, "addEventListener('click'")+strings.Count(script, "addEventListener('auxclick'") != 2 {
+		t.Fatalf("unexpected click listeners")
+	}
+}

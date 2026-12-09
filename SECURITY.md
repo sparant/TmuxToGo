@@ -147,8 +147,8 @@ forward would hand them to every app on the phone.
 - **Service script** (Fix links, item 298, and the preview picture, item 354b).
   A private service's front end adds one tag to every HTML screen of the
   service, whether or not Fix links is on (a public service's plain forward
-  adds nothing). The snapshot half of the script always runs; the link half
-  runs only with Fix links (`"fixLinks": true`, per service; off by default,
+  adds nothing). The snapshot half and the location half of the script always
+  run; the link half runs only with Fix links (`"fixLinks": true`, per service; off by default,
   offered only when the service's port here differs from its port on the
   remote), which the script's config says as `links`. The tag is
   `<script src="/__webtmux/fix-links.js">`, added to the service's HTML screens
@@ -175,13 +175,20 @@ forward would hand them to every app on the phone.
   not appear; a service whose policy refuses `data:` images (for example
   `default-src 'self'`) gets the script but no picture. It
   rewrites, with Fix links on only, a clicked link naming a configured service's remote port to the
-  local one, opens links to other hosts in a new tab (`noopener`), and posts
-  the screen's path to the webtmux page that frames it. Its configuration is
+  local one and opens links to other hosts in a new tab (`noopener`). **Location only
+  (Fix links off, the default):** the script reports the screen's own address (path, query and
+  `#fragment`, from `location`) to the webtmux page that frames it on load, `hashchange`, `popstate`,
+  `pushState` and `replaceState`, so the service's address bar shows the `#fragment` after an in-page
+  jump. In that mode it does not rewrite, block, follow or open any link (it registers no click
+  handler), reads no page content for this and sends nothing but that address; the config it
+  receives says `links:false` and lists no other service's port. The `pushState`/`replaceState`
+  wrappers call the originals unchanged and then report. Its configuration is
   the configured services' port numbers and webtmux's own two origins: no
   launch token, ticket or cookie. So a service with Fix links on learns the
   other services' port numbers (with it off the list is empty). The script posts only to webtmux's origins;
-  the page accepts a message only from that frame's window, from the
-  service's origin, with Fix links on, and only with a plain path. One message
+  the page accepts a location from that frame's window, from the
+  service's origin, for a private service with Fix links on or off, and only with a plain
+  path; a request to open another service only with Fix links on. One message
   asks webtmux to show another configured service at a path (a link between
   services, which needs that service's sign-in, kept by webtmux): the page
   acts on it only for the shown frame and, where the browser reports it, only

@@ -9,8 +9,15 @@ last navigated to: a `GET` with `Sec-Fetch-Dest` `iframe` or `document` (and mod
 answered 2xx with `text/html`. Only the path and query are kept (no cookie, header or ticket), in
 memory, until the service is removed or moves to another port. Subresources, scripts, fetches,
 non-HTML and error answers are ignored. A frame nested inside the service's own page looks the same
-to the front and is recorded too; public services (a raw forward) and in-page `pushState` changes
-are not seen.
+to the front and is recorded too; public services (a raw forward) and in-page changes (a `#fragment`
+jump, `pushState`) are not seen by the front.
+
+The page learns those in-page changes from the small script the front adds to a private service's HTML
+screens (`pkg/launch/fixlinks.js`). Even with Fix links off the script runs in location-only mode: it
+tells the page the screen's own address, including its `#fragment`, on load, `hashchange`, `popstate`,
+`pushState` and `replaceState`, so the service tab's bar follows a clicked in-page anchor. In that mode it
+changes, blocks and follows no link and reads and sends no page content. A service whose
+Content-Security-Policy refuses the script keeps the recorded address without a `#fragment`.
 
 `GET /_launcher/services/location?name=<service>&t=<token>` answers `{"name":"nb","path":"/book/a.html?x=1"}`
 (`path` is `""` before any navigation, always `""` for a public service), `404` for an unknown

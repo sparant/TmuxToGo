@@ -821,12 +821,12 @@ const ping = (port) => new Promise((resolve) => {
       if (req.url === '/__webtmux/fix-links.js') {
         scriptAsked++;
         res.writeHead(200, { 'Content-Type': 'text/javascript' });
-        return res.end(SCRIPT.replace('})(__WEBTMUX_FIX_CONFIG__);', `})(${JSON.stringify({ links: true, parents: ['http://localhost:8090'], services: [{ r: R, l: L, self: true }] })});`));
+        return res.end(SCRIPT.replace('})(__WEBTMUX_FIX_CONFIG__);', `})(${JSON.stringify({ links: answer() === true, parents: ['http://localhost:8090'], services: [{ r: R, l: L, self: true }] })});`));
       }
       if (req.headers['sec-fetch-dest'] === 'iframe') { loads++; path = req.url; }
       res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
-      res.end(`<!doctype html><head>${answer() === true ? '<script src="/__webtmux/fix-links.js"></script>' : ''}<title>fx</title></head><body>
-        <h1 id="at">${req.url}</h1><a id="remote" href="http://localhost:${R}/next">remote port link</a> <a id="off" href="https://example.invalid/doc">elsewhere</a>
+      res.end(`<!doctype html><head><script src="/__webtmux/fix-links.js"></script><title>fx</title></head><body>
+        <h1 id="at">${req.url}</h1><a id="jump" href="#install">jump</a> <h2 id="install" style="margin-top:900px">install</h2><a id="remote" href="http://localhost:${R}/next">remote port link</a> <a id="off" href="https://example.invalid/doc">elsewhere</a>
         <button id="push" onclick="history.pushState(null,'','/spa/two')">push</button></body>`);
     });
     front.listen(L, '0.0.0.0');
@@ -874,7 +874,14 @@ const ping = (port) => new Promise((resolve) => {
     const drawn = () => waitFor(async () => !!(await frameOf()?.$('#remote')), 6000);
     await drawn();
     const tags = () => frameOf().evaluate(() => document.querySelectorAll('script[src="/__webtmux/fix-links.js"]').length);
-    check('298: off by default: the screen has no script and none is asked for', (await tags()) === 0 && scriptAsked === 0 && answer() === undefined, `${await tags()} ${scriptAsked}`);
+    // Location only (Fix links off, the default): the script is there but handles no link; it just reports the address.
+    check('location-only: off by default the screen carries the one script (location only)', (await tags()) === 1 && scriptAsked > 0 && answer() === undefined, `${await tags()} ${scriptAsked}`);
+    await frameOf().click('#jump');
+    check('location-only: a clicked in-page anchor shows its #fragment in the bar, as a real browser does',
+      await waitFor(async () => (await fx()).addr === '/#install', 5000) !== null, JSON.stringify(await fx()));
+    await frameOf().evaluate(() => { history.back(); });
+    check('location-only: …and the address goes back without it', await waitFor(async () => (await fx()).addr === '/', 5000) !== null, JSON.stringify(await fx()));
+    check('location-only: …no link is rewritten or blocked', (await frameOf().evaluate(() => document.getElementById('remote').href)) === `http://localhost:${R}/next`);
     await side('.svc-fix-no', true);
     check('298: Not now is stored with the service', await waitFor(() => answer() === false, 5000) !== null, option());
     await p4.evaluate(() => window.webtmux.manager.services.model.refresh());
@@ -920,7 +927,8 @@ const ping = (port) => new Promise((resolve) => {
     check('298: the service\'s settings say the links are fixed', /Links fixed \(18190 → 18191\) ?Turn off/.test(await side('.svc-fix-set') || ''), String(await side('.svc-fix-set')));
     await side('.svc-fix-off', true);
     check('298: Turn off is stored', await waitFor(() => answer() === false, 5000) !== null, option());
-    check('298: …and the screen loads again without the script', await waitFor(async () => (await drawn()) !== null && (await tags()) === 0, 8000) !== null);
+    check('298: …and the screen loads again with the script in location-only mode (no link rewriting)', await waitFor(async () => (await drawn()) !== null && (await tags()) === 1, 8000) !== null
+      && (await frameOf().evaluate(() => document.getElementById('remote').href)) === `http://localhost:${R}/next`);
     await p4.evaluate(() => window.webtmux.manager.services.closeInstancesOf('fx'));
     await p4.close();
     front.close(); away.srv.close();

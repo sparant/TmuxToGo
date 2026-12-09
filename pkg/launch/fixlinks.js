@@ -2,11 +2,14 @@
 // service's HTML screens, only while the person has turned Fix links on for that
 // service, and serves it from the service's own origin (pkg/launch/fixlinks.go).
 //
-// It does two jobs. The link job runs only while the launcher's config says links:true
-// (Fix links on for the service); the snapshot job always runs, passively.
+// It does three jobs. The link job runs only while the launcher's config says links:true
+// (Fix links on for the service); the location job and the snapshot job always run, passively.
+// Location job: reports the page's own address (path, query, #fragment) to the frame around
+// it on load, hashchange, popstate, pushState and replaceState. It rewrites, blocks and
+// follows no link and reads no page content.
 // Link job: turns clicked links naming a configured service's port on
 // the remote machine into that service's port here; opens links to other hosts
-// outside; reports in-page address changes to the webtmux frame around it.
+// outside.
 // Snapshot job (item 354b): draws the page as a small picture for webtmux's tiles. The picture
 // READS THE PAGE'S CONTENT (its DOM, computed styles, same-origin images already
 // loaded and same-origin background images from the cache), only when the frame
@@ -94,9 +97,13 @@
     else tell({ webtmux: 'open', port: d.port, path: d.path });
   }
   var hist = w.history;
+  // Location job: always on, links on or off. It reads only the page's own address
+  // (path, query and #fragment) and tells the frame around it; it never changes,
+  // blocks or follows a link and reads no page content.
   if (cfg.links) {
-  w.addEventListener('click', onClick, false);
-  w.addEventListener('auxclick', onClick, false);
+    w.addEventListener('click', onClick, false);
+    w.addEventListener('auxclick', onClick, false);
+  }
   [['pushState', 'push'], ['replaceState', 'replace']].forEach(function (p) {
     var orig = hist[p[0]];
     if (typeof orig !== 'function') return;
@@ -109,7 +116,6 @@
   w.addEventListener('popstate', function () { report('pop'); });
   w.addEventListener('hashchange', function () { report('pop'); });
   report('load');
-  }
 
   // ---- Snapshot (item 354b) ------------------------------------------------
   // The page's current state as a small jpeg, drawn through an SVG foreignObject
