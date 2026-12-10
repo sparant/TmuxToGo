@@ -1,6 +1,6 @@
 # plan-tmuxtogo-rename — webtmux and webtmux-ios become TmuxToGo everywhere, as if it had always been the name
 
-**Status:** IN PROGRESS — 2 of 9 tasks — 2026-12-09
+**Status:** IN PROGRESS — 4 of 9 tasks — 2026-12-09
 **Kind:** master
 **ETA:** T+3d 17h 20m (work 2h 50m, wait 3d 14h 30m; range T+3d–T+7d); launch: 2026-12-09 23:45
 **Re-plan trigger:** the orchestrator stops for the operator, options costed, when any subplan's landing fails twice, when task 0.1 finds an unmerged branch, or when the P50 end moves later than T+7d.
@@ -52,7 +52,7 @@ is created once with its final bundle id.
 
 ## Next
 
-1.1: start 01 (the rename tool). Nothing to wait on. 2026-12-09.
+1.3: start 04 once 02 has landed (02 in progress). 2026-12-10.
 
 ## Dependencies
 
@@ -80,8 +80,8 @@ Stop if creation fails. Each subplan declares its own worktree.
 
 | Plan | Status | Depends on | ETA | Next |
 |---|---|---|---|---|
-| `/workspace/scripts/plan-tmuxtogo-rename-01-tool.md` | NOT STARTED | — | T+5h | 0.1 |
-| `/workspace/webtmux/plan-tmuxtogo-rename-02-server.md` | NOT STARTED | 01 | T+12h | 0.1 |
+| `/workspace/scripts/plan-tmuxtogo-rename-01-tool.md` | COMPLETE | — | T+5h | — |
+| `/workspace/webtmux/plan-tmuxtogo-rename-02-server.md` | IN PROGRESS | 01 | T+12h | 1.1 |
 | `/workspace/scripts/plan-tmuxtogo-rename-04-tooling.md` | NOT STARTED | 02 | T+1d 17h 20m | 0.1 |
 | `/workspace/webtmux/plan-tmuxtogo-rename-05-public.md` | NOT STARTED | 04 | T+2d 15h 20m | 0.1 |
 | `/workspace/webtmux-ios/plan-tmuxtogo-rename-03-app.md` | NOT STARTED | 04; its task 4.1 on 05 task 2.3 | T+2d 12h 20m | 0.1 |
@@ -110,8 +110,8 @@ Paths are today's; after 04 the webtmux and webtmux-ios files live under `/works
 
 ### Phase 1 — Run the subplans (sonnet; ends T+3d 16h 50m)
 
-- [ ] 1.1 (P0, work 20m, T+30m) Start 01 (0.2 runs beside it).
-- [ ] 1.2 (P0, work 20m, T+12h) Start 02 after 01.
+- [x] 1.1 (P0, work 20m, T+30m) Start 01 (0.2 runs beside it). Actual: 01 landed T+15m after start (scripts 6caa7bb).
+- [x] 1.2 (P0, work 20m, T+12h) Start 02 after 01. Started 2026-12-10 00:10.
 - [ ] 1.3 (P0, work 20m, T+1d 17h 20m) Start 04 after 02 has landed; move this master's worktree with the folders (`git worktree repair`).
 - [ ] 1.4 (P0, work 20m, T+1d 17h 20m) Start 05 and 03 side by side after 04; 03's last task waits on 05's release.
 - [ ] 1.5 (P0, work 20m, T+2d 15h 20m) Start 06 after 03 and 05 have landed.
@@ -142,6 +142,7 @@ Paths are today's; after 04 the webtmux and webtmux-ios files live under `/works
 
 ## Status log
 
+- 2026-12-10 00:10: 01 COMPLETE (614 prefix tokens kept, 8 dropped; dry-run within 1.5% of census on files and paths); 02 started.
 - 2026-12-09 23:45: launched; 0.1 (no unmerged branches) and 0.2 (freeze guard, `.freeze` in both repos) done.
 - 2026-12-09: user froze the project until the rename is complete; guard added as task 0.2.
 - 2026-12-09: freeze phase dropped (no unmerged branches or worktrees left after the user's cleanup); migration dropped (user: first release, no existing clients); `--carry` dropped from the tool.
