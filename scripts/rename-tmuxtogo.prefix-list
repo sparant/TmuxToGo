@@ -3,7 +3,7 @@
 # Read by rename-tmuxtogo.sh (rewrites each `keep` token to its new form) and by name-lint.sh (fails on
 # the old form of each `keep` token). `drop` tokens are not ours to rename and are left alone by both.
 # A token is a maximal run of [A-Za-z0-9_@-]; a candidate is one whose run starts (after _ @ -) with
-# wt/WT/Wt, or has an inner camel hump Wt[A-Z]. Matching is exact and case-sensitive.
+# wt/WT/Wt, has an inner camel hump Wt[A-Z], or an inner -wt- / _wt_ segment. Matching is exact and case-sensitive.
 #
 # Generated 2026-12-09 by `rename-tmuxtogo.sh --census /workspace/webtmux /workspace/webtmux-ios`
 # (local-main / master, vendored code and the allowlist excluded), then reviewed token by token in
@@ -633,3 +633,22 @@ keep	wttb	ttgtb	1	tmux buffer name in our touch-actions driver (first seen webtm
 keep	wtui-control-exec	ttgui-control-exec	1	iOS VM lane name of our UI-test control server (first seen webtmux-ios:scripts/ui-tests-control.py)
 keep	wt-c-ffffff	ttg-c-ffffff	0	mapping.md rule 5 example row; no tracked occurrence outside the allowlist
 keep	wt-host	ttg-host	0	mapping.md rule 5 example row; no tracked occurrence outside the allowlist
+keep	data-wt-blocked	data-ttg-blocked	21	HTML data attribute in our page (added 2026-12-10: the candidate rule only looks at a run's start, so data-wt-* was missed)
+keep	data-wt-drag-ghost	data-ttg-drag-ghost	2	HTML data attribute in our page (added 2026-12-10: the candidate rule only looks at a run's start, so data-wt-* was missed)
+keep	data-wt-find-keep	data-ttg-find-keep	11	HTML data attribute in our page (added 2026-12-10: the candidate rule only looks at a run's start, so data-wt-* was missed)
+keep	data-wt-full-blocked	data-ttg-full-blocked	8	HTML data attribute in our page (added 2026-12-10: the candidate rule only looks at a run's start, so data-wt-* was missed)
+keep	data-wt-hosted	data-ttg-hosted	26	HTML data attribute in our page (added 2026-12-10: the candidate rule only looks at a run's start, so data-wt-* was missed)
+keep	data-wt-hwkbd	data-ttg-hwkbd	6	HTML data attribute in our page (added 2026-12-10: the candidate rule only looks at a run's start, so data-wt-* was missed)
+keep	data-wt-imenu	data-ttg-imenu	11	HTML data attribute in our page (added 2026-12-10: the candidate rule only looks at a run's start, so data-wt-* was missed)
+keep	data-wt-lift	data-ttg-lift	15	HTML data attribute in our page (added 2026-12-10: the candidate rule only looks at a run's start, so data-wt-* was missed)
+keep	data-wt-lift-form	data-ttg-lift-form	8	HTML data attribute in our page (added 2026-12-10: the candidate rule only looks at a run's start, so data-wt-* was missed)
+keep	data-wt-lift-note	data-ttg-lift-note	7	HTML data attribute in our page (added 2026-12-10: the candidate rule only looks at a run's start, so data-wt-* was missed)
+keep	data-wt-panel	data-ttg-panel	16	HTML data attribute in our page (added 2026-12-10: the candidate rule only looks at a run's start, so data-wt-* was missed)
+keep	data-wt-panel-full	data-ttg-panel-full	4	HTML data attribute in our page (added 2026-12-10: the candidate rule only looks at a run's start, so data-wt-* was missed)
+keep	data-wt-panel-region	data-ttg-panel-region	20	HTML data attribute in our page (added 2026-12-10: the candidate rule only looks at a run's start, so data-wt-* was missed)
+keep	data-wt-scrub-scroller	data-ttg-scrub-scroller	1	HTML data attribute in our page (added 2026-12-10: the candidate rule only looks at a run's start, so data-wt-* was missed)
+keep	data-wt-swipe-skip	data-ttg-swipe-skip	2	HTML data attribute in our page (added 2026-12-10: the candidate rule only looks at a run's start, so data-wt-* was missed)
+keep	data-wt-toolbar-hidden	data-ttg-toolbar-hidden	15	HTML data attribute in our page (added 2026-12-10: the candidate rule only looks at a run's start, so data-wt-* was missed)
+keep	data-wt-toolbar-panel	data-ttg-toolbar-panel	15	HTML data attribute in our page (added 2026-12-10: the candidate rule only looks at a run's start, so data-wt-* was missed)
+keep	data-wt-toolform	data-ttg-toolform	12	HTML data attribute in our page (added 2026-12-10: the candidate rule only looks at a run's start, so data-wt-* was missed)
+keep	launchers-that-own-the-light-wt_stoplight_delegates	launchers-that-own-the-light-ttg_stoplight_delegates	1	Markdown heading anchor for WT_STOPLIGHT_DELEGATES (added 2026-12-10 with the inner-segment rule)

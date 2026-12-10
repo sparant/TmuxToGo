@@ -68,6 +68,7 @@ BINEXT = {".png", ".jpg", ".jpeg", ".gif", ".ico", ".icns", ".ai", ".pdf", ".psd
 RUN = re.compile(r"[A-Za-z0-9_@-]+")
 HUMP_START = re.compile(r"^([_@-]*)(wt|WT|Wt)")
 HUMP_INNER = re.compile(r"(?<=[a-z0-9])Wt(?=[A-Z])")
+HUMP_SEG = re.compile(r"(?<=[A-Za-z0-9])[-_](wt|WT)[-_]")   # an inner segment, e.g. data-wt-hosted
 
 def load_allow(paths):
     globs, lines = list(DEFAULT_ALLOW), set()
@@ -105,7 +106,7 @@ def tokens(text):
         s, tok = m.start(), m.group(0)
         if s > 0 and text[s - 1] == "\\" and tok[0] in "ntr" and len(tok) > 1:
             s += 1; tok = tok[1:]
-        if HUMP_START.match(tok) or HUMP_INNER.search(tok):
+        if HUMP_START.match(tok) or HUMP_INNER.search(tok) or HUMP_SEG.search(tok):
             yield s, s + len(tok), tok
 
 def rules14(t):
