@@ -267,7 +267,7 @@ const REGION = { ...HOSTED, panelRegion: { x: 0, y: 360, width: 382, height: 318
 const startProbe = (page) => page.evaluate(() => {
   const app = document.getElementById('app');
   const root = document.documentElement;
-  const snap = () => `${Math.round(app.getBoundingClientRect().height)}|${root.getAttribute('data-wt-panel') ?? 'null'}`;
+  const snap = () => `${Math.round(app.getBoundingClientRect().height)}|${root.getAttribute('data-ttg-panel') ?? 'null'}`;
   window.__probe = [snap()];
   const rec = () => { const st = snap(); if (st !== window.__probe.at(-1)) window.__probe.push(st); };
   window.__probeRO?.disconnect();

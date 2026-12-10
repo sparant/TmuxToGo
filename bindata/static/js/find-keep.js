@@ -98,11 +98,11 @@ export function createFindKeep({ win = globalThis } = {}) {
   const paint = () => {
     if (!root?.style) return;
     if (on) {
-      root.setAttribute?.('data-wt-find-keep', '');
+      root.setAttribute?.('data-ttg-find-keep', '');
       root.style.setProperty('--ttg-find-pan-x', `${Math.round(pan.x * 100) / 100}px`);
       root.style.setProperty('--ttg-find-pan-y', `${Math.round(pan.y * 100) / 100}px`);
     } else {
-      root.removeAttribute?.('data-wt-find-keep');
+      root.removeAttribute?.('data-ttg-find-keep');
       root.style.removeProperty?.('--ttg-find-pan-x');
       root.style.removeProperty?.('--ttg-find-pan-y');
     }

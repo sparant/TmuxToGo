@@ -155,7 +155,7 @@ const tabPt = (page, i) => page.evaluate((i) => {
 const sbScroller = (page) => page.evaluate(() => {
   const sr = window.splitManager.sidebar.shadowRoot;
   for (let n = sr.querySelector('.window-tab'); n; n = n.parentNode || n.host) {
-    if (n.nodeType === 1 && n.scrollHeight - n.clientHeight > 1 && /auto|scroll/.test(getComputedStyle(n).overflowY)) { n.setAttribute('data-wt-scrub-scroller', ''); return { top: n.scrollTop, over: n.scrollHeight - n.clientHeight }; }
+    if (n.nodeType === 1 && n.scrollHeight - n.clientHeight > 1 && /auto|scroll/.test(getComputedStyle(n).overflowY)) { n.setAttribute('data-ttg-scrub-scroller', ''); return { top: n.scrollTop, over: n.scrollHeight - n.clientHeight }; }
   }
   return null;
 });

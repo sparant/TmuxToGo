@@ -5,7 +5,7 @@
 // (left = cursor x). When the cursor is at the far right of a wide terminal and the
 // viewport then narrows (the Duo folded from 951 pt to 457 pt), or focus lands there,
 // WebKit scrolls the scroll view to bring the caret into view, bypassing overflow:hidden.
-// The hosted page (html[data-wt-hosted]) pins that textarea inside the viewport.
+// The hosted page (html[data-ttg-hosted]) pins that textarea inside the viewport.
 //
 // Steps, hosted and with touch: wide viewport (1400x860), cursor to the last column,
 // focus the terminal, shrink to 402x874; also a textarea forced far right (left: 1300px)
@@ -33,7 +33,7 @@ const probe = (page) => page.evaluate(() => {
   const r = ta.getBoundingClientRect();
   return { sl: document.scrollingElement.scrollLeft, sx: window.scrollX, vv: window.visualViewport.offsetLeft,
     left: Math.round(r.left), right: Math.round(r.right), iw: window.innerWidth,
-    hosted: document.documentElement.hasAttribute('data-wt-hosted') };
+    hosted: document.documentElement.hasAttribute('data-ttg-hosted') };
 });
 async function assertClean(page, label) {
   const p = await probe(page);

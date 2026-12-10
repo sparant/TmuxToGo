@@ -223,7 +223,7 @@ export function layoutVars(layout) {
 }
 
 // The CSS variables for a toolbar row drawn at the top of the panel region
-// (layout.toolbar; index.html applies them under html[data-wt-toolbar-panel]). Null
+// (layout.toolbar; index.html applies them under html[data-ttg-toolbar-panel]). Null
 // when the toolbar is with the terminals. The panel's bottom is `panelBottom` (the
 // region's, for the menus that hang under the row).
 //   --ttg-bar-x/y/w/h   the row's rectangle
@@ -394,7 +394,7 @@ export function blockedLayout(viewport, base, blocked, { toolbarH = 44, minBarFr
 }
 
 // The CSS a blocked layout puts on the root element while it is active (all removed
-// otherwise; index.html applies the --ttg-blk-* ones only under html[data-wt-blocked]).
+// otherwise; index.html applies the --ttg-blk-* ones only under html[data-ttg-blocked]).
 //   --ttg-host-inset-*  floating chrome keeps inside the terminal area: left, right and
 //                      bottom are its distances from the viewport's edges; top is its
 //                      top less the toolbar height, because everything that hangs

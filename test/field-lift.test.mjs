@@ -55,7 +55,7 @@ function el(tag, { type = '', cls = [], overflowY = 'visible', parent = null, ow
     style: { paddingBottom: '', transition: '' }, scrollTop: 0, scrollHeight: 0, clientHeight: 0,
     _overflowY: overflowY, _rect: rect, _own: own,
     getAttribute: (n) => (n === 'type' ? type : null),
-    closest(sel) { for (let n = this; n; n = n.parentNode) if (sel === '[data-wt-lift="own"]' && n._own) return n; return null; },
+    closest(sel) { for (let n = this; n; n = n.parentNode) if (sel === '[data-ttg-lift="own"]' && n._own) return n; return null; },
     getBoundingClientRect() { return this._rect; },
   };
   return e;
@@ -158,11 +158,11 @@ test('installFieldLift: an answer shown under the focused field is brought above
   const { sb, field } = sidebar();
   const f = field(300);
   const form = el('div', { parent: sb });
-  form.closest = (sel) => (sel === '[data-wt-lift-form]' ? form : null);
-  f.closest = (sel) => (sel === '[data-wt-lift-form]' ? form : null);
+  form.closest = (sel) => (sel === '[data-ttg-lift-form]' ? form : null);
+  f.closest = (sel) => (sel === '[data-ttg-lift-form]' ? form : null);
   let noteOn = false;
   const note = { getBoundingClientRect: () => ({ top: 420 - sb.scrollTop, bottom: 440 - sb.scrollTop }) };
-  form.querySelector = (sel) => (sel === '[data-wt-lift-note]' && noteOn ? note : null);
+  form.querySelector = (sel) => (sel === '[data-ttg-lift-note]' && noteOn ? note : null);
   const h = harness({ insets: { bottom: 300 } });
   h.fire('focusin', { target: f });
   assert.equal(sb.scrollTop, 0, 'the field is above the keyboard: nothing moves');

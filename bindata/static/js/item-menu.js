@@ -229,7 +229,7 @@ export class ItemMenu {
   _ensureLayer() {
     if (this._layer?.isConnected) return this._layer;
     const el = document.createElement('div');
-    el.setAttribute('data-wt-imenu', '');
+    el.setAttribute('data-ttg-imenu', '');
     const root = el.attachShadow({ mode: 'open' });
     root.innerHTML = `<style>${LAYER_CSS}</style><div class="layer"><div class="scrim"></div><div class="panel" role="menu"></div></div>`;
     document.body.appendChild(el);

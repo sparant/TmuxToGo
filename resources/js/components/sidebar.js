@@ -62,8 +62,8 @@ const REVEAL_TRIES = 20;
 // a floor on how long you get, not a ceiling.
 const PEEK_MS = 3200;
 
-// In a native host's web view (host-bridge.js marks <html data-wt-hosted>).
-const hostedPage = () => { try { return document.documentElement.hasAttribute('data-wt-hosted'); } catch (e) { return false; } };
+// In a native host's web view (host-bridge.js marks <html data-ttg-hosted>).
+const hostedPage = () => { try { return document.documentElement.hasAttribute('data-ttg-hosted'); } catch (e) { return false; } };
 
 class TmuxToGoSidebar extends LitElement {
   static properties = {
@@ -2065,7 +2065,7 @@ class TmuxToGoSidebar extends LitElement {
           ? html`
             <input
               class="session-edit"
-              data-wt-lift="own"
+              data-ttg-lift="own"
               .value=${sess.name}
               @keydown=${(e) => this.onSessionRenameKey(e, sess.name)}
               @paste=${(e) => this.onNamePaste(e)}
@@ -2300,7 +2300,7 @@ class TmuxToGoSidebar extends LitElement {
             ? html`
           <input
             class="session-edit tree-edit"
-            data-wt-lift="own"
+            data-ttg-lift="own"
             .value=${node.name}
             @keydown=${(e) => this.onSessionRenameKey(e, node.name)}
             @paste=${(e) => this.onNamePaste(e)}
@@ -2384,7 +2384,7 @@ class TmuxToGoSidebar extends LitElement {
           ? html`
         <input
           class="window-edit"
-          data-wt-lift="own"
+          data-ttg-lift="own"
           .value=${win.name || ''}
           @keydown=${(e) => this.onRenameKey(e, win.id)}
           @paste=${(e) => this.onNamePaste(e)}

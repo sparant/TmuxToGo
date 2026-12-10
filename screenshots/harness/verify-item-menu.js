@@ -151,7 +151,7 @@ const helpers = () => {
     },
     // The open menu (any component's), judged.
     judge() {
-      const layer = [...document.querySelectorAll('[data-wt-imenu]')].find((l) => l.classList.contains('show'));
+      const layer = [...document.querySelectorAll('[data-ttg-imenu]')].find((l) => l.classList.contains('show'));
       if (!layer) return null;
       const panel = layer.shadowRoot.querySelector('.panel');
       const { area, blocked } = this.area();
@@ -306,7 +306,7 @@ async function renameCheck(browser) {
   if (more) await tap(cdp, more);
   await sleep(450);
   const at = await page.evaluate(() => {
-    const layer = [...document.querySelectorAll('[data-wt-imenu]')].find((l) => l.classList.contains('show'));
+    const layer = [...document.querySelectorAll('[data-ttg-imenu]')].find((l) => l.classList.contains('show'));
     const b = layer && [...layer.shadowRoot.querySelectorAll('.item')].find((x) => x.querySelector('.label').textContent === 'Rename');
     const r = b?.getBoundingClientRect();
     return r ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), icon: !!b.querySelector('.icon svg') } : null;

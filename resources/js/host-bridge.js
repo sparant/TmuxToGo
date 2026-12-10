@@ -978,16 +978,16 @@ export function createHostBridge({
     const on = profile.panelFull === true;
     if (manager?.pip) manager.pip.full = on;
     try {
-      if (on) root?.setAttribute?.('data-wt-panel-full', '');
-      else root?.removeAttribute?.('data-wt-panel-full');
+      if (on) root?.setAttribute?.('data-ttg-panel-full', '');
+      else root?.removeAttribute?.('data-ttg-panel-full');
       // The box the full-screen panels fill (full-panels.js fullBox): the profile's own
       // insets and blocked rectangles, which the terminal-area variables do not carry.
       if (on) {
         for (const s of SIDES) root?.style?.setProperty?.(`--ttg-full-inset-${s}`, `${profile.insets[s]}px`);
-        root?.setAttribute?.('data-wt-full-blocked', JSON.stringify(profile.blocked || []));
+        root?.setAttribute?.('data-ttg-full-blocked', JSON.stringify(profile.blocked || []));
       } else if (fullOn) {
         for (const s of SIDES) root?.style?.removeProperty?.(`--ttg-full-inset-${s}`);
-        root?.removeAttribute?.('data-wt-full-blocked');
+        root?.removeAttribute?.('data-ttg-full-blocked');
       }
     } catch { /* no DOM */ }
     fullOn = on;
@@ -1033,7 +1033,7 @@ export function createHostBridge({
       }
     }
     // Set before the components get the profile, so their re-render reads it (key-hints.js).
-    try { root?.toggleAttribute?.('data-wt-hwkbd', profile.hardwareKeyboard === true); } catch { /* no DOM */ }
+    try { root?.toggleAttribute?.('data-ttg-hwkbd', profile.hardwareKeyboard === true); } catch { /* no DOM */ }
     if (manager?.toolbar) manager.toolbar.hostProfile = profile;
     // Exposé over the whole screen keeps clear of the blocked rectangles (_placeClear).
     if (manager?.expose) manager.expose.hostProfile = profile;
@@ -2025,7 +2025,7 @@ export function installHostBridge(win = globalThis) {
   const raf = typeof win.requestAnimationFrame === 'function' ? win.requestAnimationFrame.bind(win) : null;
   // Hosted: the page's edges a host keeps for itself (insets, a home indicator, room
   // beside its own controls) take the terminal's colour, not the toolbar's (index.html).
-  try { win.document?.documentElement?.setAttribute('data-wt-hosted', ''); } catch { /* no DOM */ }
+  try { win.document?.documentElement?.setAttribute('data-ttg-hosted', ''); } catch { /* no DOM */ }
   // Driven (link-driven.js): the host's ladder recovers the sockets, the page does not.
   setDriven(win.__tmuxToGoHostInit?.driven === true);
   const bridge = createHostBridge({

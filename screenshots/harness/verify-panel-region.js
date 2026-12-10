@@ -192,7 +192,7 @@ const terms = (page) => page.evaluate(() => {
     host: hr && getComputedStyle(host).display !== 'none' ? R(hr) : null,
     marker: window.__marker || null,
     sameTerm: window.__term === t,
-    attr: document.documentElement.getAttribute('data-wt-panel-region'),
+    attr: document.documentElement.getAttribute('data-ttg-panel-region'),
   };
 });
 

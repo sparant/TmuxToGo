@@ -51,7 +51,7 @@ test('no region: the insets go out as they are, nothing else happens', () => {
   ph.attach(m, () => {});
   assert.equal(vars['--ttg-host-inset-top'], '5px');
   assert.equal(vars['--ttg-host-inset-bottom'], '34px');
-  assert.equal(attrs['data-wt-panel-region'], undefined);
+  assert.equal(attrs['data-ttg-panel-region'], undefined);
   assert.equal(body.children.length, 0);
   assert.equal(ph.panel, null);
   assert.equal(ph.show('sidebar'), false);
@@ -68,8 +68,8 @@ test('a region: widened insets, the host element, panels in region placement, no
   ph.attach(m, () => { changes++; });
   assert.equal(vars['--ttg-host-inset-bottom'], '480px');
   assert.equal(vars['--ttg-panel-y'], '481px');
-  assert.equal(attrs['data-wt-panel-region'], 'bottom');
-  assert.equal(attrs['data-wt-panel'], 'none');
+  assert.equal(attrs['data-ttg-panel-region'], 'bottom');
+  assert.equal(attrs['data-ttg-panel'], 'none');
   assert.equal(body.children[0].id, 'ttg-panel-host');
   assert.equal(ph.panel, 'none');
   assert.ok(changes >= 1);
@@ -97,7 +97,7 @@ test('showPanel: one panel at a time, each replacing the last', () => {
   assert.equal(m.expose.open, true);
   assert.equal(m.pip.placement, 'parked');
   assert.equal(ph.panel, 'expose');
-  assert.equal(attrs['data-wt-panel'], 'expose');
+  assert.equal(attrs['data-ttg-panel'], 'expose');
   assert.equal(ph.show('preview'), true);
   assert.equal(m.expose.open, false);
   assert.equal(m.pip.hidden, true, 'showing the preview in the region leaves its hidden flag alone');
@@ -168,8 +168,8 @@ test('the region going puts every panel back as it was, and coming back resizes'
   assert.equal(vars['--ttg-panel-y'], '600px');
   ph.apply(NONE);
   assert.equal(ph.panel, null);
-  assert.equal(attrs['data-wt-panel-region'], undefined);
-  assert.equal(attrs['data-wt-panel'], undefined);
+  assert.equal(attrs['data-ttg-panel-region'], undefined);
+  assert.equal(attrs['data-ttg-panel'], undefined);
   assert.equal(vars['--ttg-host-inset-bottom'], '0px');
   assert.equal(m.sidebar.region, false);
   assert.equal(m.sidebar.collapsed, false, 'the sidebar is open again');
@@ -259,14 +259,14 @@ test('blocked: the camera moves the toolbar beside it and the terminals under it
   const ph = createPanelHost({ win });
   ph.apply({ ...NONE, blocked: [{ x: 382, y: 0, width: 84, height: 82 }] });
   ph.attach(fakeManager(win), () => {});
-  assert.equal(attrs['data-wt-blocked'], '');
+  assert.equal(attrs['data-ttg-blocked'], '');
   assert.equal(vars['--ttg-toolbar-h'], '82px');
   assert.equal(vars['--ttg-blk-bar-right'], '84px');
   assert.equal(vars['--ttg-host-inset-top'], '0px', 'hung under the 82 px toolbar: at 82');
   assert.deepEqual(ph.echo.terminal, { x: 0, y: 82, width: 466, height: 480 });
   assert.deepEqual(ph.echo.toolbar, { x: 0, y: 0, width: 382, height: 82 });
   ph.apply({ ...NONE, blocked: [] });
-  assert.equal(attrs['data-wt-blocked'], undefined);
+  assert.equal(attrs['data-ttg-blocked'], undefined);
   assert.equal(Object.keys(vars).some((k) => k.startsWith('--ttg-blk-') || k === '--ttg-toolbar-h'), false);
   assert.equal(vars['--ttg-host-inset-top'], '0px');
 });
@@ -305,7 +305,7 @@ test('toolbarPlace panel: the row variables and attribute while the region is sh
   const m = fakeManager(win);
   ph.apply({ ...BOOK, toolbarPlace: 'panel' });
   ph.attach(m, () => {});
-  assert.equal(attrs['data-wt-toolbar-panel'], '');
+  assert.equal(attrs['data-ttg-toolbar-panel'], '');
   assert.equal(vars['--ttg-bar-y'], '481px');
   assert.equal(vars['--ttg-bar-h'], '44px');
   assert.equal(vars['--ttg-toolbar-h'], '0px');
@@ -315,14 +315,14 @@ test('toolbarPlace panel: the row variables and attribute while the region is sh
   assert.deepEqual(ph.echo.panel, { x: 0, y: 525, width: 669, height: 426 });
   // The field going (the same region): the row goes back to the terminals.
   ph.apply(BOOK);
-  assert.equal(attrs['data-wt-toolbar-panel'], undefined);
+  assert.equal(attrs['data-ttg-toolbar-panel'], undefined);
   for (const k of ['--ttg-bar-x', '--ttg-bar-y', '--ttg-bar-w', '--ttg-bar-h', '--ttg-toolbar-h', '--ttg-tray-top']) assert.equal(vars[k], undefined, k);
   assert.equal(vars['--ttg-panel-y'], '481px');
   // …and the region going takes it away too.
   ph.apply({ ...BOOK, toolbarPlace: 'panel' });
-  assert.equal(attrs['data-wt-toolbar-panel'], '');
+  assert.equal(attrs['data-ttg-toolbar-panel'], '');
   ph.apply({ ...NONE, toolbarPlace: 'panel' });
-  assert.equal(attrs['data-wt-toolbar-panel'], undefined);
+  assert.equal(attrs['data-ttg-toolbar-panel'], undefined);
   assert.equal(vars['--ttg-toolbar-h'], undefined);
 });
 
@@ -331,11 +331,11 @@ test('toolbarPlace panel with blocked rectangles on the terminal side: no toolba
   const ph = createPanelHost({ win });
   ph.apply({ ...BOOK, toolbarPlace: 'panel', blocked: [{ x: 525, y: 0, width: 144, height: 82 }] });
   ph.attach(fakeManager(win), () => {});
-  assert.equal(attrs['data-wt-blocked'], '');
+  assert.equal(attrs['data-ttg-blocked'], '');
   assert.equal(vars['--ttg-toolbar-h'], '0px');
   assert.deepEqual(ph.echo.terminal, { x: 0, y: 82, width: 669, height: 389 });
   ph.apply({ ...BOOK, toolbarPlace: 'panel' });
-  assert.equal(attrs['data-wt-blocked'], undefined);
+  assert.equal(attrs['data-ttg-blocked'], undefined);
   assert.equal(vars['--ttg-toolbar-h'], '0px', 'still the row in the region');
 });
 
@@ -408,22 +408,22 @@ test('toolbarHidden: the attribute and a zero toolbar height wherever the row wo
   const ph = createPanelHost({ win });
   ph.apply({ ...NONE, toolbarHidden: true });
   ph.attach(fakeManager(win), () => {});
-  assert.equal(attrs['data-wt-toolbar-hidden'], '');
+  assert.equal(attrs['data-ttg-toolbar-hidden'], '');
   assert.equal(vars['--ttg-toolbar-h'], '0px');
   assert.equal(ph.echo.toolbar, null);
   assert.deepEqual(ph.echo.terminal, { x: 0, y: 0, width: 669, height: 951 }, 'the terminals take the row\'s height');
   ph.apply(NONE);
-  assert.equal(attrs['data-wt-toolbar-hidden'], undefined);
+  assert.equal(attrs['data-ttg-toolbar-hidden'], undefined);
   assert.equal(vars['--ttg-toolbar-h'], undefined, 'back to index.html\'s 44px');
   assert.deepEqual(ph.echo.toolbar, { x: 0, y: 0, width: 669, height: 44 });
   // In the region (toolbarPlace panel): no row at the region's top, the panel whole.
   ph.apply({ ...BOOK, toolbarPlace: 'panel', toolbarHidden: true });
-  assert.equal(attrs['data-wt-toolbar-panel'], undefined);
-  assert.equal(attrs['data-wt-toolbar-hidden'], '');
+  assert.equal(attrs['data-ttg-toolbar-panel'], undefined);
+  assert.equal(attrs['data-ttg-toolbar-hidden'], '');
   assert.deepEqual(ph.echo.panel, BOOK.panelRegion);
   assert.equal(vars['--ttg-toolbar-h'], '0px');
   ph.apply({ ...BOOK, toolbarPlace: 'panel' });
-  assert.equal(attrs['data-wt-toolbar-hidden'], undefined);
+  assert.equal(attrs['data-ttg-toolbar-hidden'], undefined);
   assert.equal(vars['--ttg-toolbar-h'], '0px', 'the row in the region again');
   // With blocked rectangles the rule runs with no row.
   ph.apply({ ...NONE, toolbarHidden: true, blocked: [{ x: 585, y: 0, width: 84, height: 82 }] });

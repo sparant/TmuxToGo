@@ -11,7 +11,7 @@
 // (rename-lift.js keyboardTop), with room added at the box's end when it cannot scroll so far.
 // Again on every new profile ('tmuxtogo-full-layout') while the field has focus, and for each
 // field focus moves to. A form may mark an answer under its fields (an error the save was refused
-// with): the form carries data-wt-lift-form, the answer data-wt-lift-note, and when the answer
+// with): the form carries data-ttg-lift-form, the answer data-ttg-lift-note, and when the answer
 // appears the form dispatches 'tmuxtogo-lift-note' on the window: the box is then scrolled so
 // the focused field down to the answer sits above the keyboard (item 312: Return seemed to do
 // nothing, the reason sat under the keyboard). The room goes when focus leaves the box's fields. No timers.
@@ -22,7 +22,7 @@
 // press's click, when its target is already decided.
 //
 // Without a host (no profile) nothing is done: a desktop page is unchanged. Fields kept
-// in view another way carry data-wt-lift="own": the sidebar's renames (windows, sessions,
+// in view another way carry data-ttg-lift="own": the sidebar's renames (windows, sessions,
 // captures: sidebar.js _liftRename) and Exposé's filter (the host moves its panel above the
 // keyboard: panelOverlay).
 //
@@ -73,7 +73,7 @@ export function scrollBoxOf(el, getStyle = globalThis.getComputedStyle) {
 
 // A field that is lifted here: a text field, not one that lifts itself.
 export function liftable(el) {
-  return isTextField(el) && !el.closest?.('[data-wt-lift="own"]');
+  return isTextField(el) && !el.closest?.('[data-ttg-lift="own"]');
 }
 
 /**
@@ -110,7 +110,7 @@ export function installFieldLift(profile, { win = globalThis.window, doc = globa
     const top = b.top + (parseFloat(win.getComputedStyle(box).scrollPaddingTop) || 0);
     const r = el.getBoundingClientRect();
     // An answer the form shows under its fields stays in view with the field (item 312).
-    const note = el.closest?.('[data-wt-lift-form]')?.querySelector?.('[data-wt-lift-note]');
+    const note = el.closest?.('[data-ttg-lift-form]')?.querySelector?.('[data-ttg-lift-note]');
     const nb = note ? note.getBoundingClientRect().bottom : r.bottom;
     const { scroll, pad } = fieldLift({ field: { top: r.top, bottom: Math.max(r.bottom, nb) }, kbTop,
       box: { top, scrollTop: box.scrollTop, scrollHeight: box.scrollHeight, clientHeight: box.clientHeight } });

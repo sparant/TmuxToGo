@@ -285,7 +285,7 @@ Code: `resources/js/panel-region.js` (`regionLayout`'s `overlay`, `keep`),
 - *Typical use*: on `inputTarget: field` with a panel shown, send the top half's rectangle
   with `panelOverlay: true`; on `inputTarget: terminal`, send the bottom half again without
   it.
-- *Leaving the field* (hosted, `html[data-wt-hosted]`): Enter in Exposé's filter picks the
+- *Leaving the field* (hosted, `html[data-ttg-hosted]`): Enter in Exposé's filter picks the
   cursor's (or the first) tile as before and leaves the field — also with no tile to pick;
   Escape clears a filter and leaves the field in one press (then, empty, it hands the keys
   back as before). In the windows sidebar Enter accepts the window as before and hands the

@@ -91,7 +91,7 @@ export function textKeys(text, max = 64) {
 // what #app and the terminal are laid out in) inside the host's insets, and kept off
 // every blocked rectangle (a camera housing) by cutting the box back from the nearer
 // of its top and bottom edges. The insets and rectangles are the PROFILE's (set on the
-// root by the host bridge as --ttg-full-inset-* and data-wt-full-blocked), not the
+// root by the host bridge as --ttg-full-inset-* and data-ttg-full-blocked), not the
 // --ttg-host-inset-* variables, which blocked rectangles redefine for the terminal area
 // (with the side bar swiped away they put the list's top 38 px down, under the camera).
 export function fullBox({ width = 0, height = 0, insets = {}, blocked = [] } = {}) {
@@ -132,7 +132,7 @@ export function containerOffset(parent, getStyle) {
 export function fullBoxInputs(doc) {
   const root = doc?.documentElement;
   let blocked = [];
-  try { blocked = JSON.parse(root?.getAttribute('data-wt-full-blocked') || '[]'); } catch (e) { blocked = []; }
+  try { blocked = JSON.parse(root?.getAttribute('data-ttg-full-blocked') || '[]'); } catch (e) { blocked = []; }
   const v = (k) => parseFloat(root?.style?.getPropertyValue(k)) || 0;
   return {
     width: root?.clientWidth || 0, height: root?.clientHeight || 0,

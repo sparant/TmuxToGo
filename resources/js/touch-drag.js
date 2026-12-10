@@ -98,7 +98,7 @@ export function startTouchDrag(source, down, { onEnd = () => {} } = {}) {
   // The ghost: a copy of the item's box and words, under the finger.
   const r = source.getBoundingClientRect();
   const ghost = document.createElement('div');
-  ghost.setAttribute('data-wt-drag-ghost', '');
+  ghost.setAttribute('data-ttg-drag-ghost', '');
   ghost.textContent = (source.querySelector?.('.wname, .btext, .plabel')?.textContent || source.textContent || '').replace(/[×⋯]/g, '').trim().slice(0, 40);
   Object.assign(ghost.style, {
     position: 'fixed', zIndex: '2147483001', pointerEvents: 'none',

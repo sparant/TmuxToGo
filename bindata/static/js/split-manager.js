@@ -4680,7 +4680,7 @@ export class SplitManager {
   // anywhere while a full-screen panel is open? Never on a terminal: its own touch handling
   // reports its swipes. `path` is the event's composedPath (the panels draw inside shadow roots).
   _swipePanelAt(x, y, target, path = []) {
-    if (target?.closest?.('.xterm, [data-wt-swipe-skip]')) return false;
+    if (target?.closest?.('.xterm, [data-ttg-swipe-skip]')) return false;
     if ((this.sidebar?.full && !this.sidebar.collapsed) || this.pip?.fullOpen) return true;
     const over = [];
     if (this.expose?.open) over.push(this.expose);

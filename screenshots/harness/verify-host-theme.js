@@ -191,7 +191,7 @@ async function menuTheme(page, name) {
   await plain.evaluate(() => { window.__hostMsgs = []; });
   const clicked3 = await menuTheme(plain, 'light');   // OS light: the light group's pick
   await sleep(600);
-  const p = await plain.evaluate(() => ({ global: 'tmuxToGoHost' in window, hosted: document.documentElement.hasAttribute('data-wt-hosted'), msgs: window.__hostMsgs.length }));
+  const p = await plain.evaluate(() => ({ global: 'tmuxToGoHost' in window, hosted: document.documentElement.hasAttribute('data-ttg-hosted'), msgs: window.__hostMsgs.length }));
   p.stored = await storedTheme(plain);
   check('no host: no global, not hosted, nothing posted; the menu still sets the theme',
     clicked3 && !p.global && !p.hosted && p.msgs === 0 && p.stored === 'light', JSON.stringify(p));

@@ -96,7 +96,7 @@ test('the controller: on with the flag, the pan painted, off resets it in the sa
   k.onChange = () => { changes += 1; };
   k.apply({ keep: true, terminal: TERM, viewport: VP, insets: COVER });
   assert.equal(k.on, true);
-  assert.ok(d.attrs.has('data-wt-find-keep'));
+  assert.ok(d.attrs.has('data-ttg-find-keep'));
   assert.equal(k.reveal(600, 620), true);
   assert.equal(d.props.get('--ttg-find-pan-y'), `${-(620 - 408)}px`);
   assert.equal(k.state().inView, true);
@@ -104,7 +104,7 @@ test('the controller: on with the flag, the pan painted, off resets it in the sa
   k.apply({ keep: false, terminal: TERM, viewport: VP, insets: { bottom: 34 } });
   assert.equal(k.on, false);
   assert.deepEqual(k.pan, { x: 0, y: 0 });
-  assert.ok(!d.attrs.has('data-wt-find-keep'));
+  assert.ok(!d.attrs.has('data-ttg-find-keep'));
   assert.equal(d.props.has('--ttg-find-pan-y'), false);
   assert.equal(k.reveal(600, 620), false, 'no reveal while off');
 });

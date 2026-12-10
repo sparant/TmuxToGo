@@ -214,7 +214,7 @@ async function closedCase(browser, errors) {
   if (more) await touch(cdp, [more], 40);
   await sleep(400);
   // The item menu is drawn in its own layer on the page (item-menu.js).
-  const menu = await page.evaluate(() => [...(document.querySelector('[data-wt-imenu].show')?.shadowRoot?.querySelectorAll('.item .label') || [])].map((b) => b.textContent));
+  const menu = await page.evaluate(() => [...(document.querySelector('[data-ttg-imenu].show')?.shadowRoot?.querySelectorAll('.item .label') || [])].map((b) => b.textContent));
   check('the tile\'s "⋯" opens its menu (Unpin), the grid stays open', !!more && menu.some((t) => /Unpin/.test(t)) && (await look(page)).fullOpen, JSON.stringify({ more, menu }));
   await page.keyboard.press('Escape');
   await sleep(300);

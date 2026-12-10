@@ -75,7 +75,7 @@ const statusIs = (page, open) => until(async () => (await lastState(page))?.stat
 
 // The hosted status menu as drawn: the form shown alone (tool-form.js) for 'status'.
 const sheet = (page) => page.evaluate(() => {
-  const layer = document.querySelector('[data-wt-toolform][data-form="status"]');
+  const layer = document.querySelector('[data-ttg-toolform][data-form="status"]');
   const root = layer?.shadowRoot;
   const panel = root?.querySelector('.panel');
   if (!panel || !root.querySelector('.layer.show')) return null;
@@ -199,7 +199,7 @@ async function deskPart(browser, errors) {
       menu: !!menu,
       titles: [...(menu?.querySelectorAll('.mtitle') || [])].map((t) => t.textContent.trim()),
       rwins: menu?.querySelectorAll('.rwin').length || 0,
-      hosted: !!document.querySelector('[data-wt-toolform][data-form="status"]'),
+      hosted: !!document.querySelector('[data-ttg-toolform][data-form="status"]'),
     };
   });
   check(`${label}: no host: the page's link menu as before — connection:, tmux settings:, and the per-window rename list under its heading`,

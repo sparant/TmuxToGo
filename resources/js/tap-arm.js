@@ -340,7 +340,7 @@ export class TapArm {
     if (this._root?.host && path.includes(this._root.host)) return;
     // An item's "⋯" menu (item-menu.js) is drawn in a layer on <body>: a press in it is
     // the menu's (its rows, its close button), and the item stays armed through it.
-    if (path.some((n) => n?.hasAttribute?.('data-wt-imenu'))) return;
+    if (path.some((n) => n?.hasAttribute?.('data-ttg-imenu'))) return;
     const act = outsideAction({ current: this.key, pointerType: e.pointerType, isPrimary: e.isPrimary });
     if (act === 'pass') return;
     this.disarm();

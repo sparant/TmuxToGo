@@ -72,7 +72,7 @@ const look = (page) => page.evaluate(() => {
     marksH: vis('.marks-h'), marksTitle: sr.querySelector('.marks-h')?.textContent?.trim() || '', marks: vis('.mark-row'), marksEmpty: [...sr.querySelectorAll('.mempty')].map((e) => e.textContent.trim()).join(' '),
     clip: vis('.clipboard'), clipH: vis('.clip-h'), clipEmpty: sr.querySelector('.section-empty')?.textContent || '',
     view: vis('.view-row'), capture: vis('.capture-btn'), keyHints: vis('.mkeys') || [...sr.querySelectorAll('.note kbd, .mempty kbd')].some((e) => e.getBoundingClientRect().width > 0),
-    hosted: document.documentElement.hasAttribute('data-wt-hosted'),
+    hosted: document.documentElement.hasAttribute('data-ttg-hosted'),
     box: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
   };
 });

@@ -121,7 +121,7 @@ const matchY = (page) => page.evaluate(() => {
   let t = await term(page);
   check('the terminal kept its cols, rows and box', JSON.stringify(t) === JSON.stringify(t0), JSON.stringify({ before: t0, after: t }));
   check('tmux got no new size', clients() === c0, JSON.stringify({ before: c0, after: clients() }));
-  const rowKept = await page.evaluate(() => !document.documentElement.hasAttribute('data-wt-toolbar-hidden'));
+  const rowKept = await page.evaluate(() => !document.documentElement.hasAttribute('data-ttg-toolbar-hidden'));
   check('the toolbar row stays while the size is kept (toolbarHidden waits for the exit)', rowKept);
   s = await until(page, (x) => x.findKeep?.on === true);
   check('state.findKeep is on; no resize counted', s?.findKeep?.on === true && s.findKeep.resizes === resizes0,
@@ -182,7 +182,7 @@ const matchY = (page) => page.evaluate(() => {
   t = await term(page);
   check('off: the pan is back at 0', s?.findKeep?.on === false && s.findKeep.panX === 0 && s.findKeep.panY === 0, JSON.stringify(s?.findKeep));
   check('the size is the one from before Find', JSON.stringify(t) === JSON.stringify(t0), JSON.stringify({ before: t0, after: t }));
-  const attr = await page.evaluate(() => document.documentElement.hasAttribute('data-wt-find-keep'));
+  const attr = await page.evaluate(() => document.documentElement.hasAttribute('data-ttg-find-keep'));
   check('nothing of the pan is left on the page', attr === false);
 
   // Leaving Find with the keyboard staying up: the terminal fits above it, in that one step.

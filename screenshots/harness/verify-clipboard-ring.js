@@ -150,15 +150,15 @@ async function holdMenu(P, selFn, arg, action) {
     await holdAt(P.page, at.x, at.y, 750);
   }
   const ok = await waitFor(() => P.page.evaluate((a) => {
-    const l = document.querySelector('[data-wt-imenu]');
+    const l = document.querySelector('[data-ttg-imenu]');
     return !!l?.shadowRoot?.querySelector(`.item[data-action="${a}"]`);
   }, action), 3000);
   if (!ok) return false;
-  await P.page.evaluate((a) => document.querySelector('[data-wt-imenu]').shadowRoot.querySelector(`.item[data-action="${a}"]`).click(), action);
+  await P.page.evaluate((a) => document.querySelector('[data-ttg-imenu]').shadowRoot.querySelector(`.item[data-action="${a}"]`).click(), action);
   await sleep(500);
   return true;
 }
-const menuActions = (P) => P.page.evaluate(() => [...(document.querySelector('[data-wt-imenu]')?.shadowRoot?.querySelectorAll('.item') || [])].map((b) => b.dataset.action));
+const menuActions = (P) => P.page.evaluate(() => [...(document.querySelector('[data-ttg-imenu]')?.shadowRoot?.querySelectorAll('.item') || [])].map((b) => b.dataset.action));
 
 async function open(browser, engine, touch) {
   const opts = {
@@ -210,7 +210,7 @@ async function suite(type, engine, touch) {
       await press(A, (rr) => slotBtn(rr, 2)?.querySelector('.ttg-more'));
       await waitFor(async () => (await menuActions(A)).length > 0, 3000);
       const acts = await menuActions(A);
-      await A.page.evaluate(() => document.querySelector('[data-wt-imenu]').shadowRoot.querySelector('.close').click());
+      await A.page.evaluate(() => document.querySelector('[data-ttg-imenu]').shadowRoot.querySelector('.close').click());
       await sleep(400);
       return JSON.stringify(acts) === JSON.stringify(['pin', 'next', 'clear']);
     })());

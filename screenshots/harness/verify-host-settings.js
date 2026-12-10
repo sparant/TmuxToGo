@@ -928,7 +928,7 @@ const runs = (page) => page.evaluate(() => window.__ttgSettingsRuns || []);
 const tbView = (page) => page.evaluate(() => {
   const m = window.splitManager, tb = m.toolbar, sr0 = tb.shadowRoot;
   // A form shown alone lives in its own layer on <body> (tool-form.js).
-  const fr = document.querySelector('[data-wt-toolform]')?.shadowRoot || null;
+  const fr = document.querySelector('[data-ttg-toolform]')?.shadowRoot || null;
   const sr = { querySelector: (q) => sr0.querySelector(q) || fr?.querySelector(q) || null, querySelectorAll: (q) => [...sr0.querySelectorAll(q), ...(fr ? fr.querySelectorAll(q) : [])] };
   const vis = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const box = (el) => { if (!vis(el)) return null; const r = el.getBoundingClientRect(); return { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom) }; };

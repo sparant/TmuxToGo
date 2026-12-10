@@ -905,7 +905,7 @@ class TmuxToGoExpose extends LitElement {
     const field = this.hostFilter
       ? html`<span class="filter-ask ${this._query ? '' : 'empty'}" part="expose-filter" role="button"
             aria-label="Filter windows" @click=${() => this._askHostFilter()}>${this._query || 'Filter windows'}</span>`
-      : html`<input class="filter-field" part="expose-filter" type="search" placeholder="Filter windows" data-wt-lift="own"
+      : html`<input class="filter-field" part="expose-filter" type="search" placeholder="Filter windows" data-ttg-lift="own"
             autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
             enterkeyhint="go" aria-label="Filter windows"
             .value=${this._query} @input=${(e) => this._setSearch(wordsOf(e.target.value))} />`;
@@ -2019,11 +2019,11 @@ class TmuxToGoExpose extends LitElement {
     // the keys back), Enter and the up/down moves are Exposé's.
     const field = this._filterField();
     if (field && e.composedPath?.()[0] === field) {
-      // In a native host's web view (html[data-wt-hosted]) the field's keys come from
+      // In a native host's web view (html[data-ttg-hosted]) the field's keys come from
       // the host's keyboard, and leaving the field is how the host learns the user is
       // done (inputTarget back to 'terminal'): Escape clears the filter AND leaves it,
       // Enter leaves it even with no tile to pick.
-      const hosted = document.documentElement.hasAttribute('data-wt-hosted');
+      const hosted = document.documentElement.hasAttribute('data-ttg-hosted');
       const leave = () => { field.blur(); if (this.region) { this._keys = false; this.manager?.focusedView?.focus?.(); } };
       if (e.key === 'Escape') {
         const filtered = this._searchWords.some((w) => w !== '');

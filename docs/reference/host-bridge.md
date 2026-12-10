@@ -14,7 +14,7 @@ never learns a device name: the profile describes capabilities. Code:
 ## Hosted, the page's edges take the terminal's colour
 
 **Hosted, the page's edges take the terminal's colour.** With the host's handler the
-page marks itself (`html[data-wt-hosted]`) and its background — what shows in the
+page marks itself (`html[data-ttg-hosted]`) and its background — what shows in the
 host's insets, beside a blocked rectangle or over a home indicator — is the terminal's
 background colour, not the toolbar's blue.
 

@@ -153,7 +153,7 @@ export class FormSheet {
   _ensureLayer() {
     if (this._layer?.isConnected) return this._layer;
     const el = document.createElement('div');
-    el.setAttribute('data-wt-toolform', '');
+    el.setAttribute('data-ttg-toolform', '');
     const root = el.attachShadow({ mode: 'open' });
     // The component's styles first, the layer's last (they win at equal specificity).
     adoptStyles(root, [...this._styles, LAYER_STYLES]);

@@ -156,7 +156,7 @@ const setSidebar = (collapsed, overlay) => page.evaluate(([c, o]) => {
     // The form is a surface of its own: the clip is its panel, annotated at the menu's button.
     const btn = await rectOf(page, 'tmuxtogo-toolbar', '.mouse-wrap .tbtn');
     const panel = await page.evaluate(() => {
-      const r = document.querySelector('[data-wt-toolform]').shadowRoot.querySelector('.panel').getBoundingClientRect();
+      const r = document.querySelector('[data-ttg-toolform]').shadowRoot.querySelector('.panel').getBoundingClientRect();
       return { x: r.left, y: r.top, width: r.width, height: r.height };
     });
     await annotate(page, [{ rect: btn, arrow: 'none' }]);

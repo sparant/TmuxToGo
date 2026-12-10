@@ -110,7 +110,7 @@ async function newPage(browser, vp, profile, { touch = true } = {}) {
 // The page's view of the form surface, the tray and the visible area.
 const view = (page) => page.evaluate(() => {
   const tb = window.splitManager.toolbar;
-  const fr = document.querySelector('[data-wt-toolform]')?.shadowRoot || null;
+  const fr = document.querySelector('[data-ttg-toolform]')?.shadowRoot || null;
   const panel = fr?.querySelector('.layer.show .panel') || null;
   const R = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return r.width && r.height ? { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height } : null; };
   const deepTop = (x, y) => {
@@ -220,7 +220,7 @@ async function submitPart(browser) {
   await hostCmd(page, ['runAction', 'tools.saveBuffer']);
   await until(async () => (await view(page)).form === 'save');
   const fieldAt = await page.evaluate(() => {
-    const el = document.querySelector('[data-wt-toolform]').shadowRoot.querySelector('.save-path');
+    const el = document.querySelector('[data-ttg-toolform]').shadowRoot.querySelector('.save-path');
     const r = el?.getBoundingClientRect();
     return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2, focused: el.getRootNode().activeElement === el } : null;
   });
@@ -238,14 +238,14 @@ async function submitPart(browser) {
     JSON.stringify((await view(page)).state?.inputTarget));
   // The scrollback buffer reads this window's history.
   await hostCmd(page, ['runAction', 'terminal.scrollbackWindow']);
-  const hist = await until(() => page.evaluate(() => !!window.splitManager.toolbar.historyInfo && !!document.querySelector('[data-wt-toolform]')
+  const hist = await until(() => page.evaluate(() => !!window.splitManager.toolbar.historyInfo && !!document.querySelector('[data-ttg-toolform]')
     .shadowRoot.querySelector('.save-menu.hist .save-label')), 6000);
   check(`${tag}: the scrollback form reads the window's history`, !!hist);
   await hostCmd(page, ['runAction', 'terminal.scrollbackWindow']);
   // Find takes typed text.
   await hostCmd(page, ['runAction', 'tools.find']);
   await until(async () => (await view(page)).form === 'find');
-  const q = await page.evaluate(() => { const r = document.querySelector('[data-wt-toolform]').shadowRoot.querySelector('.find-q')?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; });
+  const q = await page.evaluate(() => { const r = document.querySelector('[data-ttg-toolform]').shadowRoot.querySelector('.find-q')?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; });
   if (q) await page.touchscreen.tap(q.x, q.y);
   await page.keyboard.type('xyzzy');
   check(`${tag}: find takes typed text`, !!(await until(() => page.evaluate(() => window.splitManager.find?.query === 'xyzzy'))));
@@ -256,7 +256,7 @@ async function submitPart(browser) {
   await hostCmd(page, ['runAction', 'tools.split']);
   await until(async () => (await view(page)).form === 'split');
   const lr = await page.evaluate(() => {
-    const b = [...document.querySelector('[data-wt-toolform]').shadowRoot.querySelectorAll('.split-menu .mitem')].find((x) => /Left \| right/.test(x.textContent));
+    const b = [...document.querySelector('[data-ttg-toolform]').shadowRoot.querySelectorAll('.split-menu .mitem')].find((x) => /Left \| right/.test(x.textContent));
     const r = b?.getBoundingClientRect();
     return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
   });
@@ -269,7 +269,7 @@ async function submitPart(browser) {
   await visitWindows(page, 2);
   await hostCmd(page, ['page', 'askClearRecentsAlone']);
   await until(async () => (await view(page)).form === 'clear');
-  const yes = await page.evaluate(() => { const r = document.querySelector('[data-wt-toolform]').shadowRoot.querySelector('.clear-yes')?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; });
+  const yes = await page.evaluate(() => { const r = document.querySelector('[data-ttg-toolform]').shadowRoot.querySelector('.clear-yes')?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; });
   if (yes) await page.touchscreen.tap(yes.x, yes.y);
   check(`${tag}: Clear empties the strip`, !!(await until(() => page.evaluate(() => window.splitManager.toolbar.recentTotal === 0), 5000)));
   check(`${tag}: no page errors`, errors.length === 0, errors.join(' | '));

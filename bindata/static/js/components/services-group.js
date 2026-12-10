@@ -219,7 +219,7 @@ export async function detectServices(host) {
 function form(host, d) {
   const field = (k) => (e) => { d[k] = e.target.value; };
   return html`
-    <div class="svc-form" data-wt-lift-form @click=${(e) => e.stopPropagation()} @keydown=${(e) => {
+    <div class="svc-form" data-ttg-lift-form @click=${(e) => e.stopPropagation()} @keydown=${(e) => {
       e.stopPropagation();
       if (e.key === 'Enter') saveService(host);
       if (e.key === 'Escape') setDraft(host, null);
@@ -239,7 +239,7 @@ function form(host, d) {
           <span class="svc-why">Other apps on this device can reach it at 127.0.0.1:${publicPortHint(host, d)}.</span></label>
       </fieldset>
       ${fixSetting(host, d)}
-      ${d.err ? html`<span class="svc-err" data-wt-lift-note>${d.err}</span>` : ''}
+      ${d.err ? html`<span class="svc-err" data-ttg-lift-note>${d.err}</span>` : ''}
       <div class="svc-buttons">
         <button class="svc-save" type="button" @click=${() => saveService(host)}>Save</button>
         <button class="svc-cancel" type="button" @click=${() => setDraft(host, null)}>Cancel</button>

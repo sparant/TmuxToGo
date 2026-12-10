@@ -308,7 +308,7 @@ const ago = (t) => {
 };
 
 // In a native host's web view (sidebar.js hostedPage): the filter's keys come from its keyboard.
-const hostedPage = () => { try { return document.documentElement.hasAttribute('data-wt-hosted'); } catch (e) { return false; } };
+const hostedPage = () => { try { return document.documentElement.hasAttribute('data-ttg-hosted'); } catch (e) { return false; } };
 
 const kbd = (key) => html`<kbd>${MOD_KEYS[0]}</kbd>+<kbd>${MOD_KEYS[1]}</kbd>+<kbd>${key}</kbd>`;
 
@@ -849,7 +849,7 @@ export class SidebarCopy {
       return html`
         <input
           class="window-edit cap-edit"
-          data-wt-lift="own"
+          data-ttg-lift="own"
           aria-label="Name this capture"
           placeholder="Name this capture"
           .value=${c.name || ''}

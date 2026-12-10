@@ -515,7 +515,7 @@ const geo = (page, rects = []) => page.evaluate((rects) => {
     firstRow: Math.round(scr.top * 10) / 10,
     cellH: cell.height,
     rows: t.rows, cols: t.cols, screens, hits,
-    blockedAttr: document.documentElement.hasAttribute('data-wt-blocked'),
+    blockedAttr: document.documentElement.hasAttribute('data-ttg-blocked'),
     vars: ['--ttg-toolbar-h', '--ttg-host-inset-top', '--ttg-host-inset-right', '--ttg-host-inset-bottom', '--ttg-host-inset-left', '--ttg-blk-body-top', '--ttg-blk-maxw']
       .map((k) => css.getPropertyValue(k).trim()),
     inline: document.documentElement.getAttribute('style') || '',

@@ -32,7 +32,7 @@
 //
 // THE TOOLBAR IN THE REGION (the profile's `toolbarPlace: 'panel'`): the toolbar row
 // is drawn across the top of the region and the panel fills the rest under it; the
-// terminals get their whole side, with no toolbar row (html[data-wt-toolbar-panel]
+// terminals get their whole side, with no toolbar row (html[data-ttg-toolbar-panel]
 // and --ttg-bar-*, index.html; the tools tray and the status menu hang under the row,
 // --ttg-tray-*). Without an active region the field does nothing.
 // `toolbarPlace: 'span'`, with the region beside the terminals: the same fixed row,
@@ -40,7 +40,7 @@
 // hinge and the panel all starting under it; the tray and the menu hang under its
 // right end. With the region above or below it is 'terminals'.
 //
-// THE TOOLBAR HIDDEN (the profile's `toolbarHidden`): html[data-wt-toolbar-hidden]
+// THE TOOLBAR HIDDEN (the profile's `toolbarHidden`): html[data-ttg-toolbar-hidden]
 // takes the toolbar out of the page (index.html) and --ttg-toolbar-h is 0, so the
 // terminals, the panel and every piece of floating chrome have its room; with blocked
 // rectangles the rule runs with no row. Wherever toolbarPlace would put the row.
@@ -76,7 +76,7 @@ export function createPanelHost({ win = globalThis } = {}) {
   let blocked = null;    // blockedLayout() for the profile's `blocked` rectangles
   let blockedOn = false; // its variables are on the root
   let toolbarOn = false; // the toolbar-in-region variables are on the root
-  let hiddenOn = false;  // the toolbar is hidden (html[data-wt-toolbar-hidden])
+  let hiddenOn = false;  // the toolbar is hidden (html[data-ttg-toolbar-hidden])
   let kept = null;       // the terminals' layout without panelOverlay: { w, h, terminal, chrome, blocked, rowHidden }
   // The toolbar row left out now: the profile's `toolbarHidden`, except while Find keeps the
   // terminal's size, when the row stays as it was before the flag (it is part of the terminals'
@@ -118,29 +118,29 @@ export function createPanelHost({ win = globalThis } = {}) {
     if (!root?.style) return;
     for (const [k, v] of Object.entries(layoutVars(layout))) root.style.setProperty(k, v);
     if (active()) {
-      root.setAttribute?.('data-wt-panel-region', layout.side);
+      root.setAttribute?.('data-ttg-panel-region', layout.side);
       ensureHostEl();
     } else {
-      root.removeAttribute?.('data-wt-panel-region');
+      root.removeAttribute?.('data-ttg-panel-region');
     }
     // The toolbar row in the region: its variables, and --ttg-toolbar-h 0 for the
     // terminal side. Removed (back to index.html's defaults) when it is not.
     const tv = toolbarVars(viewport(), layout);
     if (tv) {
       for (const [k, v] of Object.entries(tv)) root.style.setProperty(k, v);
-      root.setAttribute?.('data-wt-toolbar-panel', '');
+      root.setAttribute?.('data-ttg-toolbar-panel', '');
       toolbarOn = true;
     } else if (toolbarOn) {
       for (const k of TOOLBAR_VARS) root.style.removeProperty?.(k);
-      root.removeAttribute?.('data-wt-toolbar-panel');
+      root.removeAttribute?.('data-ttg-toolbar-panel');
       toolbarOn = false;
     }
     // Blocked rectangles: their variables override the insets above and move the
-    // toolbar and #app (index.html, under html[data-wt-blocked]). None that touch the
+    // toolbar and #app (index.html, under html[data-ttg-blocked]). None that touch the
     // terminal side: nothing is set at all, so the page is exactly as without them.
     if (blocked?.active) {
       for (const [k, v] of Object.entries(blockedVars(viewport(), blocked))) root.style.setProperty(k, v);
-      root.setAttribute?.('data-wt-blocked', '');
+      root.setAttribute?.('data-ttg-blocked', '');
       blockedOn = true;
     } else if (blockedOn) {
       for (const k of BLOCKED_VARS) {
@@ -148,18 +148,18 @@ export function createPanelHost({ win = globalThis } = {}) {
         if (k === '--ttg-toolbar-h' && toolbarOn) continue; // the toolbar row's 0, set just now
         root.style.removeProperty?.(k);
       }
-      root.removeAttribute?.('data-wt-blocked');
+      root.removeAttribute?.('data-ttg-blocked');
       blockedOn = false;
     }
     // The toolbar hidden: no row anywhere, so nothing hangs under one. Shown again,
     // --ttg-toolbar-h goes back to whoever set it above, or to index.html's 44px.
     if (rowHidden) {
       root.style.setProperty('--ttg-toolbar-h', '0px');
-      root.setAttribute?.('data-wt-toolbar-hidden', '');
+      root.setAttribute?.('data-ttg-toolbar-hidden', '');
       hiddenOn = true;
     } else if (hiddenOn) {
       if (!toolbarOn && !blocked?.active) root.style.removeProperty?.('--ttg-toolbar-h');
-      root.removeAttribute?.('data-wt-toolbar-hidden');
+      root.removeAttribute?.('data-ttg-toolbar-hidden');
       hiddenOn = false;
     }
     paintHost();
@@ -168,8 +168,8 @@ export function createPanelHost({ win = globalThis } = {}) {
   const paintHost = () => {
     const p = panelState(active(), shown);
     if (root) {
-      if (p) root.setAttribute?.('data-wt-panel', p);
-      else root.removeAttribute?.('data-wt-panel');
+      if (p) root.setAttribute?.('data-ttg-panel', p);
+      else root.removeAttribute?.('data-ttg-panel');
     }
   };
 
