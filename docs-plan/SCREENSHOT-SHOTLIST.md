@@ -69,7 +69,7 @@ It reads a table of (file name, view description, steps) so a new capture is one
 - docs/iphone-app.md: postures overview.
 - Feature docs: the Duo capture next to its desktop screenshot, as in the table's last column.
 
-## 5. Desktop refresh status (2026-12-08, from trial/next efce6d9)
+## 5. Desktop refresh status (2026-12-08, from page commit efce6d9, ex trial/next, now on local-main)
 
 Refreshed with the harness (`run.sh`, `DRIVER=driver-features.js`, `run-gifs.sh`): rows 1-5, 7-16, 18-20, 22-27 (24 files).
 
