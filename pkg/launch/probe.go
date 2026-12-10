@@ -31,8 +31,8 @@ type probe struct {
 	// launch cost no transfer at all.
 	TmuxToGoPath string
 	TmuxToGoVer  string
-	Downloader  string // "curl" | "wget" | "" — can the target fetch its own binary?
-	Sessions    []string
+	Downloader   string // "curl" | "wget" | "" — can the target fetch its own binary?
+	Sessions     []string
 	// SessionLabels[name] is a human line describing the session.
 	SessionLabels map[string]string
 	// SessionActivity / SessionAttached feed the same choice `tmux attach`

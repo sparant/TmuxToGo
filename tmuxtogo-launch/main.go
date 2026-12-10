@@ -33,12 +33,12 @@ import (
 // launch package before anything else; see pkg/launch for what each means.
 // A released launcher MUST leave DefaultSource empty.
 var (
-	Version               = "dev"
-	RepoOwner             = ""
-	RepoName              = "tmuxtogo"
+	Version                = "dev"
+	RepoOwner              = ""
+	RepoName               = "tmuxtogo"
 	DefaultTmuxToGoVersion = "v0.1.0"
 	DefaultTmuxToGoCommit  = ""
-	DefaultSource         = ""
+	DefaultSource          = ""
 )
 
 func main() {

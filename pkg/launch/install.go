@@ -127,8 +127,8 @@ func InstallTmux(ctx context.Context, t Transport, password string) InstallResul
 	}
 	kv := map[string]string{}
 	for _, l := range strings.Split(out, "\n") {
-		if strings.HasPrefix(l, "TTGL_") {
-			if k, v, ok := strings.Cut(strings.TrimSpace(l[4:]), "="); ok {
+		if rest, found := strings.CutPrefix(l, "TTGL_"); found {
+			if k, v, ok := strings.Cut(strings.TrimSpace(rest), "="); ok {
 				kv[k] = v
 			}
 		}

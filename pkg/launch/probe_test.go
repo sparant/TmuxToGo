@@ -202,7 +202,7 @@ func TestProbeFindsTmuxOffTheBarePath(t *testing.T) {
 func TestLoginLineSplitsOnFirstColon(t *testing.T) {
 	cases := map[string]string{
 		"admin:altctl254": "user admin, password altctl254",
-		"tmuxtogo:a:b":     "user tmuxtogo, password a:b",
+		"tmuxtogo:a:b":    "user tmuxtogo, password a:b",
 		"justapassword":   "password justapassword",
 	}
 	for in, want := range cases {

@@ -115,7 +115,7 @@ func TestArgvIsPanes(t *testing.T) {
 		{[]string{"-zsh"}, "zsh", true},
 		{[]string{"claude daemon"}, "claude", true},                         // a title with a space: tmux cuts at it
 		{[]string{"tmux", "-u", "attach"}, "docker", false},                 // the container's own pts/N
-		{[]string{"tmuxtogo"}, "vim", false},                                 // a pid that is another process here
+		{[]string{"tmuxtogo"}, "vim", false},                                // a pid that is another process here
 		{[]string{"averyveryverylongprogramname"}, "averyveryverylo", true}, // comm cut at 15
 		{[]string{"x"}, "", true},                                           // tmux gave no name: nothing to check
 		{nil, "vim", false},

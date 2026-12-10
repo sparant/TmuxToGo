@@ -103,7 +103,7 @@ func TestDecodeNewCmdsRejectsJunk(t *testing.T) {
 		"   ",
 		"not json",
 		"launch_new.sh",    // the legacy single-command form
-		"#{@ttg_newcmds}",   // a tmux too old to expand the format
+		"#{@ttg_newcmds}",  // a tmux too old to expand the format
 		`{"cmd":"x"}`,      // an object, not an array
 		`[{"cmd":"a\$b"}]`, // what tmux 3.4 would make of an unencoded '$'
 	} {

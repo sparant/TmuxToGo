@@ -15,7 +15,7 @@ func TestFindChromeAppMatchesTheExactPage(t *testing.T) {
 		"Other session.app": "http://127.0.0.1:8123/tmux/other@mac/",
 		"Old port.app":      "http://127.0.0.1:9000/tmux/main@mac/",
 		"Unreadable.app":    "",
-		"tmuxtogo.app":       "http://127.0.0.1:8123/tmux/main@mac/",
+		"tmuxtogo.app":      "http://127.0.0.1:8123/tmux/main@mac/",
 	}
 	for name := range urls {
 		if err := os.Mkdir(filepath.Join(dir, name), 0o755); err != nil {

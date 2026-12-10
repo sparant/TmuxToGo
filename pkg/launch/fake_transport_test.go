@@ -52,8 +52,8 @@ type fakeTarget struct {
 	probe string
 	// tmuxtogo is what every attempt's Dial reaches; down makes it answer 502.
 	tmuxtogo *httptest.Server
-	down    atomic.Bool
-	hosts   chan string // Host of each request that is not a health check
+	down     atomic.Bool
+	hosts    chan string // Host of each request that is not a health check
 	// onStart, if set, may end an attempt as it starts (writing its stderr
 	// first); n counts attempts from 1.
 	onStart func(n int, spec AttemptSpec, a *fakeAttempt)

@@ -99,7 +99,7 @@ type headVerdict int
 
 const (
 	verdictMore     headVerdict = iota // could still be either
-	verdictTmuxToGo                     // cannot be the launcher's
+	verdictTmuxToGo                    // cannot be the launcher's
 	verdictLauncher                    // `<method> /_launcher` then `/`, `?` or a space
 )
 
