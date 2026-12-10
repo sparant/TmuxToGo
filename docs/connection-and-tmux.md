@@ -16,7 +16,7 @@ Scrollback, connection health and the tmux settings TmuxToGo manages.
 
 <table>
 <tr>
-<td valign="top"><img src="../screenshots/connection-spinner.gif" alt="The spinner replayed: blue and ticking while tmuxtogo drives tmux, amber once tmux has been asked something and not answered, red and pulsing when the link is lost, and back to blue by itself when tmux answers again" width="300"></td>
+<td valign="top"><img src="../screenshots/connection-spinner.gif" alt="The spinner replayed: blue and ticking while TmuxToGo drives tmux, amber once tmux has been asked something and not answered, red and pulsing when the link is lost, and back to blue by itself when tmux answers again" width="300"></td>
 </tr>
 </table>
 

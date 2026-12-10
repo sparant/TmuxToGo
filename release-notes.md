@@ -274,7 +274,7 @@ the page in a web view get a host bridge to lay it out and drive it.
   (`GOTTY_ALLOW_INSECURE_HTTP=true`) for a network that is already encrypted, such
   as Tailscale, a TLS proxy or a container port published only on the host's
   loopback. TmuxToGo logs a warning while that flag is in effect. Unix sockets are not
-  affected. The README's "Reaching TmuxToGo from other machines" lists the options.
+  affected. The "Reaching TmuxToGo from other machines" section of docs/running.md lists the options.
 
 ## The launcher
 

@@ -44,7 +44,7 @@ func (server *Server) wrapSessionAuth(handler http.Handler) http.Handler {
 const signedOutPage = `<!doctype html><meta charset="utf-8"><title>TmuxToGo — not signed in</title>
 <body style="font:16px system-ui;margin:3em;max-width:40em">
 <h1>Not signed in</h1>
-<p>This tmuxtogo was started by <code>tmuxtogo-launch</code>, which signs the browser in with a
+<p>This TmuxToGo was started by <code>tmuxtogo-launch</code>, which signs the browser in with a
 one-time login when it opens it. Run <code>tmuxtogo-launch --login</code> with the same
 target to open a new login.</p>`
 
@@ -53,7 +53,7 @@ target to open a new login.</p>`
 // redirected request is cross-site and a SameSite=Strict cookie would not be
 // sent on it. A navigation started by this page is same-site, so it is.
 var loginRedirect = template.Must(template.New("login").Parse(`<!doctype html><meta charset="utf-8">
-<meta http-equiv="refresh" content="0;url={{.}}"><title>tmuxtogo</title>
+<meta http-equiv="refresh" content="0;url={{.}}"><title>TmuxToGo</title>
 <script>location.replace({{.}})</script>`))
 
 // handleLogin redeems a one-time token from the launcher's login page for a

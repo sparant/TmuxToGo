@@ -217,9 +217,10 @@ test-js:
 # enforces it.
 check-docs:
 	@bash scripts/readme-check.sh
-	@bash scripts/readme-check-selftest.sh >/dev/null
-	@bash scripts/name-lint.sh .
-	@bash scripts/name-lint-selftest.sh >/dev/null
+	@out=$$(bash scripts/readme-check-selftest.sh 2>&1) || { echo "$$out"; exit 1; }
+	@if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then bash scripts/name-lint.sh .; \
+	else echo "note: not a git checkout, skipping name-lint (it reads tracked files)"; fi
+	@out=$$(bash scripts/name-lint-selftest.sh 2>&1) || { echo "$$out"; exit 1; }
 
 # The bash stoplight installer, driven against a real tmux server: the hooks are
 # shell + tmux all the way down, so nothing above this layer can tell whether they

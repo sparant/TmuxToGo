@@ -127,7 +127,7 @@ tmuxtogo/
 ├── backend/localcommand/   # PTY backend
 ├── bindata/static/         # Embedded web assets
 │   ├── js/
-│   │   ├── tmuxtogo.js      # Main frontend
+│   │   ├── tmuxtogo.js     # Main frontend
 │   │   └── components/     # Lit.js web components
 │   └── index.html
 └── resources/              # Source assets (for development)

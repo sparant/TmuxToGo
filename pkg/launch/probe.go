@@ -88,17 +88,17 @@ p DISTRO "$(. /etc/os-release 2>/dev/null; echo "${ID:-}")"
 # (which a non-interactive shell keeps bare), then the usual prefixes, then this
 # launcher's own cache. Reporting its version lets the Mac decide whether a
 # transfer is needed at all.
-ttgl_wt="$(command -v tmuxtogo 2>/dev/null || true)"
-if [ -z "$ttgl_wt" ]; then
+ttgl_bin="$(command -v tmuxtogo 2>/dev/null || true)"
+if [ -z "$ttgl_bin" ]; then
   for ttgl_c in /usr/local/bin/tmuxtogo /usr/bin/tmuxtogo /opt/homebrew/bin/tmuxtogo \
                "$HOME/bin/tmuxtogo" "$HOME/.local/bin/tmuxtogo"; do
-    if [ -x "$ttgl_c" ]; then ttgl_wt="$ttgl_c"; break; fi
+    if [ -x "$ttgl_c" ]; then ttgl_bin="$ttgl_c"; break; fi
   done
 fi
-p TMUXTOGO "$ttgl_wt"
+p TMUXTOGO "$ttgl_bin"
 # A tmuxtogo that takes too long to answer --version is not worth a stalled probe.
 ttgl_to=""; if command -v timeout >/dev/null 2>&1; then ttgl_to="timeout 3"; fi
-if [ -n "$ttgl_wt" ]; then p TMUXTOGOVER "$($ttgl_to "$ttgl_wt" --version 2>/dev/null | head -1 || true)"; fi
+if [ -n "$ttgl_bin" ]; then p TMUXTOGOVER "$($ttgl_to "$ttgl_bin" --version 2>/dev/null | head -1 || true)"; fi
 # Can the target fetch its own binary? Checked, never assumed: a box with no
 # egress falls back to being fed over the SSH connection we already have.
 if command -v curl >/dev/null 2>&1; then p DOWNLOADER curl

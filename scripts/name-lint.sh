@@ -29,8 +29,9 @@
 # Built-in path globs: *tmuxtogo-rename* (rename plans, plan-artifacts/tmuxtogo-rename/),
 # *rename-tmuxtogo* (the rename tool, this prefix list, their tests), *name-lint* (this script, its
 # allow file and test), vendor/ and */vendor/* (vendored third-party code).
-# Same format and built-ins as /workspace/scripts/rename-tmuxtogo.sh.
-# Test: /workspace/scripts/tests/test-name-lint.sh
+# Same format and built-ins as rename-tmuxtogo.sh. Self-test: tests/test-name-lint.sh beside the tool;
+# a copy in a product repo ships its own name-lint-selftest.sh. A subdirectory argument lints the
+# files under it (paths are taken relative to the repo top).
 set -uo pipefail
 unset $(git rev-parse --local-env-vars)   # a git hook's GIT_DIR would override every -C below
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -124,7 +125,7 @@ for raw in open(plist, encoding="utf-8"):
 if not old:
     sys.stderr.write("name-lint: %s has no keep tokens\n" % plist); sys.exit(2)
 
-r = subprocess.run(["git", "-C", repo, "ls-files", "-s", "-z"], capture_output=True)
+r = subprocess.run(["git", "-C", repo, "ls-files", "-s", "-z", "--full-name"], capture_output=True)
 if r.returncode != 0:
     sys.stderr.write("name-lint: git ls-files failed in %s: %s\n" % (repo, r.stderr.decode(errors="replace").strip())); sys.exit(2)
 top = subprocess.run(["git", "-C", repo, "rev-parse", "--show-toplevel"], capture_output=True).stdout.decode().strip()
