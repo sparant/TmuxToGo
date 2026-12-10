@@ -1,0 +1,77 @@
+# plan-tmuxtogo-rename-05-public — the public name: domain, GitHub fork, first TmuxToGo release, App Store identity
+
+**Status:** NOT STARTED — 0 of 8 tasks — 2026-12-09
+**Kind:** subplan of plan-tmuxtogo-rename.md
+**ETA:** T+22h 10m (work 2h 10m, wait 20h); launch: not launched
+**Ends on the master's clock:** T+2d 15h 20m
+
+## Problem
+
+See the master's Problem. Here: the public fork is `github.com/sparant/webtmux` (forked from
+chrismccord/webtmux, 5 releases v0.1.0–v0.5.0 with `webtmux-*` assets); the app pins
+`WEBTMUX_RELEASE` = v0.5.0 and downloads those assets for remote hosts. tmuxtogo.com and the GitHub
+name `tmuxtogo` were unclaimed on 2026-12-09. The App Store record does not exist; there is no Apple
+developer account yet (`plan-webtmux-ios-tip-jar.md`, open).
+
+## Solution
+
+The user claims the domain and renames the GitHub repo (a rename keeps the fork link "forked from
+chrismccord/webtmux" and redirects old URLs, so old release links keep working). Then a normal
+release, v0.6.0, through the renamed three-step procedure (`scripts/CLAUDE.md` § Cutting a TmuxToGo
+release), ships `tmuxtogo-*` and `tmuxtogo-launch-*` assets. The app's release pin moves to it in 03.
+When the developer account exists, the App Store name and bundle id are reserved with final names.
+
+## Done when
+
+- `curl -sI https://github.com/sparant/tmuxtogo` is 200, the page shows "forked from chrismccord/webtmux",
+  and `https://github.com/sparant/webtmux` redirects to it.
+- Release v0.6.0 exists with 6 server binaries + `SHA256SUMS` and the launchers + `SHA256SUMS.launcher`,
+  all `tmuxtogo`-named; `create-tmuxtogo-release.sh`'s unauthenticated download check passed.
+- tmuxtogo.com is registered to the user (RDAP shows it registered).
+- Either the App Store name TmuxToGo and bundle id `com.sparant.tmuxtogo` are reserved, or the
+  tip-jar plan records that as owed with the new ids.
+
+## Next
+
+0.1 after 04 is COMPLETE. 2026-12-09.
+
+## Dependencies
+
+- Hard gate: `grep -q '^\*\*Status:\*\* COMPLETE' /workspace/scripts/plan-tmuxtogo-rename-04-tooling.md`.
+- 03's task 4.1 reads this plan's task 2.3 (`grep '^- \[x\] 2.3'`); 2.3 keeps its id.
+- Overlaps `plan-webtmux-ios-tip-jar.md` (renamed by 03): its App Store Connect steps get the new ids.
+
+## Worktree
+
+`/workspace/tmuxtogo-public`, branch `release-v0.6.0`, base `local-main`, in the renamed repo:
+`/workspace/scripts/worktree-new.sh /workspace/tmuxtogo /workspace/tmuxtogo-public release-v0.6.0 local-main`.
+Stop if creation fails. Only `release-notes.md`, NEWS and the version change here.
+
+## Phases
+
+### Phase 0 — Claim the name (user; stop line: domain and GitHub renamed; ends T+4h 30m)
+
+- [ ] 0.1 (P0, work 10m, T+10m) Gate check; create the worktree.
+- [ ] 1.1 (P0, wait 4h, T+4h 10m) User: register tmuxtogo.com (and .app if wanted); on GitHub rename `sparant/webtmux` → `sparant/tmuxtogo`, set description and topics (tmux, terminal, ios).
+- [ ] 1.2 (P0, work 20m, T+4h 30m) Check the rename, the fork link and the redirect; update the Mac bare's GitHub remote URL through a host script line if `publish-tmuxtogo-tag.sh` reads it from git config.
+
+### Phase 1 — Release v0.6.0 (sonnet + user; stop line: assets downloadable; ends T+17h 40m)
+
+- [ ] 2.1 (P0, work 40m, T+5h 10m) Release notes entry for v0.6.0 (no mention of the old name, master decision); land; tag on local-main after tests pass; run `publish-tmuxtogo-tag.sh` and `prepare-tmuxtogo-release.sh` (each `--dry-run` first).
+- [ ] 2.2 (P0, wait 12h, T+17h 10m) User runs `bash ~/Uploads/create-tmuxtogo-release.sh v0.6.0` on the Mac.
+- [ ] 2.3 (P0, work 30m, T+17h 40m) Verify every asset URL unauthenticated and the sums; tell 03 the pin is ready.
+
+### Phase 2 — App Store identity and close (user + sonnet; ends T+22h 10m)
+
+- [ ] 3.1 (P1, wait 4h, T+21h 40m) If the Apple developer account exists: user reserves the name TmuxToGo and registers `com.sparant.tmuxtogo` in App Store Connect. If not: confirm the tip-jar plan carries the new ids as owed.
+- [ ] 4.1 (P0, work 30m, T+22h 10m) Mark COMPLETE; land and remove the worktree.
+
+## Trade-offs and decisions
+
+- Rename the GitHub repo rather than create a new one: it keeps the fork link, stars, releases and redirects.
+- Old releases v0.1.0–v0.5.0 stay as published, with their `webtmux` assets; they are history on GitHub, not in the tree.
+- Release notes in the repo do not mention the old name (lint); what the GitHub release page says is the user's choice.
+
+## Status log
+
+- 2026-12-09: subplan written.
