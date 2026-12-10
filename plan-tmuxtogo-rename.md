@@ -62,7 +62,7 @@ is created once with its final bundle id.
 - **Project freeze (user, 2026-12-09):** webtmux and webtmux-ios take no other work until this master
   is COMPLETE; every other open plan in both repos waits. Enforced by task 0.2: a committed `.freeze`
   file in each repo makes `worktree-new.sh` refuse any branch it does not list (`rename-tmuxtogo*`,
-  `plan-tmuxtogo-rename`, `release-v0.6.0`); task 2.1 removes the files.
+  `plan-tmuxtogo-rename`, `release-v1.0.0`); task 2.1 removes the files.
 - Overlaps: every open plan in both repos (`plan-webtmux-multimachine*`, `plan-clipboard-ring`,
   `plan-other-terminal`, `plan-view-description`, …). The rename tool renames their text and files;
   it does not change their content. `plan-webtmux-ios-tip-jar.md` product ids change (05 owns that).

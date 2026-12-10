@@ -17,7 +17,7 @@ developer account yet (`plan-webtmux-ios-tip-jar.md`, open).
 
 The user claims the domain and renames the GitHub repo (a rename keeps the fork link "forked from
 chrismccord/webtmux" and redirects old URLs, so old release links keep working). Then a normal
-release, v0.6.0, through the renamed three-step procedure (`scripts/CLAUDE.md` § Cutting a TmuxToGo
+release, v1.0.0, through the renamed three-step procedure (`scripts/CLAUDE.md` § Cutting a TmuxToGo
 release), ships `tmuxtogo-*` and `tmuxtogo-launch-*` assets. The app's release pin moves to it in 03.
 When the developer account exists, the App Store name and bundle id are reserved with final names.
 
@@ -25,7 +25,7 @@ When the developer account exists, the App Store name and bundle id are reserved
 
 - `curl -sI https://github.com/sparant/tmuxtogo` is 200, the page shows "forked from chrismccord/webtmux",
   and `https://github.com/sparant/webtmux` redirects to it.
-- Release v0.6.0 exists with 6 server binaries + `SHA256SUMS` and the launchers + `SHA256SUMS.launcher`,
+- Release v1.0.0 exists with 6 server binaries + `SHA256SUMS` and the launchers + `SHA256SUMS.launcher`,
   all `tmuxtogo`-named; `create-tmuxtogo-release.sh`'s unauthenticated download check passed.
 - tmuxtogo.com is registered to the user (RDAP shows it registered).
 - Either the App Store name TmuxToGo and bundle id `com.sparant.tmuxtogo` are reserved, or the
@@ -43,8 +43,8 @@ When the developer account exists, the App Store name and bundle id are reserved
 
 ## Worktree
 
-`/workspace/tmuxtogo-public`, branch `release-v0.6.0`, base `local-main`, in the renamed repo:
-`/workspace/scripts/worktree-new.sh /workspace/tmuxtogo /workspace/tmuxtogo-public release-v0.6.0 local-main`.
+`/workspace/tmuxtogo-public`, branch `release-v1.0.0`, base `local-main`, in the renamed repo:
+`/workspace/scripts/worktree-new.sh /workspace/tmuxtogo /workspace/tmuxtogo-public release-v1.0.0 local-main`.
 Stop if creation fails. Only `release-notes.md`, NEWS and the version change here.
 
 ## Phases
@@ -55,10 +55,10 @@ Stop if creation fails. Only `release-notes.md`, NEWS and the version change her
 - [ ] 1.1 (P0, wait 4h, T+4h 10m) User: register tmuxtogo.com (and .app if wanted); on GitHub rename `sparant/webtmux` → `sparant/tmuxtogo`, set description and topics (tmux, terminal, ios).
 - [ ] 1.2 (P0, work 20m, T+4h 30m) Check the rename, the fork link and the redirect; update the Mac bare's GitHub remote URL through a host script line if `publish-tmuxtogo-tag.sh` reads it from git config.
 
-### Phase 1 — Release v0.6.0 (sonnet + user; stop line: assets downloadable; ends T+17h 40m)
+### Phase 1 — Release v1.0.0 (sonnet + user; stop line: assets downloadable; ends T+17h 40m)
 
-- [ ] 2.1 (P0, work 40m, T+5h 10m) Release notes entry for v0.6.0 (no mention of the old name, master decision); land; tag on local-main after tests pass; run `publish-tmuxtogo-tag.sh` and `prepare-tmuxtogo-release.sh` (each `--dry-run` first).
-- [ ] 2.2 (P0, wait 12h, T+17h 10m) User runs `bash ~/Uploads/create-tmuxtogo-release.sh v0.6.0` on the Mac.
+- [ ] 2.1 (P0, work 40m, T+5h 10m) Release notes entry for v1.0.0 (no mention of the old name, master decision); land; tag on local-main after tests pass; run `publish-tmuxtogo-tag.sh` and `prepare-tmuxtogo-release.sh` (each `--dry-run` first).
+- [ ] 2.2 (P0, wait 12h, T+17h 10m) User runs `bash ~/Uploads/create-tmuxtogo-release.sh v1.0.0` on the Mac.
 - [ ] 2.3 (P0, work 30m, T+17h 40m) Verify every asset URL unauthenticated and the sums; tell 03 the pin is ready.
 
 ### Phase 2 — App Store identity and close (user + sonnet; ends T+22h 10m)
@@ -74,4 +74,5 @@ Stop if creation fails. Only `release-notes.md`, NEWS and the version change her
 
 ## Status log
 
+- 2026-12-10: release is v1.0.0, not v0.6.0: release-notes.md was already drafted as v1.0.0 (local-main 086d373c, "the next release is v1.0.0").
 - 2026-12-09: subplan written.
