@@ -247,6 +247,7 @@ func runIntegrations(ctx context.Context, set *integrations.Set, t launch.Transp
 		}
 	}
 	var failed []string
+	appliedAny := false
 	for _, r := range todo {
 		var res integrations.Result
 		var err error
@@ -265,11 +266,15 @@ func runIntegrations(ctx context.Context, set *integrations.Set, t launch.Transp
 			fmt.Fprintf(ui.Out, "%s: removed\n", r.ID)
 		default:
 			fmt.Fprintf(ui.Out, "%s: applied (%s)\n", r.ID, res.Carried)
+			appliedAny = true
 			// Applying by hand takes back an earlier "never on this machine".
 			if r.Declined {
 				_ = set.Undecline(ctx, t, r.ID)
 			}
 		}
+	}
+	if appliedAny {
+		fmt.Fprint(ui.Out, takesEffectNote)
 	}
 	if len(failed) > 0 {
 		return fmt.Errorf("failed: %s", strings.Join(failed, ", "))
@@ -366,6 +371,15 @@ func stoplightPhrase(rs []integrations.Result) string {
 	return strings.Join(parts, ", ")
 }
 
+// takesEffectNote follows every successful apply (user, 2026-12-10): the hooks load when a shell or
+// Claude Code starts, so open ones keep the old setup; and people with their own containers or
+// setups get the manual steps (the app links the same section).
+const takesEffectNote = "stoplights: these take effect in new tmux windows only. Restart open shells and Claude Code sessions,\n" +
+	"  or run `source ~/.bashrc` in an open shell. Your own containers or setup? Set them up by hand:\n  " + manualSetupURL + "\n"
+
+// manualSetupURL is the stoplights setup section of the docs on GitHub.
+const manualSetupURL = "https://github.com/sparant/TmuxToGo/blob/local-main/docs/stoplights.md#setting-up-the-busyworking-stoplights"
+
 // launchPrompt offers, once, to set up what the machine lacks. It runs only on
 // a terminal and with mode "ask", never fails the launch, and a "never" is
 // stored on the machine (Decline) so the phone sees it too.
@@ -389,12 +403,17 @@ func launchPrompt(ctx context.Context, set *integrations.Set, t launch.Transport
 	line, _ := ui.readLine()
 	switch strings.ToLower(line) {
 	case "a", "apply":
+		applied := false
 		for _, r := range offer {
 			if _, err := set.Apply(ctx, t, r.ID, by); err != nil {
 				fmt.Fprintf(ui.Err, "stoplights: %s: %v\n", r.ID, err)
 			} else {
 				fmt.Fprintf(ui.Out, "stoplights: %s applied\n", r.ID)
+				applied = true
 			}
+		}
+		if applied {
+			fmt.Fprint(ui.Out, takesEffectNote)
 		}
 	case "n", "never":
 		for _, r := range offer {

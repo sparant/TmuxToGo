@@ -188,6 +188,9 @@ func TestIntegrationsCommandFlow(t *testing.T) {
 	if err != nil || !strings.Contains(out, "ex1: applied") {
 		t.Fatalf("apply: %q %v", out, err)
 	}
+	if !strings.Contains(out, "new tmux windows only") || !strings.Contains(out, manualSetupURL) {
+		t.Fatalf("apply does not say new windows only and link the manual setup: %q", out)
+	}
 	out, _ = run("", false, "status")
 	if !strings.Contains(out, "current") {
 		t.Fatalf("after apply: %q", out)
@@ -233,6 +236,9 @@ func TestLaunchPromptAnswers(t *testing.T) {
 			_, e := os.Stat(filepath.Join(sh.home, ".tmuxtogo-example"))
 			if (e == nil) != c.wantApplied {
 				t.Errorf("applied = %v", e == nil)
+			}
+			if strings.Contains(got, "new tmux windows only") != c.wantApplied || strings.Contains(got, manualSetupURL) != c.wantApplied {
+				t.Errorf("takes-effect note shown = %v, want %v: %q", !c.wantApplied, c.wantApplied, got)
 			}
 			st, _ := set.State(ctx, sh)
 			if st.IsDeclined("ex1") != c.wantDeclined {
@@ -290,4 +296,37 @@ func TestIntegrationsFlagParsing(t *testing.T) {
 	if o, _ := launch.ParseArgs([]string{"box"}, io.Discard); o.Integrations() != "" {
 		t.Fatal("unset by default")
 	}
+}
+
+// The manual setup link lands on a heading that exists in docs/stoplights.md (GitHub's slug: lower
+// case, punctuation dropped, spaces to dashes). The app links the same section.
+func TestManualSetupLinkHeadingExists(t *testing.T) {
+	const prefix = "https://github.com/sparant/TmuxToGo/blob/local-main/"
+	if !strings.HasPrefix(manualSetupURL, prefix) {
+		t.Fatalf("%s: not a local-main docs link", manualSetupURL)
+	}
+	file, anchor, _ := strings.Cut(strings.TrimPrefix(manualSetupURL, prefix), "#")
+	b, err := os.ReadFile(filepath.Join("..", file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		h := strings.TrimLeft(line, "#")
+		if h == line || !strings.HasPrefix(h, " ") {
+			continue
+		}
+		slug := strings.Map(func(r rune) rune {
+			switch {
+			case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '-', r == '_':
+				return r
+			case r == ' ':
+				return '-'
+			}
+			return -1
+		}, strings.ToLower(strings.TrimSpace(h)))
+		if slug == anchor {
+			return
+		}
+	}
+	t.Fatalf("no heading #%s in %s", anchor, file)
 }
