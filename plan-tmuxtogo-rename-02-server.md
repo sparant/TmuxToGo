@@ -1,6 +1,6 @@
 # plan-tmuxtogo-rename-02-server — the server repo is TmuxToGo on local-main
 
-**Status:** IN PROGRESS — 6 of 10 tasks — 2026-12-09
+**Status:** COMPLETE — 10 of 10 tasks — 2026-12-10
 **Kind:** subplan of plan-tmuxtogo-rename.md
 **ETA:** T+6h 40m (work 4h 40m, wait 2h); launch: 2026-12-09
 **Ends on the master's clock:** T+12h
@@ -34,7 +34,7 @@ artifacts in the tree (`webtmux-launch.exe`, `webtmux-test`, `builds/`) are rege
 
 ## Next
 
-3.2/3.3 detached (`rename-02-tests`, `rename-02-drivers`; see `plan-artifacts/tmuxtogo-rename/02-handoff.md`); 3.4 by an independent reviewer. 2026-12-09.
+None: complete. The host must NOT be rebuilt from local-main until subplan 04 lands (its deploy scripts expect the old names). 2026-12-10.
 
 ## Dependencies
 
@@ -68,13 +68,13 @@ Stop if creation fails. Land with `scripts/git-merge-worktree.sh /workspace/webt
 
 - [x] 3.1 (P0, work 30m, T+3h 50m) Install `scripts/name-lint.sh` and `.name-lint-allow`; wire it into the check entry; run it and its self-test. Actual T+2h.
   Nothing called `scripts/readme-check.sh` (no hook, no Makefile target, no test), so the check entry is new: `make check-docs` runs readme-check.sh, name-lint.sh and both self-tests, and `make test` depends on it. `test/name-lint.test.mjs` runs the lint as a page test, so the gate's `node --test test/` step enforces it (proved: a planted old name fails it). The self-test is `scripts/name-lint-selftest.sh` (a copy of the tool's test, paths pointed at the siblings): 14 passed. name-lint: OK, 1263 files.
-- [ ] 3.2 (P0, wait 1h, T+4h 50m) Go and page tests, detached (`run-detached.sh rename-02-tests`).
-- [ ] 3.3 (P0, wait 1h, T+5h 50m) REQUIRED-DRIVERS including the desktop layout check, detached.
-- [ ] 3.4 (P0, work 30m, T+6h 20m) Opus review of the fix commit and prose diff (not the mechanical one, which the tool's test covers); fix findings.
+- [x] 3.2 (P0, wait 1h, T+4h 50m) Go and page tests, detached (`run-detached.sh rename-02-tests`).
+- [x] 3.3 (P0, wait 1h, T+5h 50m) REQUIRED-DRIVERS including the desktop layout check, detached.
+- [x] 3.4 (P0, work 30m, T+6h 20m) Opus review of the fix commit and prose diff (not the mechanical one, which the tool's test covers); fix findings.
 
 ### Phase 3 — Land (sonnet; ends T+6h 40m)
 
-- [ ] 4.1 (P0, work 20m, T+6h 40m) Mark COMPLETE; land on local-main with the serialized wrapper; tell the master the host must NOT be rebuilt until 04 lands.
+- [x] 4.1 (P0, work 20m, T+6h 40m) Mark COMPLETE; land on local-main with the serialized wrapper; tell the master the host must NOT be rebuilt until 04 lands.
 
 ## Trade-offs and decisions
 
@@ -83,6 +83,7 @@ Stop if creation fails. Land with `scripts/git-merge-worktree.sh /workspace/webt
 
 ## Status log
 
+- 2026-12-10: COMPLETE. Tests: Go + page (`rename-02-tests3`, fail=0), REQUIRED-DRIVERS incl. desktop layout (`rename-02-drivers2`, all pass, no KNOWN added). Extra: 18 `data-wt-*` attributes were missed by the prefix list (candidate rule only looked at a token start); rule widened in scripts 160b24c and renamed here. Independent Opus review: no correctness bugs; fixed 4 lowercase product names in sign-in pages/alt text, check-docs error output, name-lint on a subdirectory. Not done (follow-up after the freeze): legacy fallbacks for never-shipped older TmuxToGo data (`@ttg_state` plain key, `@ttg_newcmd`, sequences.json legacyPath) are dead code under the hard cut.
 - 2026-12-09: subplan written.
 - 2026-12-09: 0.1–1.2 done; mechanical rename committed, both programs build, Go and node tests green. ETA unchanged.
 - 2026-12-10: 1.3 and 2.1 done; README carries the fork line. ETA unchanged.
