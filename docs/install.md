@@ -1,11 +1,11 @@
 # Install
 
-Requirements and every way to install tmuxtogo and the launcher.
+Requirements and every way to install TmuxToGo and the launcher.
 
 ## Installing ssh and tmux
 
 `tmuxtogo-launch` needs an **ssh client where you run it** (not for this machine
-or WSL), and **tmux where tmuxtogo runs**. It checks both and prints the right
+or WSL), and **tmux where TmuxToGo runs**. It checks both and prints the right
 command when one is missing; for reference:
 
 | Where | ssh client | tmux |
@@ -24,7 +24,7 @@ Windows' built-in OpenSSH has no connection multiplexing, so with a password
 
 ## Manual Installation
 
-For when you want tmuxtogo on a machine permanently rather than launched on
+For when you want TmuxToGo on a machine permanently rather than launched on
 demand. If you just want to reach a remote tmux from your laptop, [`tmuxtogo-launch`](launcher.md) is the shorter path.
 
 ### Prebuilt Binaries
@@ -70,7 +70,7 @@ one. The name must match the asset name for the check to find it — download to
 
 ### Installing on a fresh machine
 
-Start to finish on a box that has never seen tmuxtogo. Only the first step needs
+Start to finish on a box that has never seen TmuxToGo. Only the first step needs
 root, and only if tmux isn't there already.
 
 ```bash
@@ -97,20 +97,20 @@ tmuxtogo --version
 tmuxtogo -a 127.0.0.1 -w tmux new-session -A -s main
 ```
 
-**Loopback is the default, and the only plain-HTTP address tmuxtogo accepts.**
+**Loopback is the default, and the only plain-HTTP address TmuxToGo accepts.**
 Authentication here is HTTP basic auth, which is fine over an SSH tunnel or on
 loopback but not something to expose to a LAN unencrypted. `-a 127.0.0.1` plus
 `ssh -L 8080:localhost:8080 host` is the safe remote setup (and is exactly what
 `tmuxtogo-launch` automates). Any other address needs `--tls` or an explicit
 `--allow-insecure-http`; see
-[Reaching tmuxtogo from other machines](running.md#reaching-tmuxtogo-from-other-machines).
+[Reaching TmuxToGo from other machines](running.md#reaching-tmuxtogo-from-other-machines).
 
 Two platform notes:
 
 - **The tmux protocol-version pinning in the Docker deploy does not apply to a
   native binary.** That pinning exists only because the container attaches to the
   *host's* tmux across a bind-mounted socket, and the two tmux builds must agree.
-  A native tmuxtogo talks to its own local tmux, so there is nothing to pin.
+  A native TmuxToGo talks to its own local tmux, so there is nothing to pin.
 - **macOS:** the `darwin/arm64` binaries are ad-hoc signed by Go's linker even
   though they are cross-compiled from Linux, so they run on Apple Silicon as-is.
   A `curl`-downloaded binary does carry the quarantine xattr; if Gatekeeper
@@ -118,5 +118,5 @@ Two platform notes:
   `gh release download` avoids the xattr altogether.
 
 **Or skip this section.** To reach a machine's tmux from your laptop,
-[`tmuxtogo-launch`](launcher.md) installs tmuxtogo on
+[`tmuxtogo-launch`](launcher.md) installs TmuxToGo on
 the target over SSH, needing nothing there but `ssh` and `tmux`.

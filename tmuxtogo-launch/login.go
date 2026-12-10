@@ -43,7 +43,7 @@ func consoleEnv() launch.Env {
 }
 
 var loginPage = template.Must(template.New("login").Parse(`<!doctype html>
-<meta charset="utf-8"><title>tmuxtogo sign-in</title>
+<meta charset="utf-8"><title>TmuxToGo sign-in</title>
 <form method="post" action="{{.Action}}"><input type="hidden" name="token" value="{{.Token}}">
 <noscript><button>Sign in to tmuxtogo</button></noscript></form>
 <script>document.forms[0].submit()</script>

@@ -1,6 +1,6 @@
 # Integrations
 
-An **integration** sets up one thing on a machine so its windows report their state to tmuxtogo's
+An **integration** sets up one thing on a machine so its windows report their state to TmuxToGo's
 stoplights: the bash prompt hooks, Claude Code's hooks, and (later) others. Each is a folder of plain
 `sh` scripts with a short manifest. There is no Go in one, so you can write and contribute one without
 knowing Go. The launchers (`tmuxtogo-launch integrations …` and the iPhone app) run them over ssh

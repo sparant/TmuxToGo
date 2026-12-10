@@ -33,7 +33,7 @@ test('with nothing shared, the hint asks for a directory instead of guessing', (
 test('a rejected directory is explained, and the question stays open', () => {
   const h = saveHint({
     blocked: true, container: true, baseDir: '', chosen: '',
-    chosenError: 'there is no directory /workspce inside the container tmuxtogo runs in',
+    chosenError: 'there is no directory /workspce inside the container TmuxToGo runs in',
   });
   assert.equal(h.level, 'warn');
   assert.match(h.text, /\/workspce/);
@@ -77,7 +77,7 @@ test('an invisible pane directory warns even when containerization is unknown', 
     paneVisible: false, writable: true, mapped: false, container: false,
   });
   assert.equal(h.level, 'warn');
-  assert.match(h.text, /does not exist on the machine tmuxtogo runs on/);
+  assert.match(h.text, /does not exist on the machine TmuxToGo runs on/);
 });
 
 test('a mapped directory is disclosed, so the saved path is not a surprise', () => {
@@ -143,7 +143,7 @@ test('the overwrite case is told from the flag, never from the message text', ()
 test('every other failure keeps the server reason verbatim', () => {
   const b = saveResultBanner({
     ok: false,
-    error: '/etc/x is outside the directories tmuxtogo may write to (/workspace).',
+    error: '/etc/x is outside the directories TmuxToGo may write to (/workspace).',
   });
   assert.equal(b.state, 'err');
   assert.match(b.text, /outside the directories/);

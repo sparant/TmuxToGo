@@ -1,7 +1,7 @@
 # Ladder replays
 
 Each `*.replay` file is a connection incident turned into a script for the
-ladder (plan-connection-ladder.md in tmuxtogo-ios, item 98). `replay_test.go`
+ladder (plan-connection-ladder.md in `tmuxtogo-ios`, item 98). `replay_test.go`
 plays every file against the pure state machine and against the Runner on a
 fake clock, and checks:
 
@@ -25,7 +25,7 @@ The `desktop-*` replays are the desktop supervisor tests whose behaviour
 changed on purpose with the ladder (phase 2, task 2.5); each says in its
 comments what the old loop did and why. They use the desktop's three rungs, except the `desktop-page-*` ones (item 225),
 which add the desktop's rung 4, `page-sockets`: the browser pages registered on
-tmuxtogo-launch's launcher socket (pkg/launch/pages.go).
+`tmuxtogo-launch`'s launcher socket (pkg/launch/pages.go).
 
 Format (`#` starts a comment):
 

@@ -10,12 +10,12 @@ Save a pane buffer to a file, and upload and download files between your machine
 </tr>
 </table>
 
-- ⤓ (one of the toolbar's ⋯ tools) saves the focused pane's buffer — the **entire scrollback** (the default) or just the visible screen: download to the browser, or write a file on the machine tmuxtogo runs on — container-aware, with the save location explained up front and configurable via `TMUXTOGO_SAVE_DIR` / `TMUXTOGO_PATH_MAP` / `TMUXTOGO_HOME` / `TMUXTOGO_IN_CONTAINER` (details in the save section below).
+- ⤓ (one of the toolbar's ⋯ tools) saves the focused pane's buffer — the **entire scrollback** (the default) or just the visible screen: download to the browser, or write a file on the machine TmuxToGo runs on — container-aware, with the save location explained up front and configurable via `TMUXTOGO_SAVE_DIR` / `TMUXTOGO_PATH_MAP` / `TMUXTOGO_HOME` / `TMUXTOGO_IN_CONTAINER` (details in the save section below).
 
 ### Saving a pane buffer to a file (and running in a container)
 
 The toolbar's ⤓ button (behind ⋯) downloads the focused pane's buffer to your browser, or
-writes it to a file **on the machine tmuxtogo runs on** — which may not share a
+writes it to a file **on the machine TmuxToGo runs on** — which may not share a
 filesystem with tmux.
 
 | Scope                                  | What you get                                                                                                   |
@@ -27,24 +27,24 @@ The scope resets to the whole buffer each time the menu opens, so you never get
 24 rows when you wanted the log. Downloads report how many lines and bytes came
 out. Saving works on a read-only server (no `-w`).
 
-**In a container.** If tmuxtogo runs in a container that mounts only the tmux
+**In a container.** If TmuxToGo runs in a container that mounts only the tmux
 socket, tmux reports pane directories as _host_ paths the container can't see.
-tmuxtogo detects this: the dropdown says up front where a save would land (naming
+TmuxToGo detects this: the dropdown says up front where a save would land (naming
 both directories), and a failed save says which machine lacks the directory.
 
-With no shared directory known, tmuxtogo won't save into the container's own
+With no shared directory known, TmuxToGo won't save into the container's own
 filesystem (the file would die with the container). The dropdown **asks** for a
-directory as tmuxtogo sees it (e.g. `/data`), checks it's writable, and remembers
+directory as TmuxToGo sees it (e.g. `/data`), checks it's writable, and remembers
 it in the shared tmux UI state for every client. If it later disappears, it asks
 again. Downloading to the browser needs no directory.
 
 Saves and file transfers only ever land inside a directory that is on offer: the
 pane's own directory, one you named in the dropdown, `TMUXTOGO_SAVE_DIR`, the `~` in
-force, and (outside a container) tmuxtogo's own home and working directory. The
+force, and (outside a container) TmuxToGo's own home and working directory. The
 filesystem root `/` counts only when you name it — set `TMUXTOGO_SAVE_DIR=/` or pick
-`/` in the dropdown. A pane sitting at `/`, or tmuxtogo started from `/` (a systemd
+`/` in the dropdown. A pane sitting at `/`, or TmuxToGo started from `/` (a systemd
 service's default), does not put the whole machine on offer; a plain file name then
-saves in tmuxtogo's home instead.
+saves in TmuxToGo's home instead.
 
 To answer up front, mount a directory into the container and name it in
 `TMUXTOGO_SAVE_DIR` (rather than mounting a whole home directory, which is far more
@@ -59,7 +59,7 @@ than saving a text file needs):
 
 #### Setting up saving: the four cases
 
-1. **No container.** tmuxtogo and tmux share a filesystem, so there is nothing to set.
+1. **No container.** TmuxToGo and tmux share a filesystem, so there is nothing to set.
    A plain file name saves in the pane's own directory.
 2. **A container with a shared folder.** Mount one directory into the container, name it
    in `TMUXTOGO_SAVE_DIR`, and map the host path tmux reports onto it with
@@ -78,7 +78,7 @@ than saving a text file needs):
 
    A pane in `/home/you/projects/app` then saves into `/data/app`. A pane outside the
    mapped folder saves into `TMUXTOGO_SAVE_DIR`. `TMUXTOGO_SAVE_DIR` is required even
-   with the mount: tmuxtogo cannot tell a bind mount from the container's own
+   with the mount: TmuxToGo cannot tell a bind mount from the container's own
    filesystem, so the variable is how you say the directory is shared. Leave
    `TMUXTOGO_HOME` unset unless the home directory is also mounted; `~` is then refused
    rather than expanded to the container's own home.
@@ -88,10 +88,10 @@ than saving a text file needs):
    to the browser still works**, since it needs no directory on the server.
 4. **Checking what the server decided.** Open the save dropdown (⤓, behind ⋯): the line
    above the file name is built from the server's answer. "Relative paths save in
-   `/data/app` (tmuxtogo reaches `/home/you/projects/app` there)" means the mapping is
-   working. A warning line means the pane's directory is not visible to tmuxtogo, or
+   `/data/app` (TmuxToGo reaches `/home/you/projects/app` there)" means the mapping is
+   working. A warning line means the pane's directory is not visible to TmuxToGo, or
    that nothing is shared (case 3). There is no HTTP endpoint for it: the answer is a
-   `SaveEnv` sent over tmuxtogo's websocket (fields `paneDir`, `baseDir`,
+   `SaveEnv` sent over TmuxToGo's websocket (fields `paneDir`, `baseDir`,
    `paneVisible`, `mapped`, `container`, `home`, `writable`, `blocked`, `chosen`,
    `chosenError`; see `webtty/savepath.go`). The server logs a line only for a
    successful save (`saved pane %<id> buffer -> <path> (<n> bytes)`), not for what it

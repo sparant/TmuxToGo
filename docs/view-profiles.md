@@ -1,12 +1,12 @@
 # View profiles and saved state
 
-How tmuxtogo remembers what you had open, per device kind, and keeps it across reloads, reconnects and restarts.
+How TmuxToGo remembers what you had open, per device kind, and keeps it across reloads, reconnects and restarts.
 
 ## State persistence
 
 ![Persistence replayed: with a split open, a full browser reload re-assembles every view, the recents strip, and prefs from state stored in the tmux server](../screenshots/state-persistence.gif)
 
-- Shared UI state lives in the tmux server itself (global options `@ttg_state_<key>`, one per view profile, see *View profiles*), surviving reloads, reconnects, and tmuxtogo restarts, and shared by every browser: sidebar prefs, renderer choice, Exposé/pinned/toolbar prefs, split view arrangement and windows, the recents strip, access recency, and the first view's window; the session order and the chosen save directory are shared by all profiles (`@ttg_common_state`).
+- Shared UI state lives in the tmux server itself (global options `@ttg_state_<key>`, one per view profile, see *View profiles*), surviving reloads, reconnects, and TmuxToGo restarts, and shared by every browser: sidebar prefs, renderer choice, Exposé/pinned/toolbar prefs, split view arrangement and windows, the recents strip, access recency, and the first view's window; the session order and the chosen save directory are shared by all profiles (`@ttg_common_state`).
 - Per-tab state (focused view, split sizes) stays in the browser tab so two browsers don't fight over focus. A reload returns every view to the exact session+window it was on.
 
 ## View profiles
@@ -34,8 +34,8 @@ stop fighting over one set of pins and one recents bar.
   starts with a letter or digit.
 - **In tmux:** each profile is the global option `@ttg_state_<key>` (for example
   `tmux show-options -gqv @ttg_state_iphone-default`). The first time a key is used its option is
-  unset, so tmuxtogo starts from a copy of another profile's state (or, failing that, the old
-  `@ttg_state`) and writes it to its own option once. tmuxtogo does not write `@ttg_state` itself.
+  unset, so TmuxToGo starts from a copy of another profile's state (or, failing that, the old
+  `@ttg_state`) and writes it to its own option once. TmuxToGo does not write `@ttg_state` itself.
 - **Pick or create one:** the toolbar's mouse-and-text menu has a *view profile* block: the key in use,
   a list of the names this kind of device has used (`default` first) and a field with an *Add*
   button for a new name (free text is cleaned to a valid name; one that leaves nothing shows
@@ -68,12 +68,12 @@ sends again until they are in, by three rules (`resources/js/section-merge.js`):
    write, whole.
 
 The compare and the set are one `if-shell -F` in tmux (`pkg/tmux/stateswap.go`), so this
-holds with several tmuxtogo processes on one tmux server.
+holds with several TmuxToGo processes on one tmux server.
 
 - **An older page** (no rev named in its writes) is stored only when its own rev is past the
   stored one, otherwise dropped; it then adopts the stored blob and merges.
 - **An older server** (no `stateSeq` in its layout) gets the writes it always got.
-- **An older tmuxtogo process beside a newer one** on the same tmux server still writes
+- **An older TmuxToGo process beside a newer one** on the same tmux server still writes
   without the compare-and-swap, so it can replace a write made in the same instant.
 - A blob over about 16 KB does not fit tmux's command limit and is refused; the
   page keeps the change and tries again later.

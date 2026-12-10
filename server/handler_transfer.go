@@ -107,11 +107,11 @@ func (server *Server) transferEnv(r *http.Request) webtty.SaveEnv {
 // distinction is the whole rule.
 func (server *Server) transferAllowed() (bool, string) {
 	if !server.options.PermitWrite {
-		return false, "This tmuxtogo is read-only (started without -w), so it will not transfer files. " +
+		return false, "This TmuxToGo is read-only (started without -w), so it will not transfer files. " +
 			"Downloading the pane's buffer above still works — it only hands back what is already on your screen."
 	}
 	if server.captureStore == nil {
-		return false, "File transfer is unavailable — this tmuxtogo is not attached to a tmux session."
+		return false, "File transfer is unavailable — this TmuxToGo is not attached to a tmux session."
 	}
 	return true, ""
 }
@@ -363,7 +363,7 @@ func (server *Server) handleTransferUpload(w http.ResponseWriter, r *http.Reques
 	mr, err := r.MultipartReader()
 	if err != nil {
 		writeTransferJSON(w, http.StatusBadRequest, uploadOutcome{
-			Dir: destDir, Error: "that upload was not a file upload tmuxtogo could read",
+			Dir: destDir, Error: "that upload was not a file upload TmuxToGo could read",
 		})
 		return
 	}

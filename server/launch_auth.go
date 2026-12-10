@@ -41,7 +41,7 @@ func (server *Server) wrapSessionAuth(handler http.Handler) http.Handler {
 	})
 }
 
-const signedOutPage = `<!doctype html><meta charset="utf-8"><title>tmuxtogo — not signed in</title>
+const signedOutPage = `<!doctype html><meta charset="utf-8"><title>TmuxToGo — not signed in</title>
 <body style="font:16px system-ui;margin:3em;max-width:40em">
 <h1>Not signed in</h1>
 <p>This tmuxtogo was started by <code>tmuxtogo-launch</code>, which signs the browser in with a

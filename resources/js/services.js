@@ -85,7 +85,7 @@ export function fixLinksDialogue(name, remote, local) {
     body: [
       `On the remote machine ${name} uses port ${remote}. Here it's on ${local}, because ${remote} is already in use on this computer. Links inside ${name} that name port ${remote} won't open.`,
       'Fix links for this service?',
-      `Each time a ${name} screen loads, tmuxtogo adds a small script to it. It runs only inside ${name}. It does three things: turns links to port ${remote} into links to ${local}, so they open here; opens links to other websites in your normal browser instead of here; keeps the address bar and back/forward up to date when ${name} changes screens without reloading. It doesn't read what you type or the content you're viewing, and it doesn't send anything anywhere except to this tmuxtogo. ${name} itself isn't changed: the script is added on the way to this screen and removed when you turn this off. Some services refuse added scripts; if ${name} does, it simply works as it does now.`,
+      `Each time a ${name} screen loads, TmuxToGo adds a small script to it. It runs only inside ${name}. It does three things: turns links to port ${remote} into links to ${local}, so they open here; opens links to other websites in your normal browser instead of here; keeps the address bar and back/forward up to date when ${name} changes screens without reloading. It doesn't read what you type or the content you're viewing, and it doesn't send anything anywhere except to this TmuxToGo. ${name} itself isn't changed: the script is added on the way to this screen and removed when you turn this off. Some services refuse added scripts; if ${name} does, it simply works as it does now.`,
     ],
     yes: 'Fix links',
     no: 'Not now',

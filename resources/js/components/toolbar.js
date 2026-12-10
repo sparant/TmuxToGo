@@ -145,7 +145,7 @@ const mouseCaptureTooltip = (mouseCur, scrollCur, fontPx, fontFace) => {
   const m = MOUSE_META[foldMouse(mouseCur)] || MOUSE_META['adaptive-probe'];
   const w = SCROLL_META[scrollCur] || SCROLL_META['adaptive-probe'];
   return [
-    'Mouse capture — who gets your gestures, the program or tmuxtogo.',
+    'Mouse capture — who gets your gestures, the program or TmuxToGo.',
     '',
     `${wording().mouseTitle} ${m.name} — ${m.hint}`,
     '',
@@ -5070,7 +5070,7 @@ class TmuxToGoToolbar extends LitElement {
     const first = !(this.lostRegions || 0);
     const which = n > 1 ? `${n} terminal regions are` : 'The terminal is';
     if (first) return `${which} connecting to tmux.`;
-    return `${which} reconnecting to tmux — the connection dropped and tmuxtogo is opening`
+    return `${which} reconnecting to tmux — the connection dropped and TmuxToGo is opening`
       + ` it again; this clears by itself the moment it gets through.\n\nWhat is on screen is`
       + ` the last thing that arrived; anything you type goes nowhere until the link is back.`;
   }
@@ -5141,10 +5141,10 @@ class TmuxToGoToolbar extends LitElement {
     return {
       kind: 'live',
       head: 'Connected to tmux',
-      body: 'The spinner advances one notch each time tmuxtogo sends tmux a command'
+      body: 'The spinner advances one notch each time TmuxToGo sends tmux a command'
         + ' (window switches, renames, captures, saved state), so it flicks when'
         + ' something is driving tmux and sits still when nothing is.'
-        + '\n\nIt is green while connected, orange while tmuxtogo is still waiting on'
+        + '\n\nIt is green while connected, orange while TmuxToGo is still waiting on'
         + ' an answer (steady) or reconnecting (pulsing), and red when the link is gone'
         + ' and nothing is retrying it.',
     };
@@ -5231,7 +5231,7 @@ class TmuxToGoToolbar extends LitElement {
     }
     // The honest third state. An off checkbox over a server that never had a hook
     // would invite a click that cannot do anything, so the row says so and is inert.
-    return `${what} Nothing is hooked on this server. tmuxtogo does not write the`
+    return `${what} Nothing is hooked on this server. TmuxToGo does not write the`
       + ' command itself — it names a script on the machine tmux runs on, which'
       + ' this browser cannot see — so it can only switch off one that is there'
       + ' and put it back.';
@@ -5280,7 +5280,7 @@ class TmuxToGoToolbar extends LitElement {
     const scope = 'set-clipboard is a tmux server option, so this applies to every'
       + ' client on this tmux server.';
     const what = 'A program in a pane can offer to copy something — a login URL, a'
-      + ' token — by writing an OSC 52 escape. tmuxtogo turns that into a copy on the'
+      + ' token — by writing an OSC 52 escape. TmuxToGo turns that into a copy on the'
       + ' clipboard of the machine running this browser, which is the one you can'
       + ' paste from.';
     if (!set) return `${what} ${scope}`;
@@ -5310,12 +5310,12 @@ class TmuxToGoToolbar extends LitElement {
     if (!set) return `The bar tmux draws across the bottom row (\`set -g status\`). ${scope}`;
     if (set.on) {
       return `tmux is drawing it (\`status ${set.status}\`). Turning it off gives the row`
-        + ` back to the terminal — tmuxtogo's own toolbar and sidebar already name the`
+        + ` back to the terminal — TmuxToGo's own toolbar and sidebar already name the`
         + ` session, list the windows and show what each one is doing. ${scope}`;
     }
     return (set.chosen
       ? 'Hidden. Turn it back on to get tmux\'s own bar again.'
-      : 'Hidden by tmuxtogo when it attached, because this toolbar and the sidebar'
+      : 'Hidden by TmuxToGo when it attached, because this toolbar and the sidebar'
         + ' already show what it shows — and in a split it costs a row per region.'
         + ' Turning it on here is remembered for as long as this tmux server runs.')
       + ` ${scope}`;
@@ -5440,8 +5440,8 @@ class TmuxToGoToolbar extends LitElement {
       ${this.showBuild ? html`
         <button
           class="build"
-          aria-label="tmuxtogo build ${this.build} — click to copy"
-          @mouseenter=${(e) => this._tipEnter(e, `tmuxtogo build ${this.build}${this.built ? ' — built ' + this.built : ''}\n\nClick to copy it (it is also copied whenever you reveal this chip).\n\nHide with ${chord('B')}.`)}
+          aria-label="TmuxToGo build ${this.build} — click to copy"
+          @mouseenter=${(e) => this._tipEnter(e, `TmuxToGo build ${this.build}${this.built ? ' — built ' + this.built : ''}\n\nClick to copy it (it is also copied whenever you reveal this chip).\n\nHide with ${chord('B')}.`)}
           @mouseleave=${() => this._tipLeave()}
           @click=${() => this._copyBuild()}
         >⬢ ${this.build}</button>

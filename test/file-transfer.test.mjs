@@ -138,7 +138,7 @@ test('a folder download says what it will leave out BEFORE it starts', () => {
 });
 
 test('a refused probe becomes an error banner carrying the server reason', () => {
-  const b = probeBanner({ ok: false, error: '/etc/shadow is outside the folders tmuxtogo may read' });
+  const b = probeBanner({ ok: false, error: '/etc/shadow is outside the folders TmuxToGo may read' });
   assert.equal(b.state, 'err');
   assert.match(b.text, /outside the folders/);
 });

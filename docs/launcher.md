@@ -1,6 +1,6 @@
-# tmuxtogo-launch
+# `tmuxtogo-launch`
 
-The launcher opens tmuxtogo on any machine you can reach over SSH: it installs tmuxtogo on the target, tunnels it to you and reconnects when the link drops.
+The launcher opens TmuxToGo on any machine you can reach over SSH: it installs TmuxToGo on the target, tunnels it to you and reconnects when the link drops.
 
 ## `tmuxtogo-launch` flags
 
@@ -14,7 +14,7 @@ nothing for this machine; see
 | `--session <name>`                 | which tmux session to attach (default: the box's only session, else `main`) |
 | `--no-browser`                     | print where the one-time login page is instead of opening it                |
 | `--default-browser`                | open the system default browser (default: Google Chrome when installed)     |
-| `--login`                          | sign a(nother) browser in to the running launcher's tmuxtogo, then exit      |
+| `--login`                          | sign a(nother) browser in to the running launcher's TmuxToGo, then exit      |
 | `--auth`                           | accepted and ignored: every launch signs in over SSH                        |
 | `--fresh` / `--adopt-only`         | ignore a running instance / refuse to start one                             |
 | `--tmuxtogo-version vX.Y.Z\|latest` | which release to install                                                    |
@@ -55,18 +55,18 @@ A short alias also names the launcher's saved settings for that machine
 (`~/.config/tmuxtogo-launch/mybox.json`), so `ssh mybox` and
 `tmuxtogo-launch mybox` stay the same thing.
 
-**This machine** skips SSH entirely: tmuxtogo runs on `127.0.0.1` directly (no
+**This machine** skips SSH entirely: TmuxToGo runs on `127.0.0.1` directly (no
 tunnel) and stops when the launcher exits; tmux and its sessions keep running.
 All its spellings share one saved URL. Another user (`other@localhost`) or
 another port (`ssh://localhost:2222`, typically a container's sshd) still goes
 over SSH, and `--ssh` forces SSH for any target.
 
-**WSL** needs no SSH either: commands go through `wsl.exe`, the Linux tmuxtogo
+**WSL** needs no SSH either: commands go through `wsl.exe`, the Linux TmuxToGo
 runs in the distro, and WSL forwards its `127.0.0.1` port to Windows, so the
 Windows browser opens it directly (if you set `localhostForwarding=false` in
 `.wslconfig`, turn it back on). The Linux launcher run inside WSL works too —
 that is ordinary "this machine" mode, and the URL opens in the Windows browser.
-tmuxtogo itself can't run natively on Windows: it needs tmux and a Unix terminal.
+TmuxToGo itself can't run natively on Windows: it needs tmux and a Unix terminal.
 
 ## What it does
 
@@ -74,7 +74,7 @@ tmuxtogo itself can't run natively on Windows: it needs tmux and a Unix terminal
 
 In order:
 
-1. **One tmuxtogo already running on the target** — it adopts it: tunnel only,
+1. **One TmuxToGo already running on the target** — it adopts it: tunnel only,
    nothing deployed or started, and quitting the launcher leaves it running.
 2. **Several running** — it asks which (port, session, uptime). Without a
    terminal it refuses rather than guessing, and names `--remote-port`.
@@ -84,12 +84,12 @@ In order:
    dropped link costs one SSH handshake and your panes are where you left them.
 
 The URL is `http://127.0.0.1:<port>/tmux/<session>@<host>/` — a stable
-port, and a path that says what tmuxtogo carries — and the sign-in key is kept per target, so an open browser tab
+port, and a path that says what TmuxToGo carries — and the sign-in key is kept per target, so an open browser tab
 reconnects by itself, across reconnects and launcher restarts.
 
 ### Which build is running
 
-When it adopts a tmuxtogo that is not the build it
+When it adopts a TmuxToGo that is not the build it
 would have installed, the launcher still connects and prints a note naming both:
 
 ```text
@@ -121,7 +121,7 @@ of the launcher never check.
 
 ### The Chrome app
 
- On macOS, if you installed tmuxtogo's page as a Chrome app (Chrome's *Install page as app…*), the launcher opens that app instead of a new tab, bringing an open one forward, while the sign-in from its last login still holds; otherwise the login runs in a tab as usual. With Chrome and no app installed, it prints where to find *Install page as app…*.
+ On macOS, if you installed TmuxToGo's page as a Chrome app (Chrome's *Install page as app…*), the launcher opens that app instead of a new tab, bringing an open one forward, while the sign-in from its last login still holds; otherwise the login runs in a tab as usual. With Chrome and no app installed, it prints where to find *Install page as app…*.
 
 ### Changing networks
 
@@ -139,16 +139,16 @@ instead of every 10s.
 
  Over SSH, the launcher listens on the
 browser's port itself and passes each connection through to the SSH forward
-unchanged, so it hears tmuxtogo's retries. Mid-backoff, a page trying to
-connect cuts the wait short. With the tunnel up, tmuxtogo connecting gets the
+unchanged, so it hears TmuxToGo's retries. Mid-backoff, a page trying to
+connect cuts the wait short. With the tunnel up, TmuxToGo connecting gets the
 tunnel checked at once, and one that stopped answering is reconnected within a
-few seconds. Local mode needs none of this: tmuxtogo listens on the browser's
-port directly. tmuxtogo run without the launcher is unaffected.
+few seconds. Local mode needs none of this: TmuxToGo listens on the browser's
+port directly. TmuxToGo run without the launcher is unaffected.
 
 ### What the browser's port carries
 
  Because every byte between the browser and
-tmuxtogo passes through that port, the launcher counts it. Once tmuxtogo's first
+TmuxToGo passes through that port, the launcher counts it. Once TmuxToGo's first
 load settles, and then each minute that had traffic, the console gets a line:
 
 ```
@@ -157,7 +157,7 @@ traffic, last minute: 212 requests, 310.4 KB down, 18.0 KB up; active 96.1 KB/s 
 ```
 
 A live page may never go a whole second quiet (link-health pings, tmux redrawing
-a clock), so the first line comes at most 5 seconds after tmuxtogo connects,
+a clock), so the first line comes at most 5 seconds after TmuxToGo connects,
 reading `traffic, first 5.0s:`. A quiet minute prints nothing, and the totals are
 printed once more on exit.
 
@@ -167,10 +167,10 @@ printed once more on exit.
   between exchanges is left out, so a mostly idle minute does not drag it down.
 - **minute average** is bytes over the whole minute, idle time included.
 - **requests** are exchanges on one connection: the browser sends something and
-  tmuxtogo answers. A page fetch is one, and so is each keystroke whose echo
+  TmuxToGo answers. A page fetch is one, and so is each keystroke whose echo
   comes back. Output a program prints on its own is not.
 
-The count is tmuxtogo's own traffic. The launcher's health checks are not in
+The count is TmuxToGo's own traffic. The launcher's health checks are not in
 it, and neither is what SSH adds on the wire (encryption, keepalives).
 `--traffic-every` changes the interval, and `0` turns it off. Local mode has no
 such port, so it has no count.
@@ -187,12 +187,12 @@ rest is marked `continued` in the next log. The file is overwritten each time,
 never appended to.
 
 
-### Which tmuxtogo gets installed
+### Which TmuxToGo gets installed
 
- The launcher carries no tmuxtogo binary, so a
-tmuxtogo fix reaches existing launchers without updating them. It looks, in order:
+ The launcher carries no `tmuxtogo` binary, so a
+TmuxToGo fix reaches existing launchers without updating them. It looks, in order:
 
-1. **A tmuxtogo already on the target**, if its `--version` matches what the
+1. **A TmuxToGo already on the target**, if its `--version` matches what the
    launcher expects. An unconfirmable version (a `dev` build, or `latest`) is
    never reused.
 2. **A directory you configured** — `--tmuxtogo-source <dir>` or
@@ -217,23 +217,23 @@ sit in browser history, bookmarks or a synced profile. What lets a browser in is
 a session cookie, and the only way to get one starts with an SSH login:
 
 1. The launcher keeps a 256-bit key per target in
-   `~/.config/tmuxtogo-launch/<target>.json` (0600). It sends it to tmuxtogo as the
-   first line of the SSH session's stdin; tmuxtogo reads it from its environment
+   `~/.config/tmuxtogo-launch/<target>.json` (0600). It sends it to TmuxToGo as the
+   first line of the SSH session's stdin; TmuxToGo reads it from its environment
    (readable only by your uid) and drops it. It is never in a command line, so
    never in `ps`, and never in a log.
-2. On a remote target tmuxtogo listens on a **Unix socket** (0600, in a 0700
+2. On a remote target TmuxToGo listens on a **Unix socket** (0600, in a 0700
    directory) and the tunnel forwards to it, so the target's other users cannot
    connect at all. If the target's sshd refuses socket forwarding
    (`AllowStreamLocalForwarding no`), the launcher falls back to
    `127.0.0.1:<port>` there, says so, and remembers it for that target.
 3. The launcher opens the browser on a small **login page file** (0600, in a
-   0700 directory) that POSTs a **one-time token** to tmuxtogo: an HMAC under the
+   0700 directory) that POSTs a **one-time token** to TmuxToGo: an HMAC under the
    key, valid for 60 seconds and redeemable once. Only the file's path is on a
-   command line. tmuxtogo exchanges the token for an **HttpOnly,
+   command line. TmuxToGo exchanges the token for an **HttpOnly,
    SameSite=Strict session cookie** that lasts 30 days.
 4. Every page, asset, transfer and WebSocket needs that cookie. On top of it, a
-   WebSocket must come from tmuxtogo's own origin (no other site can drive your
-   terminal), and a loopback-bound tmuxtogo refuses any Host but
+   WebSocket must come from TmuxToGo's own origin (no other site can drive your
+   terminal), and a loopback-bound TmuxToGo refuses any Host but
    `127.0.0.1`/`localhost` (no DNS rebinding).
 
 Another browser, or a lost cookie: `tmuxtogo-launch --login <target>` mints a

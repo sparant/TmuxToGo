@@ -158,20 +158,20 @@ Two entries are guarded:
 - **UserPromptSubmit skips `/`-prefixed prompts.** Local slash commands (`/model`, `/cost`, …) run no model turn, so no `Stop` follows and green would stick while the agent sits idle. Slash-invoked _skills_ do run turns and re-green via `PreToolUse`. (This hook's stdout is injected into the model's context, so it must print nothing — none of the commands above do.)
 - **Notification ignores the idle reminder.** Claude Code fires `Notification` for real decisions (permission prompts, questions — amber) and for a ~60s "waiting for your input" reminder after a turn ends, which would otherwise turn every idle window amber. Any other message goes amber on purpose: a missed block is worse than a spurious one.
 
-`SessionStart`/`SessionEnd`/`Stop` paint red ("waiting for work"), so a crash or exit never strands a window green. Also `export TTG_STOPLIGHT_DELEGATES=claude` ([see above](#launchers-that-own-the-light-wt_stoplight_delegates)), or the shell holds the window green for the whole `claude` run. If the agent runs in a container that can't reach `tmux`, keep the hooks but replace `tmux set` with a script that relays the value (and a window id, e.g. a `TTG_WINDOW` env var set at launch) to a host-side listener that runs `tmux set`.
+`SessionStart`/`SessionEnd`/`Stop` paint red ("waiting for work"), so a crash or exit never strands a window green. Also `export TTG_STOPLIGHT_DELEGATES=claude` ([see above](#launchers-that-own-the-light-ttg_stoplight_delegates)), or the shell holds the window green for the whole `claude` run. If the agent runs in a container that can't reach `tmux`, keep the hooks but replace `tmux set` with a script that relays the value (and a window id, e.g. a `TTG_WINDOW` env var set at launch) to a host-side listener that runs `tmux set`.
 
 ### Hooking up Tools that own their window's light
 
 For agents and long-running TUIs that report their own status, two escape hatches keep the shell hooks from fighting them:
 
 - `TTG_STOPLIGHT_SUPPRESS=1` in the environment disables the shell hooks entirely.
-- `TTG_STOPLIGHT_DELEGATES` lists launcher commands whose whole lifetime owns the light; the shell skips painting green for them so the tool's own writes shine through. Empty by default — [add your launcher's pattern](#launchers-that-own-the-light-wt_stoplight_delegates).
+- `TTG_STOPLIGHT_DELEGATES` lists launcher commands whose whole lifetime owns the light; the shell skips painting green for them so the tool's own writes shine through. Empty by default — [add your launcher's pattern](#launchers-that-own-the-light-ttg_stoplight_delegates).
 
 An agent lifecycle integration is then just three writes: `1` when work starts, `2` from a "needs your input" hook, `0` when it goes idle or exits.
 
 ## Knowing which window needs you
 
-Windows report their state through one tmux option, `@ttg_working`, and tmuxtogo
+Windows report their state through one tmux option, `@ttg_working`, and TmuxToGo
 shows it as a stoplight dot on every tab, sidebar row, pinned tile and Exposé
 tile — see [Setting up the Busy/Working Stoplights](#setting-up-the-busyworking-stoplights).
 

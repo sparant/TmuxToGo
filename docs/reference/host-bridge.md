@@ -1,6 +1,6 @@
 # Host bridge: overview, messages, state and profile
 
-In this reference, **the page** means tmuxtogo's web interface (`resources/`), and **the host** means an app that embeds it in a web view, such as the iPhone app (a `WKWebView`). The page owns all state; the host sends it a profile and commands and draws the state it is sent.
+In this reference, **the page** means TmuxToGo's web interface (`resources/`), and **the host** means an app that embeds it in a web view, such as the iPhone app (a `WKWebView`). The page owns all state; the host sends it a profile and commands and draws the state it is sent.
 
 Pages: [overview, messages, state and profile](host-bridge.md), [layout](host-bridge-layout.md), [settings, applications and services](host-bridge-settings.md), [input](host-bridge-input.md), [views](host-bridge-views.md).
 

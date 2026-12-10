@@ -47,7 +47,7 @@ const TOOLBAR = [
     find: (m) => [tb('.spin-wrap')(m), tb('.build')(m), tb('.ro-badge')(m), tb('.notice')(m)],
     details: [
       { id: 'status.spin', title: 'Link gear', text: 'Click: connection details and tmux settings (mouse, clipboard, rename hook).', keys: [R('click', 'menu')], find: tb('.spin') },
-      { id: 'status.build', title: 'Build chip', text: 'Which tmuxtogo build this is. Click copies it.', keys: [C('B', 'show / hide')], find: tb('.build'), alt: tb('.spin') },
+      { id: 'status.build', title: 'Build chip', text: 'Which TmuxToGo build this is. Click copies it.', keys: [C('B', 'show / hide')], find: tb('.build'), alt: tb('.spin') },
       { id: 'status.ro', title: 'Read-only', text: 'This server was started without -w: watching works, changing tmux does not.', find: tb('.ro-badge') },
       { id: 'status.notice', title: 'Notice', text: 'Why the last action did nothing. Fades by itself.', find: tb('.notice') },
     ],

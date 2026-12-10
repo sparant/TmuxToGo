@@ -43,14 +43,14 @@ Through `tmuxtogo-launch` (over SSH), the browser page can join the launcher's c
 its rung 4, `page-sockets` (`pkg/launch/pages.go`, `front.go`). Then the page's terminal
 sockets recover on the ladder's one back-off, and the page can show what the ladder is doing. The
 page talks to the launcher over one WebSocket, the **launcher socket**. It ends at the launcher, not
-at tmuxtogo, so it keeps working while the tunnel is down. This section is the contract the page
+at TmuxToGo, so it keeps working while the tunnel is down. This section is the contract the page
 builds on. Version 1: `hello.ladder` is `1`.
 
 **Who serves it.** Only `tmuxtogo-launch` (`launch.Deps.PageSockets`), and only in its SSH mode with
-its own tmuxtogo. Local mode has no front, and adopt mode has no launch key. The iPhone app's
+its own TmuxToGo. Local mode has no front, and adopt mode has no launch key. The iPhone app's
 launcher never serves it: `PageSockets` is off whenever `Deps.Ladder` is set, because the app's own
-page rungs 4–6 own its pages. With no launcher socket, a request for `__launch` goes to tmuxtogo like
-any other request. tmuxtogo answers unknown paths with the index page (200, not 101), so the
+page rungs 4–6 own its pages. With no launcher socket, a request for `__launch` goes to TmuxToGo like
+any other request. TmuxToGo answers unknown paths with the index page (200, not 101), so the
 WebSocket fails, and that failure tells the page there is no launcher.
 
 **URL.** `ws://<page host>/<url prefix>__launch?t=<token>`. The page builds it the way it builds its
@@ -70,14 +70,14 @@ The token is `launchauth.Key.PageSocketToken()`: HMAC-SHA256 under the key deriv
 
 - The token is fixed for each target key, so it lives exactly as long as the sign-in key and its
   session.
-- tmuxtogo serves the token in `config.js` as `tmuxtogo_launch_token`, under `--launcher-auth`; the
+- TmuxToGo serves the token in `config.js` as `tmuxtogo_launch_token`, under `--launcher-auth`; the
   value is `''` otherwise.
 - `config.js` sits behind the session cookie, which is `SameSite=Strict`. A cross-site `<script>`
   include therefore gets the 401 instead of the token, so only a signed-in page can read it.
 - The launcher holds the same key, so it checks the token itself.
 - It isn't a cookie or a login token, because each of those is signed under a different purpose.
 
-An old remote tmuxtogo serves no token. A page without one doesn't open the launcher socket, and
+An old remote TmuxToGo serves no token. A page without one doesn't open the launcher socket, and
 recovers on its own.
 
 **Messages.** Each message is one WebSocket text message holding one JSON object, with its kind in
@@ -130,8 +130,8 @@ page reuses it with a second transport. When `ok` is false, the launcher logs th
   `retry` starts a run at once, cutting a back-off short. A page registering counts as the browser
   knocking: a run while running, and a cut back-off no sooner than 2 s after the last run began.
 - **The `lp` marker.** While its owner is `launcher`, the page opens its terminal sockets as
-  `<prefix>ws?…&lp=<page id>`, using `hello.page`. The front routes such a connection to tmuxtogo
+  `<prefix>ws?…&lp=<page id>`, using `hello.page`. The front routes such a connection to TmuxToGo
   unchanged but doesn't knock, because the page reports through its launcher socket. Terminal sockets
-  without the marker, or with an unregistered id, knock as before. tmuxtogo ignores the extra query
+  without the marker, or with an unregistered id, knock as before. TmuxToGo ignores the extra query
   argument.
 - The launcher socket closing (the launcher quit or restarted) means owner `page`.

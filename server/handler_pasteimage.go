@@ -39,7 +39,7 @@ func (server *Server) handlePasteImage(w http.ResponseWriter, r *http.Request) {
 	}
 	if ok, why := server.transferAllowed(); !ok {
 		if !server.options.PermitWrite {
-			why = "This tmuxtogo is read-only (started without -w), so it will not paste into a pane."
+			why = "This TmuxToGo is read-only (started without -w), so it will not paste into a pane."
 		}
 		writeTransferJSON(w, http.StatusForbidden, pasteImageReply{Error: why})
 		return

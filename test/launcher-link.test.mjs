@@ -177,7 +177,7 @@ test('words for the link menu from the ladder state', () => {
   assert.equal(ladderWords(null), null);
   assert.equal(ladderWords({ phase: 'running' }), null);
   assert.equal(ladderWords({ phase: 'rebuilding', rungName: 'ssh' }).head, 'Signing in…');
-  assert.equal(ladderWords({ phase: 'rebuilding', rungName: 'remote' }).head, 'Starting tmuxtogo…');
+  assert.equal(ladderWords({ phase: 'rebuilding', rungName: 'remote' }).head, 'Starting TmuxToGo…');
   const b = ladderWords({ phase: 'backoff', failures: 3, backoffMs: 8000, at: 1000 }, 1000);
   assert.equal(b.body, 'Reconnecting — attempt 3, next in 8 s');
   assert.equal(ladderWords({ phase: 'backoff', failures: 3, backoffMs: 8000, at: 1000 }, 4000).body, 'Reconnecting — attempt 3, next in 5 s');

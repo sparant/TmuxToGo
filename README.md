@@ -1,6 +1,6 @@
-# tmuxtogo
+# TmuxToGo
 
-**tmuxtogo puts your tmux windows in a browser and on your phone.** See at a glance which windows are working, which are waiting for you and which are idle, jump between them with a sidebar, a recents bar, a mosaic or a keystroke, and keep the ones you care about pinned in view. It is built for people who run long jobs and AI coding agents in tmux on one or more machines, and it runs the same way on a laptop browser, on an iPhone Duo (folded or open), on an iPhone and on an iPad.
+**TmuxToGo puts your tmux windows in a browser and on your phone.** See at a glance which windows are working, which are waiting for you and which are idle, jump between them with a sidebar, a recents bar, a mosaic or a keystroke, and keep the ones you care about pinned in view. It is built for people who run long jobs and AI coding agents in tmux on one or more machines, and it runs the same way on a laptop browser, on an iPhone Duo (folded or open), on an iPhone and on an iPad.
 
 <table align="center">
 <tr>
@@ -21,7 +21,7 @@
 
 ## Install
 
-tmuxtogo needs **tmux** and **ssh** on the machines involved, nothing else. If `ssh <machine>` works, so does the launcher. Missing one? See [Requirements](docs/install.md#installing-ssh-and-tmux).
+TmuxToGo needs **tmux** and **ssh** on the machines involved, nothing else. If `ssh <machine>` works, so does the launcher. Missing one? See [Requirements](docs/install.md#installing-ssh-and-tmux).
 
 Download the **launcher**, `tmuxtogo-launch`, for the computer you sit at, from the [latest release](https://github.com/sparant/tmuxtogo/releases/latest):
 [Apple Silicon](https://github.com/sparant/tmuxtogo/releases/latest/download/tmuxtogo-launch-darwin-arm64) |
@@ -36,9 +36,9 @@ curl -fsSL -o tmuxtogo-launch \
 chmod +x tmuxtogo-launch
 ```
 
-The launcher installs tmuxtogo itself on whatever machine it connects to. To run `tmuxtogo` directly instead, or to verify checksums and build from source, see [Install](docs/install.md) and [Building](docs/building.md).
+The launcher installs TmuxToGo itself on whatever machine it connects to. To run `tmuxtogo` directly instead, or to verify checksums and build from source, see [Install](docs/install.md) and [Building](docs/building.md).
 
-On a phone, install the app instead: <!-- TODO(user): App Store / TestFlight URL --> [App Store link coming]. See [tmuxtogo on iPhone Duo](#tmuxtogo-on-iphone-duo).
+On a phone, install the app instead: <!-- TODO(user): App Store / TestFlight URL --> [App Store link coming]. See [TmuxToGo on iPhone Duo](#tmuxtogo-on-iphone-duo).
 
 ## Quick start (2 minutes)
 
@@ -48,7 +48,7 @@ Point the launcher at any machine you can already SSH to:
 ./tmuxtogo-launch linuxbox        # or you@203.0.113.10, ssh://you@host:38242, an ~/.ssh/config alias
 ```
 
-It installs tmuxtogo on that machine if needed, starts it, tunnels it back to you, opens your browser and reconnects when the link drops. You should see your tmux windows with a stoplight dot on each, a recents bar along the top and, on the left, the windows sidebar (`Ctrl+Option+W`).
+It installs TmuxToGo on that machine if needed, starts it, tunnels it back to you, opens your browser and reconnects when the link drops. You should see your tmux windows with a stoplight dot on each, a recents bar along the top and, on the left, the windows sidebar (`Ctrl+Option+W`).
 
 Then:
 
@@ -56,11 +56,11 @@ Then:
 2. **Press `Ctrl+Option+F`** for the Exposé mosaic of every window, or `Ctrl+Option+W` for the sidebar.
 3. **Set up the stoplights** (one time, on the tmux machine) so windows report working, waiting or idle: [Stoplights](docs/stoplights.md). The launcher can do it for you.
 
-For the tmux on the computer you are sitting at, run `./tmuxtogo-launch` with no target. Prefer no launcher? Run `tmuxtogo` on the tmux machine and open <http://localhost:8080>: [Running tmuxtogo](docs/running.md).
+For the tmux on the computer you are sitting at, run `./tmuxtogo-launch` with no target. Prefer no launcher? Run `tmuxtogo` on the tmux machine and open <http://localhost:8080>: [Running TmuxToGo](docs/running.md).
 
-## tmuxtogo on iPhone Duo
+## TmuxToGo on iPhone Duo
 
-The TmuxToGo app is built first for the iPhone Duo. It connects over SSH to a machine with tmux, installs tmuxtogo there the first time, and arranges everything for how the Duo is folded. The layout changes live as you fold and unfold; the connection and your windows stay put.
+The TmuxToGo app is built first for the iPhone Duo. It connects over SSH to a machine with tmux, installs TmuxToGo there the first time, and arranges everything for how the Duo is folded. The layout changes live as you fold and unfold; the connection and your windows stay put.
 
 <table align="center">
 <tr>
@@ -97,7 +97,7 @@ The TmuxToGo app is built first for the iPhone Duo. It connects over SSH to a ma
 | Type | keyboard over the window | keyboard in the bottom half, terminals stay above | keyboard across both halves | keyboard over the lower part |
 | Tools, status, NORMAL/COPY | side bar buttons | column of buttons down the panel's edge | side bar buttons | side bar (landscape) or toolbar row along the bottom (portrait) |
 
-Everything below under [What you can do](#what-you-can-do) works on the Duo, and each feature says where it lives in each posture. Details, settings pages and what you need: [tmuxtogo on iPhone, iPhone Duo and iPad](docs/iphone-app.md).
+Everything below under [What you can do](#what-you-can-do) works on the Duo, and each feature says where it lives in each posture. Details, settings pages and what you need: [TmuxToGo on iPhone, iPhone Duo and iPad](docs/iphone-app.md).
 
 **Also on iPhone and iPad.** A regular iPhone uses the closed layout, with the buttons in a row across the top. An iPad uses the open layout and can show several windows of the app side by side.
 
@@ -205,7 +205,7 @@ A link light shows the connection's health; the launcher and the app reconnect b
 
 ## Documentation
 
-**Getting started**: [Install](docs/install.md) | [Running tmuxtogo](docs/running.md) | [The launcher, `tmuxtogo-launch`](docs/launcher.md) | [tmuxtogo on iPhone, iPhone Duo and iPad](docs/iphone-app.md) | [Troubleshooting](docs/troubleshooting.md)
+**Getting started**: [Install](docs/install.md) | [Running TmuxToGo](docs/running.md) | [The launcher, `tmuxtogo-launch`](docs/launcher.md) | [TmuxToGo on iPhone, iPhone Duo and iPad](docs/iphone-app.md) | [Troubleshooting](docs/troubleshooting.md)
 
 **Using it**: [Navigating windows](docs/navigating-windows.md) | [Stoplights and work alerts](docs/stoplights.md) | [Copy, capture, find and marks](docs/copy-capture-find.md) | [Saving and transfers](docs/saving-and-transfers.md) | [Appearance and input](docs/appearance-and-input.md) | [Keyboard shortcuts](docs/keyboard-shortcuts.md) | [View profiles and saved state](docs/view-profiles.md) | [Connection health and tmux settings](docs/connection-and-tmux.md)
 
@@ -217,8 +217,8 @@ A link light shows the connection's health; the launcher and the app reconnect b
 |---|---|
 | Stoplights stay grey | They need a one-time setup on the tmux machine: [Stoplights](docs/stoplights.md). |
 | Link light orange or red, terminal silent | Click the light and choose **Reconnect now**. [Connection health](docs/connection-and-tmux.md). |
-| Controls greyed out | tmuxtogo was started without `-w`, so it is watch-only. [Running](docs/running.md#watch-only-mode). |
-| Refuses to start on a network address | Plain HTTP is served on this machine only; use the launcher or a tunnel. [Reaching tmuxtogo](docs/running.md#reaching-tmuxtogo-from-other-machines). |
+| Controls greyed out | TmuxToGo was started without `-w`, so it is watch-only. [Running](docs/running.md#watch-only-mode). |
+| Refuses to start on a network address | Plain HTTP is served on this machine only; use the launcher or a tunnel. [Reaching TmuxToGo](docs/running.md#reaching-tmuxtogo-from-other-machines). |
 | Window looks cropped on the phone | tmux sizes to the last device that typed; tap the chip for **Fit to phone**. [Appearance](docs/appearance-and-input.md). |
 | Launcher cannot connect | If `ssh <target>` fails, fix ssh first. [Launcher](docs/launcher.md). |
 
@@ -227,13 +227,15 @@ More in [Troubleshooting](docs/troubleshooting.md).
 ## Security
 
 - SSH is the way in: the launcher and the app sign you in over an SSH login you control; nothing about the URL is secret.
-- tmuxtogo listens on this machine only (loopback or a Unix socket) and refuses plain HTTP on any other address.
+- TmuxToGo listens on this machine only (loopback or a Unix socket) and refuses plain HTTP on any other address.
 - The app's SSH key is created on the phone and never leaves it; the first connection to a server shows its fingerprint and pins it.
-- The launcher carries no tmuxtogo binary; it installs the release it was built with, from GitHub, and never upgrades your machine mid-session.
+- The launcher carries no `tmuxtogo` binary; it installs the release it was built with, from GitHub, and never upgrades your machine mid-session.
 - `--no-auth` exists for testing and is marked not recommended in [Running](docs/running.md).
 
 Reviewing before you trust it, or reporting a vulnerability: [SECURITY.md](SECURITY.md).
 
 ## Contributing, license and credits
 
-Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and [Building from source](docs/building.md). tmuxtogo is a fork of [gotty](https://github.com/yudai/gotty) by Iwasaki Yudai. MIT License, see [LICENSE](LICENSE).
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and [Building from source](docs/building.md). MIT License, see [LICENSE](LICENSE).
+
+TmuxToGo began as a fork of [webtmux](https://github.com/chrismccord/webtmux), itself a fork of [gotty](https://github.com/yudai/gotty).

@@ -1,6 +1,6 @@
 # Security
 
-This file is for people reviewing tmuxtogo and the tmuxtogo iPhone app before
+This file is for people reviewing TmuxToGo and the TmuxToGo iPhone app before
 trusting them with an SSH login. The iPhone app is a thin wrapper: everything
 that touches SSH, keys or the host lives in this repository, where it can be
 read and tested, and the app carries a pinned, unmodified copy of it.
@@ -16,7 +16,7 @@ security advisory on this repository) rather than in a public issue.
 | SSH transport for the iPhone app (golang.org/x/crypto/ssh): host-key pinning and trust on first use, keepalives, sessions, port and Unix-socket forwarding | `pkg/launch/sshx/sshx.go` |
 | Client key generation (ed25519 from `crypto/rand`) and key parsing | `pkg/launch/sshx/keys.go` |
 | In-process SSH server the transport is tested against | `pkg/launch/sshx/sshtest/` |
-| The launcher: probe, install of tmuxtogo on the host, start or adopt, tunnel, supervision, reconnect ladder | `pkg/launch/` |
+| The launcher: probe, install of TmuxToGo on the host, start or adopt, tunnel, supervision, reconnect ladder | `pkg/launch/` |
 | One-time browser login and session cookie | `pkg/launchauth/` |
 | The launcher's own endpoints (`/_launcher/`) and their token check | `pkg/launch/front_http.go` |
 | Remote services: private (token-checked front end) and public forwards | `pkg/launch/services.go` |
@@ -46,15 +46,15 @@ What is protected:
   `connectivity_lint_test.go`). A command that finds no connection fails and
   tells the ladder; it never dials. This covers the in-process SSH transport;
   the desktop launcher runs the system `ssh`, which connects as it sees fit.
-- The web sign-in password (for a tmuxtogo that uses HTTP basic or digest
+- The web sign-in password (for a TmuxToGo that uses HTTP basic or digest
   auth) and the launcher's per-server login key (see below).
 - The terminal. Its content and what the person types are never written to
   any log.
 
-What tmuxtogo trusts:
+What TmuxToGo trusts:
 
 - The host the person connects to, once its key is accepted. The person's
-  account there runs tmuxtogo and tmux; anything on that host with the same
+  account there runs TmuxToGo and tmux; anything on that host with the same
   account can already reach the terminal, so the app does not try to defend
   against it.
 - The network is not trusted. Everything goes inside the SSH connection; on
@@ -63,7 +63,7 @@ What tmuxtogo trusts:
 Known limits:
 
 - Another app on the same phone can connect to the `127.0.0.1` port while a
-  connection is up. What it reaches is tmuxtogo's own sign-in: without the
+  connection is up. What it reaches is TmuxToGo's own sign-in: without the
   one-time login token or the session cookie (both held only by the app's web
   view) it gets no terminal. The same holds for the launcher's endpoints and
   for private services (below).
@@ -91,19 +91,19 @@ forward would hand them to every app on the phone.
   `X-TmuxToGo-Launch-Token` header, compared in constant time; without it, or
   with a wrong one, the answer is 403 and nothing else happens. A launcher
   with no key refuses every request. The token is
-  `launchauth.Key.PageSocketToken()`; tmuxtogo serves it in `config.js` to
+  `launchauth.Key.PageSocketToken()`; TmuxToGo serves it in `config.js` to
   signed-in pages only (behind the `SameSite=Strict` session cookie), so only
   the app's own web view (or the desktop browser the person signed in) has it.
   It is fixed per server key, not per launch: it lasts as long as that
   server's sign-in key.
-- **An adopted tmuxtogo** (one already running, which the launcher connects to
+- **An adopted TmuxToGo** (one already running, which the launcher connects to
   without starting it) was not started with the launcher's key, so it serves
   no token the launcher knows. The desktop launcher's endpoints then refuse
   every request. The iPhone app's launcher instead takes a token from the
   app (`Deps.AdoptToken`): 32 random bytes made at each Start, kept in the
   app's memory and handed to its own web view directly, as a document-start
   script that sets `tmuxtogo_launch_token` only on the launcher's own
-  `127.0.0.1:<port>` origin in the main frame. It never goes through tmuxtogo
+  `127.0.0.1:<port>` origin in the main frame. It never goes through TmuxToGo
   or tmux: a tmux option is shared by every client of that tmux server (two
   phones adopting one server would overwrite each other's), outlives the
   launch, and is readable by every process in every pane. Other apps and
@@ -123,12 +123,12 @@ forward would hand them to every app on the phone.
   address). Authorised requests, WebSocket upgrades included, are proxied to
   `127.0.0.1:<port>` on the remote over the session's SSH connection by an
   in-process dial: no other listener exists. The launcher's cookies and
-  every tmuxtogo session cookie are removed before a request reaches the
+  every TmuxToGo session cookie are removed before a request reaches the
   service, in every mode. Cookies on `127.0.0.1` are shared across ports, so
-  the web view sends tmuxtogo's session cookie to a service's front end too;
-  in adopt mode the launcher does not know the adopted tmuxtogo's key (a
-  person's host tmuxtogo with its own sign-in), so it cannot compute that
-  cookie's name. It drops cookies by shape instead: tmuxtogo names its session
+  the web view sends TmuxToGo's session cookie to a service's front end too;
+  in adopt mode the launcher does not know the adopted TmuxToGo's key (a
+  person's host TmuxToGo with its own sign-in), so it cannot compute that
+  cookie's name. It drops cookies by shape instead: TmuxToGo names its session
   cookie `tmuxtogo_` and 12 lowercase hex digits under any key
   (`launchauth.IsCookieName`, tested against `Key.CookieName`), and the
   launcher's own are `tmuxtogo_svc_<port>`. Every other cookie, the service's
@@ -161,13 +161,13 @@ forward would hand them to every app on the phone.
   header or a head `<meta>` policy would refuse the script, nothing is added.
   The script runs with the service page's own rights, so it could read what
   that page can. It does read the page's content for one purpose (item 354b):
-  a small picture of the page's current state for tmuxtogo's tiles (a jpeg of
+  a small picture of the page's current state for TmuxToGo's tiles (a jpeg of
   at most 60 KB, drawn from a copy of the page's DOM with its computed styles,
   its already-loaded same-origin images and same-origin background images read
-  from the cache). It draws one only when the frame's parent tmuxtogo page asks
-  (the message must come from `window.parent` at one of tmuxtogo's two origins)
+  from the cache). It draws one only when the frame's parent TmuxToGo page asks
+  (the message must come from `window.parent` at one of TmuxToGo's two origins)
   or when the page is hidden, at most once every 2 seconds, and posts it to
-  tmuxtogo's origins only (a reply goes to the asker's origin alone). It makes
+  TmuxToGo's origins only (a reply goes to the asker's origin alone). It makes
   no network request except those same-origin cache reads, and sends no input
   values (password and file fields are blanked). The page accepts the picture
   only from the frame it made, at the service's origin, and only as a small
@@ -177,20 +177,20 @@ forward would hand them to every app on the phone.
   rewrites, with Fix links on only, a clicked link naming a configured service's remote port to the
   local one and opens links to other hosts in a new tab (`noopener`). **Location only
   (Fix links off, the default):** the script reports the screen's own address (path, query and
-  `#fragment`, from `location`) to the tmuxtogo page that frames it on load, `hashchange`, `popstate`,
+  `#fragment`, from `location`) to the TmuxToGo page that frames it on load, `hashchange`, `popstate`,
   `pushState` and `replaceState`, so the service's address bar shows the `#fragment` after an in-page
   jump. In that mode it does not rewrite, block, follow or open any link (it registers no click
   handler), reads no page content for this and sends nothing but that address; the config it
   receives says `links:false` and lists no other service's port. The `pushState`/`replaceState`
   wrappers call the originals unchanged and then report. Its configuration is
-  the configured services' port numbers and tmuxtogo's own two origins: no
+  the configured services' port numbers and TmuxToGo's own two origins: no
   launch token, ticket or cookie. So a service with Fix links on learns the
-  other services' port numbers (with it off the list is empty). The script posts only to tmuxtogo's origins;
+  other services' port numbers (with it off the list is empty). The script posts only to TmuxToGo's origins;
   the page accepts a location from that frame's window, from the
   service's origin, for a private service with Fix links on or off, and only with a plain
   path; a request to open another service only with Fix links on. One message
-  asks tmuxtogo to show another configured service at a path (a link between
-  services, which needs that service's sign-in, kept by tmuxtogo): the page
+  asks TmuxToGo to show another configured service at a path (a link between
+  services, which needs that service's sign-in, kept by TmuxToGo): the page
   acts on it only for the shown frame and, where the browser reports it, only
   during a user's click. A service could use it to make a signed-in `GET` on
   another of your services, which its page can already do on `127.0.0.1` once
@@ -214,9 +214,9 @@ forward would hand them to every app on the phone.
 | SSH client private key (OpenSSH PEM, ed25519) | Keychain, generic password, service `com.sparant.tmuxtogo`, account `ssh-client-key` | `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`: readable after the first unlock since boot, never synced to iCloud, never restored to another device |
 | Web sign-in user name and password, one per server | Keychain, same service, account `web-basic-auth.<server id>` | same |
 | Saved servers: name, host, port, user, local port, pinned host key | UserDefaults (`targets.v1`) | app sandbox; no secret (a host key is public) |
-| Launcher state per server, including the login key that signs tmuxtogo's one-time login tokens and session cookies (`auth_key`) | a 0600 file under the app's Application Support directory (`pkg/launch/config.go`) | app sandbox with iOS's default data protection; not in the Keychain |
-| Downloaded tmuxtogo releases and their pinned checksums | the app's Caches directory | app sandbox; checked by sha256 before every install |
-| The focused terminal's command line and its match trace (item 232) | in memory only: the sequence editor's view state while it is open, from the `appTrace` answer | never saved, never in the connection log or the scene log; asked for only by the open editor, answered only to a connection that may write (`-w`), never logged by tmuxtogo |
+| Launcher state per server, including the login key that signs TmuxToGo's one-time login tokens and session cookies (`auth_key`) | a 0600 file under the app's Application Support directory (`pkg/launch/config.go`) | app sandbox with iOS's default data protection; not in the Keychain |
+| Downloaded TmuxToGo releases and their pinned checksums | the app's Caches directory | app sandbox; checked by sha256 before every install |
+| The focused terminal's command line and its match trace (item 232) | in memory only: the sequence editor's view state while it is open, from the `appTrace` answer | never saved, never in the connection log or the scene log; asked for only by the open editor, answered only to a connection that may write (`-w`), never logged by TmuxToGo |
 | Connection diagnostics log | in memory (newest 2000 events, 30 minutes); written to the host, in `~/.local/state/tmuxtogo/client-logs/`, after a connect when the person has it on | `connlog.Clean` strips login lines, tokens and PEM blocks from every line; callers never pass typed text, keys, passwords or terminal content |
 
 The private key and the password are read from the Keychain only to start a
@@ -226,7 +226,7 @@ on any command line.
 
 ## The page-to-app bridge
 
-The app shows the tmuxtogo page in a web view. The page can post messages to
+The app shows the TmuxToGo page in a web view. The page can post messages to
 the app on two script-message channels, and to nothing else: `tmuxToGoHost`
 (the host bridge, documented in README.md § Host bridge) and `ttgios` (a socket
 and viewport watcher the app itself injects). Every message is a JSON
@@ -294,21 +294,21 @@ functions (profile, view, commands, settings, reading the copy buffers or the
 visible text for the compose field); those carry layout and terminal-input
 data only.
 
-## Installing tmuxtogo on the host over SSH
+## Installing TmuxToGo on the host over SSH
 
-When the host has no tmuxtogo, the launcher installs one over the same SSH
+When the host has no TmuxToGo, the launcher installs one over the same SSH
 connection (`pkg/launch/deploy.go`, `source.go`, `bundle.go`):
 
 - The binary for the host's platform comes from the app's bundle (developer
-  builds carry tmuxtogo built from the pinned commit, with a manifest of sha256
-  sums) or, otherwise, from the pinned tmuxtogo GitHub release, checked against
+  builds carry TmuxToGo built from the pinned commit, with a manifest of sha256
+  sums) or, otherwise, from the pinned TmuxToGo GitHub release, checked against
   the release's `SHA256SUMS`. A release whose files no longer match the sums
   the launcher saw the first time is refused as republished.
 - The install path on the host is named after the binary's sha256
   (`~/.cache/tmuxtogo/tmuxtogo-<sha256[:12]>`); the host checks the sum again
   after the transfer and deletes a file that does not match.
-- tmuxtogo is started under the person's own account. The per-server login key
-  goes to it on the SSH session's stdin, never on a command line; tmuxtogo
+- TmuxToGo is started under the person's own account. The per-server login key
+  goes to it on the SSH session's stdin, never on a command line; TmuxToGo
   listens on a Unix socket in a 0700 directory (or `127.0.0.1` where the SSH
   server refuses socket forwarding) and only the session cookie bought with a
   one-time login token opens it.
@@ -316,14 +316,14 @@ connection (`pkg/launch/deploy.go`, `source.go`, `bundle.go`):
   sudo password, when one is needed, goes to `sudo -S` on stdin and nowhere
   else (`pkg/launch/install.go`).
 
-## Each app release names its tmuxtogo commit
+## Each app release names its TmuxToGo commit
 
-The app repository's `TMUXTOGO_PIN` file names the tmuxtogo commit every build
+The app repository's `TMUXTOGO_PIN` file names the TmuxToGo commit every build
 uses. `scripts/export-tmuxtogo.sh` copies that commit's `pkg/launch`,
 `pkg/launchauth`, `pkg/integrations`, `integrations/`, `go.mod`, `LICENSE` and
 this file into the app's `go/third_party/tmuxtogo`, records the commit in
 `EXPORTED_FROM`, and refuses to overwrite a copy that was edited by hand
-(`--check` verifies the copy against a fresh export). The bundled tmuxtogo
+(`--check` verifies the copy against a fresh export). The bundled TmuxToGo
 binaries and the page are built from the same commit, and a test keeps the
 commit the app reports in its connection log equal to `TMUXTOGO_PIN`. To review
-a release, check out the tmuxtogo commit its `TMUXTOGO_PIN` names.
+a release, check out the TmuxToGo commit its `TMUXTOGO_PIN` names.

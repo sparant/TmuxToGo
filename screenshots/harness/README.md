@@ -1,7 +1,7 @@
 # Screenshot & gif harness
 
 Regenerates every screenshot and animated gif in `screenshots/` by launching
-the real tmuxtogo binary against a staged tmux server and driving the UI with
+the real TmuxToGo binary against a staged tmux server and driving the UI with
 Playwright in a throwaway container. No host setup beyond Docker.
 
 ```sh
@@ -39,13 +39,13 @@ Pieces:
 - `boot-tmux.sh` — stages 3 tmux sessions / 9 windows of realistic content
   (pygmentized source, a rolling build, request logs, htop, a pane grid, …) on a
   private socket.
-- `attach.sh` — the command tmuxtogo spawns per connection. Like the real
+- `attach.sh` — the command TmuxToGo spawns per connection. Like the real
   `attach-web.sh`, it puts each added split view on its own grouped session; attaching
   them to the base made a split a mirror of the primary whenever both were on it.
 - `driver.js` — Playwright script that poses each feature (split, sidebar,
   Exposé, pinned windows, stoplights, copy mode, save dropdown, …) and writes one jpg
   per README feature section into `screenshots/`.
-- `run.sh` — container entry: deps → tmux → tmuxtogo on :8090 → driver. `DRIVER=<file>.js`
+- `run.sh` — container entry: deps → tmux → TmuxToGo on :8090 → driver. `DRIVER=<file>.js`
   runs an ASSERTION driver instead of the screenshot one; those print PASS/FAIL lines and
   exit non-zero on a failure (the pinned windows, shown to users as "Pinned", are still preview /
   pip in the code and in driver names such as `verify-pip-*`, `verify-preview-slots.js` and
@@ -405,7 +405,7 @@ Pieces:
   the driver must then fail.
 - `unfold-tools.js` — an init script for a driver's browser context that puts the ⋯
   tools out on every load: `await ctx.addInitScript(require('./unfold-tools.js'))`.
-- `run-transfer.sh` — the container entry for `verify-transfer-ui.js`: boots tmuxtogo
+- `run-transfer.sh` — the container entry for `verify-transfer-ui.js`: boots TmuxToGo
   with a declared shared directory (`TMUXTOGO_SAVE_DIR`) instead of the staged sessions.
   Run it as the command in place of `run.sh`.
 - `annotate.js` — the magenta ring / arrow / label call-outs that point at the toolbar

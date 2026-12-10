@@ -5005,7 +5005,7 @@ export class SplitManager {
     const token = (this._scrollbackToken = (this._scrollbackToken || 0) + 1);
     this._setSaveStatus({ state: 'saving', text: fetchingText(DEFAULT_SAVE_SCOPE) });
     if (!u.sendScrollbackRequest(id, token)) {
-      failWith('Not connected to tmuxtogo — nothing to read.');
+      failWith('Not connected to TmuxToGo — nothing to read.');
       return;
     }
     // A deep history takes a tmux fork and a big frame; a request that never
@@ -5237,7 +5237,7 @@ export class SplitManager {
         { credentials: 'same-origin' });
       probe = await res.json();
     } catch (err) {
-      this._setSaveStatus({ state: 'err', text: `Could not reach tmuxtogo: ${err}` });
+      this._setSaveStatus({ state: 'err', text: `Could not reach TmuxToGo: ${err}` });
       return;
     }
     const banner = probeBanner(probe);
@@ -5300,7 +5300,7 @@ export class SplitManager {
       if (banner.state === 'ok' && this.toolbar) this.toolbar.clearUploadPick();
     };
     xhr.onerror = () => {
-      this._setSaveStatus({ state: 'err', text: 'The upload could not reach tmuxtogo.' });
+      this._setSaveStatus({ state: 'err', text: 'The upload could not reach TmuxToGo.' });
     };
     xhr.send(body);
   }

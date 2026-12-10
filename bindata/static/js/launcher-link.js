@@ -41,7 +41,7 @@ export function withLp(url, pageId) {
 const RUNG_WORDS = {
   listener: 'Starting the local listener…',
   ssh: 'Signing in…',
-  remote: 'Starting tmuxtogo…',
+  remote: 'Starting TmuxToGo…',
   'page-sockets': 'Reconnecting the page…',
 };
 export function ladderWords(s, now = 0) {

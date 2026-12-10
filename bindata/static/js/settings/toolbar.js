@@ -91,7 +91,7 @@ export const toolbarGroup = Object.freeze({
     {
       id: 'toolbar.showBuild',
       label: 'Show the build chip',
-      help: 'Which tmuxtogo build is running, for a bug report.',
+      help: 'Which TmuxToGo build is running, for a bug report.',
       kind: 'toggle',
       scope: 'shared',
       read: readShowBuild,
@@ -100,7 +100,7 @@ export const toolbarGroup = Object.freeze({
     {
       id: 'toolbar.saveDir',
       label: 'Save directory',
-      help: 'Where a relative save path lands, when tmuxtogo shares no directory with tmux (empty: ask).',
+      help: 'Where a relative save path lands, when TmuxToGo shares no directory with tmux (empty: ask).',
       kind: 'text',
       scope: 'shared',
       placeholder: '/data',

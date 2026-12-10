@@ -89,7 +89,7 @@ func ResolveTransferSource(env SaveEnv, p string) (resolved string, isDir bool, 
 			return "", false, fmt.Errorf("%s", missingSourceMessage(env, resolved))
 		}
 		if os.IsPermission(err) {
-			return "", false, fmt.Errorf("no permission to read %s — tmuxtogo runs as uid %d on that machine",
+			return "", false, fmt.Errorf("no permission to read %s — TmuxToGo runs as uid %d on that machine",
 				resolved, os.Getuid())
 		}
 		return "", false, fmt.Errorf("could not read %s: %v", resolved, err)
@@ -133,7 +133,7 @@ func ResolveTransferDest(env SaveEnv, dir string) (string, error) {
 		return "", fmt.Errorf("%s", outsideMessage(resolved, roots))
 	}
 	if !dirWritable(resolved) {
-		return "", fmt.Errorf("tmuxtogo cannot write to %s — it runs as uid %d on that machine",
+		return "", fmt.Errorf("TmuxToGo cannot write to %s — it runs as uid %d on that machine",
 			resolved, os.Getuid())
 	}
 	return resolved, nil
@@ -164,14 +164,14 @@ func ResolveUploadTarget(env SaveEnv, destDir, rel string) (string, error) {
 	}
 	roots := TransferRoots(env)
 	if !contained(target, roots) {
-		return "", fmt.Errorf("%s would land outside the folders tmuxtogo may write to (%s)",
+		return "", fmt.Errorf("%s would land outside the folders TmuxToGo may write to (%s)",
 			target, strings.Join(roots, ", "))
 	}
 	// A pre-existing symlink AT the name is followed by the write, exactly as it
 	// is for a save (see resolveSavePath), so it gets the same second check.
 	if link, err := filepath.EvalSymlinks(target); err == nil && link != target {
 		if !contained(link, roots) {
-			return "", fmt.Errorf("%s is a symlink to %s, which is outside the folders tmuxtogo may write to",
+			return "", fmt.Errorf("%s is a symlink to %s, which is outside the folders TmuxToGo may write to",
 				target, link)
 		}
 	}
@@ -344,9 +344,9 @@ func describeMode(m os.FileMode) string {
 // deployment the user is looking at a shell sitting in a directory that plainly
 // exists, and a bare "no such file" reads as a typo on their part.
 func missingSourceMessage(env SaveEnv, resolved string) string {
-	msg := fmt.Sprintf("there is no %s on the machine tmuxtogo runs on", resolved)
+	msg := fmt.Sprintf("there is no %s on the machine TmuxToGo runs on", resolved)
 	if env.Container {
-		msg += " — tmuxtogo is running in a container, so it does not see your host's filesystem"
+		msg += " — TmuxToGo is running in a container, so it does not see your host's filesystem"
 	}
 	if env.BaseDir != "" {
 		msg += fmt.Sprintf(". A plain name is looked for in %s", env.BaseDir)
@@ -362,7 +362,7 @@ func outsideReadMessage(resolved string, roots []string) string {
 	if len(roots) == 0 {
 		return blockedMessage()
 	}
-	return fmt.Sprintf("%s is outside the folders tmuxtogo may read on that machine (%s). "+
+	return fmt.Sprintf("%s is outside the folders TmuxToGo may read on that machine (%s). "+
 		"Transfer something inside one of them, name a different folder in the save dropdown, "+
 		"or set TMUXTOGO_SAVE_DIR.", resolved, strings.Join(roots, ", "))
 }

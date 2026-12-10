@@ -90,7 +90,7 @@ func PasteImageDir() (string, error) {
 	if dir == "" {
 		base := fallbackSaveDir("")
 		if base == "" {
-			return "", errors.New("tmuxtogo runs in a container with no shared directory, so a pasted image " +
+			return "", errors.New("TmuxToGo runs in a container with no shared directory, so a pasted image " +
 				"would land where no program can read it — set TMUXTOGO_SAVE_DIR (or TMUXTOGO_PASTE_DIR) to a mounted directory")
 		}
 		dir = filepath.Join(base, pasteImageSubdir)

@@ -53,7 +53,7 @@ func Builtin() []Spec {
 	return []Spec{
 		{Name: "listener", CheckDeadline: 1 * time.Second, RebuildDeadline: 2 * time.Second, Cover: "Reconnecting…"},
 		{Name: "ssh", CheckDeadline: 2 * time.Second, RebuildDeadline: 15 * time.Second, Cover: "Signing in…"},
-		{Name: "remote", CheckDeadline: 3 * time.Second, RebuildDeadline: 20 * time.Second, Cover: "Starting tmuxtogo…"},
+		{Name: "remote", CheckDeadline: 3 * time.Second, RebuildDeadline: 20 * time.Second, Cover: "Starting TmuxToGo…"},
 	}
 }
 

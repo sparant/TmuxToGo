@@ -1,6 +1,6 @@
 # plan-tmuxtogo-rename-02-server — the server repo is TmuxToGo on local-main
 
-**Status:** IN PROGRESS — 4 of 10 tasks — 2026-12-09
+**Status:** IN PROGRESS — 5 of 10 tasks — 2026-12-09
 **Kind:** subplan of plan-tmuxtogo-rename.md
 **ETA:** T+6h 40m (work 4h 40m, wait 2h); launch: 2026-12-09
 **Ends on the master's clock:** T+12h
@@ -34,7 +34,7 @@ artifacts in the tree (`webtmux-launch.exe`, `webtmux-test`, `builds/`) are rege
 
 ## Next
 
-2.1, 3.1, then 3.2/3.3 detached; 3.4 by an independent reviewer. 2026-12-09.
+3.1, then 3.2/3.3 detached; 3.4 by an independent reviewer. 2026-12-09.
 
 ## Dependencies
 
@@ -59,9 +59,10 @@ Stop if creation fails. Land with `scripts/git-merge-worktree.sh /workspace/webt
 - [x] 1.3 (P1, work 20m, T+2h 20m) Remove `scripts/make-upstream-pr.sh` and `PR-DESCRIPTION.md`; remove stray built binaries from the tree if tracked. Actual T+55m.
   No built binary is tracked (`webtmux-test`, `webtmux-launch.exe` are untracked leftovers in the main checkout; `.gitignore` covers `/tmuxtogo-test`, `/tmuxtogo`, `/builds/`, `*.exe`). Two comments that described the upstream PR branch were reworded.
 
-### Phase 1 — Words (opus; stop line: prose reads as TmuxToGo; ends T+3h 20m)
+### Phase 1 — Words (opus; stop line: prose reads as TmuxToGo; ends T+3h 20m) — COMPLETE
 
-- [ ] 2.1 (P0, work 1h, T+3h 20m) Prose pass: README, `docs/`, NEWS, release notes, CONTRIBUTING, SECURITY, page UI text; product name `TmuxToGo`, commands in code formatting `tmuxtogo`; add the fork line; check `scripts/readme-check.sh`.
+- [x] 2.1 (P0, work 1h, T+3h 20m) Prose pass: README, `docs/`, NEWS, release notes, CONTRIBUTING, SECURITY, page UI text; product name `TmuxToGo`, commands in code formatting `tmuxtogo`; add the fork line; check `scripts/readme-check.sh`. Actual T+1h 40m.
+  Markdown prose (214 mentions in 24 files) and user-visible strings of the page and of server/webtty errors the page shows now say TmuxToGo; bare `tmuxtogo-launch` and `tmuxtogo-ios` in prose are in code formatting. The launcher's terminal output and CLI help keep the lowercase program name, as a command. NEWS.md is gotty's own changelog and CONTRIBUTING.md is gotty's text; neither named the old name, so both are untouched. Fixed one docs anchor (`#…-wt_stoplight_delegates`) the tool could not see; tests that assert the changed strings updated. readme-check: ok.
 
 ### Phase 2 — Prove (sonnet; stop line: all green; ends T+6h 20m)
 
@@ -83,3 +84,4 @@ Stop if creation fails. Land with `scripts/git-merge-worktree.sh /workspace/webt
 
 - 2026-12-09: subplan written.
 - 2026-12-09: 0.1–1.2 done; mechanical rename committed, both programs build, Go and node tests green. ETA unchanged.
+- 2026-12-10: 1.3 and 2.1 done; README carries the fork line. ETA unchanged.

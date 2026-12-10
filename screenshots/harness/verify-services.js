@@ -863,7 +863,7 @@ const ping = (port) => new Promise((resolve) => {
     const dlg = await side('.svc-fix');
     check('298: a mismatch shows the dialogue under the service, with its name and ports',
       !!dlg && dlg.startsWith('fx is on a different port here. On the remote machine fx uses port 18190. Here it\'s on 18191')
-      && /Each time a fx screen loads, tmuxtogo adds a small script to it\./.test(dlg) && /Fix links Not now You can change this anytime in fx's settings\.$/.test(dlg), String(dlg));
+      && /Each time a fx screen loads, TmuxToGo adds a small script to it\./.test(dlg) && /Fix links Not now You can change this anytime in fx's settings\.$/.test(dlg), String(dlg));
     await p4.evaluate(() => window.tmuxtogo.manager.services.openNew('fx'));
     const frameOf = () => p4.frames().find((f) => /^http:\/\/127\.0\.0\.1:1819[12]/.test(f.url()));
     const at = () => { const f = frameOf(); return f ? f.url() : ''; };

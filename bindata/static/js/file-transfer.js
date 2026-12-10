@@ -148,7 +148,7 @@ export function transferHint(info) {
   if (info.blocked || info.chosenError) {
     return {
       level: 'warn',
-      text: `tmuxtogo has no directory it shares with ${THERE}, so it cannot read or write files there yet. `
+      text: `TmuxToGo has no directory it shares with ${THERE}, so it cannot read or write files there yet. `
         + 'Name one in the box above and transfers become available too.',
     };
   }
@@ -160,7 +160,7 @@ export function transferHint(info) {
     // directories, or the message reads as a refusal rather than an explanation.
     return {
       level: 'warn',
-      text: `⚠ tmuxtogo reaches ${THERE} only through ${where}${info.paneDir ? `, not ${info.paneDir}` : ''}`
+      text: `⚠ TmuxToGo reaches ${THERE} only through ${where}${info.paneDir ? `, not ${info.paneDir}` : ''}`
         + `. Transfers are limited to what is inside it. ${tail}`,
     };
   }
@@ -171,7 +171,7 @@ export function transferHint(info) {
 // so a refusal lands HERE, beside the path that caused it, rather than as a
 // navigation to an error page in a tab the user then has to come back from.
 export function probeBanner(probe) {
-  if (!probe) return { state: 'err', text: 'No answer from tmuxtogo.' };
+  if (!probe) return { state: 'err', text: 'No answer from TmuxToGo.' };
   if (!probe.ok) return { state: 'err', text: probe.error || 'That path could not be read.' };
   const size = formatBytes(probe.bytes);
   if (probe.isDir) {
@@ -194,7 +194,7 @@ export function probeBanner(probe) {
 // everything worked, nothing worked, or most of it worked and these are the ones
 // that didn't.
 export function uploadBanner(out) {
-  if (!out) return { state: 'err', text: 'No answer from tmuxtogo.' };
+  if (!out) return { state: 'err', text: 'No answer from TmuxToGo.' };
   const landed = out.files
     ? `${out.files} file${out.files === 1 ? '' : 's'} (${formatBytes(out.bytes)}) → ${out.dir}`
     : '';

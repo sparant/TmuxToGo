@@ -58,7 +58,7 @@ tmux option `@ttg_app_rules` is only the live copy), then **the app's layer**, p
 reason as a tmux error. `activeApp.gen` (feature `appTrace`) is a counter that rises when the command line
 changes; it says nothing about the line (not even a hash).
 
-*When the process table cannot see the pane*. tmuxtogo in a container (its own PID namespace,
+*When the process table cannot see the pane*. TmuxToGo in a container (its own PID namespace,
 as `scripts/tmuxtogo-docker` runs it) cannot read the host's processes, and a program started with
 `docker exec -it`/`docker run -it` is a docker CLI in the foreground even on the host. So recognition
 takes, in order: the command line from `/proc` or `ps` when it is the pane's (its program must be the one
@@ -68,7 +68,7 @@ mosh, sudo, env, nice, timeout, npx, uvx, node, python, ...: `vim`, `htop`, `cla
 else the **pane title** a program set with OSC 0/2, which tmux reads on the host and which passes through
 docker and ssh: Claude Code's (a mark and a space, `✳ Claude Code` / `✳ <topic>`, `◐`/`◑` while busy,
 or containing `Claude Code`) gives `claude`, Vim's `… - VIM`, Neovim's `… - Nvim`, Gemini CLI's `Gemini - …`;
-else the wrapper's own name. The title is the cross-container signal: with a tmuxtogo in a container, a
+else the wrapper's own name. The title is the cross-container signal: with a TmuxToGo in a container, a
 `docker exec … claude` is recognised only by its title (a program that sets none stays `docker`; a rule
 on the command line cannot see past the name there). A person's rule matching the name itself still wins
 over the title. The title rules are matched by tmux too (a `#{m:…}` format in the `ttg-panes`
@@ -83,7 +83,7 @@ changes: never the command line or the title.
 **Applications and groups** (feature `sequenceGroups`). The same file holds `applications`
 (`[{ key, name, match: [regex…], groups: [...] }]`) and `seqGroups` (the app's groups, kept as written).
 The recognition rules are derived from the applications (one per pattern, the name as the label, in
-application order) and `appRules` is rewritten as their mirror on every write, so an older tmuxtogo and
+application order) and `appRules` is rewritten as their mirror on every write, so an older TmuxToGo and
 `@ttg_app_rules` keep working; a file with only `appRules` is read as applications (one per key, patterns
 in rule order) and written in the new shape at the next write. `setAppRules` writes through to the
 applications (their groups kept). The page's state carries `sequenceGroups: { applications, groups }`
@@ -106,7 +106,7 @@ then, so two quick changes, or two devices, never replace each other. The ops: `
 `name` (`""` removes it), `match`, `group` (`id`, `on`), `order` (`ids`), `move` (`id`, `by` ±1),
 `suggestions` (`on`), `prose` (`"mono"` | `"follow"`). A change of an application without an entry makes
 one only with `create: true` (a built-in or the running one), so a delete wins. Writes of the settings file
-are ordered between tmuxtogo processes by lock files beside it. `setSequenceGroups` (a host's sequence
+are ordered between TmuxToGo processes by lock files beside it. `setSequenceGroups` (a host's sequence
 editor) still replaces the whole layer.
 
 *Prose text* (the prose font) has **one switch**: on by default (🖱 menu, ⋯ tools *Aa*, ⌃⌥T, `?prose=0/1`);
@@ -347,7 +347,7 @@ same value are the same write and the same message.
 - *Toolbar* (group `toolbar`): `toolbar.recentMax` (how many recent tabs the strip keeps, 1–20),
   `toolbar.recentShowSession` and `toolbar.recentTrimName` (the tabs' and pinned tiles' labels),
   `toolbar.showBuild` (the build chip, until now only ⌃⌥B), `toolbar.saveDir` (`text`: the
-  directory a relative save path lands in when tmuxtogo shares none with tmux; empty asks); all
+  directory a relative save path lands in when TmuxToGo shares none with tmux; empty asks); all
   `shared`. With `toolbar` in `hostSettings` the recents menu shows only *Clear the strip…*.
 - *View profile* (group `profile`): `profile.name` (`choice`: the profile names this platform has
   used, `default` first, the current one always listed; setting another name stores it and

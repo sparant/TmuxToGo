@@ -1,6 +1,6 @@
-# tmuxtogo v1.0.0 — phones, themes and shared state
+# TmuxToGo v1.0.0 — phones, themes and shared state
 
-tmuxtogo puts your tmux sessions in a browser: every window visible at a glance,
+TmuxToGo puts your tmux sessions in a browser: every window visible at a glance,
 stoplights that show which windows are working, which are waiting on you and
 which are idle, and tmux's own keys with Ctrl+Alt in place of the prefix.
 `tmuxtogo-launch` gets it onto any machine you can SSH to in one command, and the
@@ -205,7 +205,7 @@ the page in a web view get a host bridge to lay it out and drive it.
 
 - **Copy buffers are tmux's paste buffers.** Every browser on the tmux server sees
   the same list, newest first, and so does tmux: its own yanks and `set-buffer` show
-  up in the list, and `paste-buffer` and `choose-buffer` see tmuxtogo copies. What
+  up in the list, and `paste-buffer` and `choose-buffer` see TmuxToGo copies. What
   Ctrl/Cmd+V pastes in one browser is not changed by another browser's copy. Clips
   over 100 KB, read-only servers and older servers keep buffers in the tab as before.
 - **The split layout is mirrored live.** A split made in one browser appears in every
@@ -273,23 +273,23 @@ the page in a web view get a host bridge to lay it out and drive it.
   Any other address needs `--tls`, or `--allow-insecure-http`
   (`GOTTY_ALLOW_INSECURE_HTTP=true`) for a network that is already encrypted, such
   as Tailscale, a TLS proxy or a container port published only on the host's
-  loopback. tmuxtogo logs a warning while that flag is in effect. Unix sockets are not
-  affected. The README's "Reaching tmuxtogo from other machines" lists the options.
+  loopback. TmuxToGo logs a warning while that flag is in effect. Unix sockets are not
+  affected. The README's "Reaching TmuxToGo from other machines" lists the options.
 
 ## The launcher
 
-- **Adopting a running tmuxtogo asks about instances, not sessions.** One port is one
+- **Adopting a running TmuxToGo asks about instances, not sessions.** One port is one
   instance: with one, there is no question; with several, the list has one row per
   port, and the answer is remembered per target while the same ports are running.
-  tmuxtogo processes in other containers on the same port no longer show as extra
+  TmuxToGo processes in other containers on the same port no longer show as extra
   rows, and the grouped sessions of split regions and views are never offered. When
-  the launcher starts its own tmuxtogo, it takes the session last used with that target
+  the launcher starts its own TmuxToGo, it takes the session last used with that target
   while it exists.
-- **A tmuxtogo this launcher started earlier for the same target is replaced** at
+- **A TmuxToGo this launcher started earlier for the same target is replaced** at
   connect: stopped and started again, tied to the new connection, on the same socket
   or port, instead of a second one starting beside it. The same build is reused, an
   older one is updated to the bundled build, and a newer one is kept: never
-  downgraded. A tmuxtogo someone else started is still adopted untouched, and another
+  downgraded. A TmuxToGo someone else started is still adopted untouched, and another
   launcher's is left alone.
 - **`--tmuxtogo-bundle <dir>`** deploys from a directory of gzipped builds with a
   manifest, as an app ships them: a target whose platform has a build gets it, any
@@ -318,7 +318,7 @@ the page in a web view get a host bridge to lay it out and drive it.
 
 ## For apps that host the page (Host bridge)
 
-An app that shows tmuxtogo in a web view (the iPhone app, in a `WKWebView`) can now
+An app that shows TmuxToGo in a web view (the iPhone app, in a `WKWebView`) can now
 lay the page out, drive it and follow its state. The bridge exists only when the
 app registers the `tmuxToGoHost` message handler; in a browser nothing changes. The
 page says `bridge: 2`, and everything below is listed in `hello.features` or
@@ -395,7 +395,7 @@ page says `bridge: 2`, and everything below is listed in `hello.features` or
 - **Pinned windows can float or mount** in the app, and the host's profile carries
   the choice (`pins`).
 - **Appearance** (`appearance`: `dark` or `light`) in the profile picks the theme
-  group, over tmuxtogo's own Appearance setting.
+  group, over TmuxToGo's own Appearance setting.
 - **The scroll wheel goes to the program by default** when hosted.
 - The windows list in the panel region keeps clear of the bottom inset, and its
   backdrop takes the sidebar's colour so the reserve never shows the terminal's. A
@@ -415,7 +415,7 @@ chmod +x tmuxtogo-launch
 ./tmuxtogo-launch linuxbox
 ```
 
-Or run tmuxtogo directly on the tmux machine:
+Or run TmuxToGo directly on the tmux machine:
 
 ```bash
 curl -fsSL -o tmuxtogo \
@@ -471,7 +471,7 @@ Reproducible from the tag: `make release-from-commit REF=v1.0.0`, and
   tiles while a preview shows only ends the preview: it does not reach the terminal.
   Lifting a finger after scrubbing never selects.
 - **⌨, Recent ▾ and 👁 moved behind ⋯** in the toolbar.
-- **The launcher replaces a tmuxtogo it started earlier for the same target** rather
+- **The launcher replaces a TmuxToGo it started earlier for the same target** rather
   than starting another beside it, and asks about ports, not sessions, when it finds
   several running.
 - **Tab and Shift+Tab in copy mode leave it** and go to the program.

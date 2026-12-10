@@ -39,7 +39,7 @@ make docker-artifact DOCKER_PLATFORM=linux/arm64 # -> builds/tmuxtogo-linux-arm6
 
 The repo's `Dockerfile` is that build (`--target artifact`); it exports the binary
 as a file rather than an image, so there is nothing to tag or clean up. It is also
-the supported way to consume tmuxtogo from another repo's image build: build the
+the supported way to consume TmuxToGo from another repo's image build: build the
 artifact, then `COPY` it in — the binary is `CGO_ENABLED=0` static with embedded
 assets, so it needs nothing from the builder image at runtime.
 
@@ -162,4 +162,4 @@ make verify-assets
 
 - **Backend**: Go, gorilla/websocket
 - **Frontend**: xterm.js 6.0 (`@xterm/xterm@6.0.0`, with `addon-fit@0.11.0`,
-  `addon-webgl@0.19.0`, `addon-unicode11@0.9.0`), Lit.js, Tailwind CSS (built ahead of time by `scripts/vendor-libs.sh`; tmuxtogo loads no libraries from the network)
+  `addon-webgl@0.19.0`, `addon-unicode11@0.9.0`), Lit.js, Tailwind CSS (built ahead of time by `scripts/vendor-libs.sh`; TmuxToGo loads no libraries from the network)

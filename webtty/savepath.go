@@ -268,14 +268,14 @@ func checkChosenDir(dir string) (string, string) {
 		return "", ""
 	}
 	if !filepath.IsAbs(dir) {
-		return "", fmt.Sprintf("%s is not an absolute path — give the directory as tmuxtogo sees it, e.g. /workspace", dir)
+		return "", fmt.Sprintf("%s is not an absolute path — give the directory as TmuxToGo sees it, e.g. /workspace", dir)
 	}
 	dir = filepath.Clean(dir)
 	if !dirExists(dir) {
-		return "", fmt.Sprintf("there is no directory %s inside the container tmuxtogo runs in", dir)
+		return "", fmt.Sprintf("there is no directory %s inside the container TmuxToGo runs in", dir)
 	}
 	if !dirWritable(dir) {
-		return "", fmt.Sprintf("%s exists but tmuxtogo cannot write to it (it runs as uid %d)", dir, os.Getuid())
+		return "", fmt.Sprintf("%s exists but TmuxToGo cannot write to it (it runs as uid %d)", dir, os.Getuid())
 	}
 	return dir, ""
 }
@@ -474,7 +474,7 @@ func outsideMessage(resolved string, roots []string) string {
 	if len(roots) == 0 {
 		return blockedMessage()
 	}
-	return fmt.Sprintf("%s is outside the directories tmuxtogo may write to (%s). "+
+	return fmt.Sprintf("%s is outside the directories TmuxToGo may write to (%s). "+
 		"Save inside one of them, name a different directory in the save dropdown, "+
 		`or set TMUXTOGO_SAVE_DIR; downloading to your browser always works.`,
 		resolved, strings.Join(roots, ", "))
@@ -505,7 +505,7 @@ func expandPath(env SaveEnv, path string) (string, error) {
 	if path == "~" || strings.HasPrefix(path, "~/") {
 		if env.Home == "" {
 			// `~` on which machine? Not this one's — see serverHome.
-			return "", fmt.Errorf("~ has no meaning here: tmuxtogo's own home is inside its container, "+
+			return "", fmt.Errorf("~ has no meaning here: TmuxToGo's own home is inside its container, "+
 				"not the home you see in your shell. Use a plain file name%s, an absolute path, or set TMUXTOGO_HOME",
 				baseDirSuffix(env))
 		}
@@ -563,7 +563,7 @@ func resolveSavePath(env SaveEnv, path string) (string, error) {
 	if link, err := filepath.EvalSymlinks(resolved); err == nil && link != resolved {
 		if !contained(link, roots) {
 			return "", fmt.Errorf("%s is a symlink to %s, which is outside the directories "+
-				"tmuxtogo may write to (%s)", resolved, link, strings.Join(roots, ", "))
+				"TmuxToGo may write to (%s)", resolved, link, strings.Join(roots, ", "))
 		}
 	}
 	return resolved, nil
@@ -593,13 +593,13 @@ func blockedMessage() string {
 		// Outside a container the only way here is that every default was / — the
 		// pane, the home directory and the working directory — and / is never a
 		// default (see isFilesystemRoot).
-		return "tmuxtogo has no directory to save in: the pane, the server's home and its working " +
+		return "TmuxToGo has no directory to save in: the pane, the server's home and its working " +
 			"directory are all /, and / is only used when you name it. Name a directory in the save " +
 			"dropdown, download to your browser instead, or set TMUXTOGO_SAVE_DIR."
 	}
-	return "tmuxtogo does not know a directory it shares with the machine tmux runs on, so a file saved " +
+	return "TmuxToGo does not know a directory it shares with the machine tmux runs on, so a file saved " +
 		`here could land inside the container and vanish with it. Name a mounted directory in the ` +
-		`save dropdown (tmuxtogo checks it), download to your browser instead, or set TMUXTOGO_SAVE_DIR.`
+		`save dropdown (TmuxToGo checks it), download to your browser instead, or set TMUXTOGO_SAVE_DIR.`
 }
 
 // baseDirSuffix is " (saves in <dir>)" when there is one, else "" — so a message
@@ -616,9 +616,9 @@ func baseDirSuffix(env SaveEnv) string {
 // explicitly: without that sentence the message is indistinguishable from a
 // typo, and the user has a shell open in a directory that plainly exists.
 func missingDirMessage(env SaveEnv, dir string) string {
-	msg := fmt.Sprintf("there is no directory %s on the machine tmuxtogo runs on", dir)
+	msg := fmt.Sprintf("there is no directory %s on the machine TmuxToGo runs on", dir)
 	if env.Container {
-		msg += " — tmuxtogo is running in a container, so it does not see your host's filesystem"
+		msg += " — TmuxToGo is running in a container, so it does not see your host's filesystem"
 	}
 	if env.BaseDir != "" {
 		msg += fmt.Sprintf(". A plain file name saves in %s", env.BaseDir)
@@ -633,7 +633,7 @@ func missingDirMessage(env SaveEnv, dir string) string {
 // under a container that pins its uid.
 func writeErrorMessage(resolved string, err error) string {
 	if os.IsPermission(err) {
-		return fmt.Sprintf("no permission to write %s — tmuxtogo runs as uid %d on that machine", resolved, os.Getuid())
+		return fmt.Sprintf("no permission to write %s — TmuxToGo runs as uid %d on that machine", resolved, os.Getuid())
 	}
 	return fmt.Sprintf("could not write %s: %v", resolved, err)
 }

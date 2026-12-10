@@ -97,7 +97,7 @@ export const terminalGroup = Object.freeze({
         // screen; the iPhone app draws its own from state.applications.
         id: 'terminal.applications',
         label: 'Applications…',
-        help: 'The applications tmuxtogo recognises and your own: how each is recognised, its sequence groups, suggestions, and the text of each. Needs Prose text on (Appearance > Terminal): then an application can follow it or be set to Always monospace, and its own choice wins for that application.',
+        help: 'The applications TmuxToGo recognises and your own: how each is recognised, its sequence groups, suggestions, and the text of each. Needs Prose text on (Appearance > Terminal): then an application can follow it or be set to Always monospace, and its own choice wins for that application.',
         present: () => !globalThis.tmuxToGoHost,
         kind: 'action',
         scope: 'shared',

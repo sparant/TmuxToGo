@@ -134,7 +134,7 @@ async function main() {
       && open.settings.chosen === false, JSON.stringify(open.settings));
   check('so the checkbox is unticked', open.ticked === false && open.pressed === 'false');
   check('and it says WHO hid it, not merely that it is hidden',
-    /Hidden by tmuxtogo/.test(open.hint || ''), (open.hint || '').slice(0, 90));
+    /Hidden by TmuxToGo/.test(open.hint || ''), (open.hint || '').slice(0, 90));
   await shotMenu('hidden');
 
   // 5. Turn it on.
@@ -162,7 +162,7 @@ async function main() {
   check('and the saved value is still the one to restore',
     tmuxOpt('@ttg_status_saved') === 'on', `saved=${tmuxOpt('@ttg_status_saved')}`);
   check('the row now speaks as a decision, not a default',
-    !/Hidden by tmuxtogo/.test(off.hint || ''), (off.hint || '').slice(0, 90));
+    !/Hidden by TmuxToGo/.test(off.hint || ''), (off.hint || '').slice(0, 90));
 
   // The backdrop closes it, like every other menu on this bar.
   await page.evaluate(() => document.querySelector('tmuxtogo-toolbar').shadowRoot
