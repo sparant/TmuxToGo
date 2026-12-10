@@ -52,7 +52,7 @@ is created once with its final bundle id.
 
 ## Next
 
-1.5 after `plan-tmuxtogo-rename-03-app.md` and `-05-public.md` complete. Waits on the user: the host cutover script (04 3.2), the GitHub rename and the Mac release step (05). Then 03's UI suite, then 06. 2026-12-10.
+1.5 after `plan-tmuxtogo-rename-03-app.md` and `-05-public.md` complete. Waits on the user: the release host script (05 2.1) and the Mac release step (05 2.2). Then 03's UI suite, then 06. 2026-12-10.
 
 ## Dependencies
 
@@ -82,9 +82,9 @@ Stop if creation fails. Each subplan declares its own worktree.
 |---|---|---|---|---|
 | `/workspace/scripts/plan-tmuxtogo-rename-01-tool.md` | COMPLETE | — | T+5h | — |
 | `/workspace/webtmux/plan-tmuxtogo-rename-02-server.md` | COMPLETE | 01 | T+12h | — |
-| `/workspace/scripts/plan-tmuxtogo-rename-04-tooling.md` | IN PROGRESS (3.2: user runs host script) | 02 | T+1d 17h 20m | 0.1 |
-| `/workspace/webtmux/plan-tmuxtogo-rename-05-public.md` | NOT STARTED | 04 | T+2d 15h 20m | 0.1 |
-| `/workspace/webtmux-ios/plan-tmuxtogo-rename-03-app.md` | IN PROGRESS (9 of 14; UI suite needs the release) | 04; its task 4.1 on 05 task 2.3 | T+2d 12h 20m | 0.1 |
+| `/workspace/scripts/plan-tmuxtogo-rename-04-tooling.md` | COMPLETE | 02 | T+1d 17h 20m | 0.1 |
+| `/workspace/tmuxtogo/plan-tmuxtogo-rename-05-public.md` | IN PROGRESS (2.1: user runs release host script) | 04 | T+2d 15h 20m | 0.1 |
+| `/workspace/tmuxtogo-ios/plan-tmuxtogo-rename-03-app.md` | IN PROGRESS (9 of 14; UI suite needs the release) | 04; its task 4.1 on 05 task 2.3 | T+2d 12h 20m | 0.1 |
 | `/workspace/scripts/plan-tmuxtogo-rename-06-cutover.md` | NOT STARTED | 03, 05 | T+3d 16h 50m | 0.1 |
 
 Paths are today's; after 04 the webtmux and webtmux-ios files live under `/workspace/tmuxtogo` and
@@ -142,6 +142,7 @@ Paths are today's; after 04 the webtmux and webtmux-ios files live under `/works
 
 ## Status log
 
+- 2026-12-10 17:30: 04 COMPLETE (host cut over, folders and Mac bares renamed, worktrees repaired); GitHub repo renamed to sparant/TmuxToGo (fork link kept, old URL redirects); v1.0.0 tagged on local-main eb6eb3f after tests passed; publish and staging wait on the user's host script.
 - 2026-12-10 02:00: 02 COMPLETE and landed (local-main 01aa52b1); 04 tooling landed (scripts c9b7bf9, Claude 6a28c67), host script written; 03 started early in parallel (builds, unit/Go/linux tests green; 6 UI classes need the new release).
 - 2026-12-10 00:10: 01 COMPLETE (614 prefix tokens kept, 8 dropped; dry-run within 1.5% of census on files and paths); 02 started.
 - 2026-12-09 23:45: launched; 0.1 (no unmerged branches) and 0.2 (freeze guard, `.freeze` in both repos) done.

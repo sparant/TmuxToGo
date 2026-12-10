@@ -1,8 +1,8 @@
 # plan-tmuxtogo-rename-05-public — the public name: domain, GitHub fork, first TmuxToGo release, App Store identity
 
-**Status:** NOT STARTED — 0 of 8 tasks — 2026-12-09
+**Status:** IN PROGRESS — 2 of 8 tasks — 2026-12-10
 **Kind:** subplan of plan-tmuxtogo-rename.md
-**ETA:** T+22h 10m (work 2h 10m, wait 20h); launch: not launched
+**ETA:** T+22h 10m (work 2h 10m, wait 20h); launch: 2026-12-10
 **Ends on the master's clock:** T+2d 15h 20m
 
 ## Problem
@@ -33,7 +33,7 @@ When the developer account exists, the App Store name and bundle id are reserved
 
 ## Next
 
-0.1 after 04 is COMPLETE. 2026-12-09.
+2.1: the user runs `~/Projects/claude_run_me_74213.sh` (publish the tag, stage the release); then 2.2 on the Mac. 2026-12-10.
 
 ## Dependencies
 
@@ -51,9 +51,15 @@ Stop if creation fails. Only `release-notes.md`, NEWS and the version change her
 
 ### Phase 0 — Claim the name (user; stop line: domain and GitHub renamed; ends T+4h 30m)
 
-- [ ] 0.1 (P0, work 10m, T+10m) Gate check; create the worktree.
+- [x] 0.1 (P0, work 10m, T+10m) Gate check; create the worktree. Actual T+5m.
+  Deviation: no worktree. The v1.0.0 release notes were already on local-main (086d373c), so there was
+  nothing to change on a release branch.
 - [ ] 1.1 (P0, wait 4h, T+4h 10m) User: register tmuxtogo.com (and .app if wanted); on GitHub rename `sparant/webtmux` → `sparant/tmuxtogo`, set description and topics (tmux, terminal, ios).
-- [ ] 1.2 (P0, work 20m, T+4h 30m) Check the rename, the fork link and the redirect; update the Mac bare's GitHub remote URL through a host script line if `publish-tmuxtogo-tag.sh` reads it from git config.
+- [x] 1.2 (P0, work 20m, T+4h 30m) Check the rename, the fork link and the redirect; update the Mac bare's GitHub remote URL through a host script line if `publish-tmuxtogo-tag.sh` reads it from git config. Actual T+10m.
+  The API shows `sparant/TmuxToGo`, fork of chrismccord/webtmux; `/sparant/webtmux` answers 301 and
+  `/sparant/tmuxtogo` 200 (GitHub names are case-insensitive, so the `sparant/tmuxtogo` slug in the
+  scripts works). The Mac bare's `github` remote is re-pointed by the 2.1 host script.
+  Still open in 1.1: tmuxtogo.com is not registered (RDAP 404); description and topics are unset.
 
 ### Phase 1 — Release v1.0.0 (sonnet + user; stop line: assets downloadable; ends T+17h 40m)
 
@@ -74,5 +80,6 @@ Stop if creation fails. Only `release-notes.md`, NEWS and the version change her
 
 ## Status log
 
+- 2026-12-10: GitHub renamed by the user; tests green on local-main eb6eb3f (node 2390, go 14 packages, integrations, name-lint); tagged v1.0.0 there.
 - 2026-12-10: release is v1.0.0, not v0.6.0: release-notes.md was already drafted as v1.0.0 (local-main 086d373c, "the next release is v1.0.0").
 - 2026-12-09: subplan written.
