@@ -1,0 +1,3 @@
+# name-lint.sh allowlist: the only places the old name may stay (mapping.md rule 8).
+# Format: `path <glob>` skips matching tracked files; `line <text>` passes that exact line anywhere.
+line TmuxToGo began as a fork of [webtmux](https://github.com/chrismccord/webtmux), itself a fork of [gotty](https://github.com/yudai/gotty).

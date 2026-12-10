@@ -1,6 +1,6 @@
 # plan-tmuxtogo-rename-02-server — the server repo is TmuxToGo on local-main
 
-**Status:** IN PROGRESS — 5 of 10 tasks — 2026-12-09
+**Status:** IN PROGRESS — 6 of 10 tasks — 2026-12-09
 **Kind:** subplan of plan-tmuxtogo-rename.md
 **ETA:** T+6h 40m (work 4h 40m, wait 2h); launch: 2026-12-09
 **Ends on the master's clock:** T+12h
@@ -34,7 +34,7 @@ artifacts in the tree (`webtmux-launch.exe`, `webtmux-test`, `builds/`) are rege
 
 ## Next
 
-3.1, then 3.2/3.3 detached; 3.4 by an independent reviewer. 2026-12-09.
+3.2/3.3 detached (`rename-02-tests`, `rename-02-drivers`; see `plan-artifacts/tmuxtogo-rename/02-handoff.md`); 3.4 by an independent reviewer. 2026-12-09.
 
 ## Dependencies
 
@@ -66,7 +66,8 @@ Stop if creation fails. Land with `scripts/git-merge-worktree.sh /workspace/webt
 
 ### Phase 2 — Prove (sonnet; stop line: all green; ends T+6h 20m)
 
-- [ ] 3.1 (P0, work 30m, T+3h 50m) Install `scripts/name-lint.sh` and `.name-lint-allow`; wire it into the check entry; run it and its self-test.
+- [x] 3.1 (P0, work 30m, T+3h 50m) Install `scripts/name-lint.sh` and `.name-lint-allow`; wire it into the check entry; run it and its self-test. Actual T+2h.
+  Nothing called `scripts/readme-check.sh` (no hook, no Makefile target, no test), so the check entry is new: `make check-docs` runs readme-check.sh, name-lint.sh and both self-tests, and `make test` depends on it. `test/name-lint.test.mjs` runs the lint as a page test, so the gate's `node --test test/` step enforces it (proved: a planted old name fails it). The self-test is `scripts/name-lint-selftest.sh` (a copy of the tool's test, paths pointed at the siblings): 14 passed. name-lint: OK, 1263 files.
 - [ ] 3.2 (P0, wait 1h, T+4h 50m) Go and page tests, detached (`run-detached.sh rename-02-tests`).
 - [ ] 3.3 (P0, wait 1h, T+5h 50m) REQUIRED-DRIVERS including the desktop layout check, detached.
 - [ ] 3.4 (P0, work 30m, T+6h 20m) Opus review of the fix commit and prose diff (not the mechanical one, which the tool's test covers); fix findings.

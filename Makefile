@@ -106,7 +106,7 @@ export GO386=sse2
 # convention (archivers, packagers). Same commit time as BUILD_TIME.
 export SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct 2>/dev/null || echo 0)
 
-.PHONY: all build clean test test-js test-hooks test-integrations install cross-compile release help check-js docker-artifact launcher launcher-dev checksums release-binaries verify-assets check-toolchain docker-cross-compile release-from-commit verify-repro
+.PHONY: all build clean test test-js test-hooks test-integrations check-docs install cross-compile release help check-js docker-artifact launcher launcher-dev checksums release-binaries verify-assets check-toolchain docker-cross-compile release-from-commit verify-repro
 
 # Default target
 all: build
@@ -195,7 +195,7 @@ install:
 # exercise the bug-prone StateStore debounce/rev-conflict logic; skipped with a note
 # if node is absent (same policy as check-js), since state-store.js/client-store.js
 # have no imports.
-test: test-js test-hooks test-integrations verify-assets
+test: test-js test-hooks test-integrations check-docs verify-assets
 	go test ./...
 	go vet ./...
 
@@ -207,6 +207,19 @@ test-js:
 		echo "Running JS store tests..."; \
 		"$$node_bin" --test test/; \
 	fi
+
+# The docs and name checks, each with its self-test: readme-check.sh (README and
+# docs/: dead anchors and links, internal item numbers, host paths, length,
+# orphan pages) and name-lint.sh (no tracked file or path carries the old
+# project name or an old short-prefix token outside .name-lint-allow).
+# name-lint.sh reads scripts/rename-tmuxtogo.prefix-list, kept beside it.
+# test/name-lint.test.mjs runs the lint too, so the page gate's node step
+# enforces it.
+check-docs:
+	@bash scripts/readme-check.sh
+	@bash scripts/readme-check-selftest.sh >/dev/null
+	@bash scripts/name-lint.sh .
+	@bash scripts/name-lint-selftest.sh >/dev/null
 
 # The bash stoplight installer, driven against a real tmux server: the hooks are
 # shell + tmux all the way down, so nothing above this layer can tell whether they
@@ -401,6 +414,7 @@ help:
 	@echo "  make build        Build for current platform"
 	@echo "  make install      Install to GOPATH/bin"
 	@echo "  make test         Run tests"
+	@echo "  make check-docs   README/docs lint and old-name lint, with their self-tests"
 	@echo "  make clean        Remove build artifacts"
 	@echo "  make cross-compile Build for all platforms"
 	@echo "  make launcher     Build tmuxtogo-launch for release (see tmuxtogo-launch/)"
