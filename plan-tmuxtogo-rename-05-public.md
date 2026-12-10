@@ -1,6 +1,6 @@
 # plan-tmuxtogo-rename-05-public — the public name: domain, GitHub fork, first TmuxToGo release, App Store identity
 
-**Status:** IN PROGRESS — 2 of 8 tasks — 2026-12-10
+**Status:** IN PROGRESS — 3 of 8 tasks — 2026-12-10
 **Kind:** subplan of plan-tmuxtogo-rename.md
 **ETA:** T+22h 10m (work 2h 10m, wait 20h); launch: 2026-12-10
 **Ends on the master's clock:** T+2d 15h 20m
@@ -33,7 +33,7 @@ When the developer account exists, the App Store name and bundle id are reserved
 
 ## Next
 
-2.1: the user runs `~/Projects/claude_run_me_74213.sh` (publish the tag, stage the release); then 2.2 on the Mac. 2026-12-10.
+2.2: the user runs `bash ~/Uploads/create-tmuxtogo-release.sh v1.0.0` on the Mac; then 2.3. 2026-12-10.
 
 ## Dependencies
 
@@ -63,7 +63,9 @@ Stop if creation fails. Only `release-notes.md`, NEWS and the version change her
 
 ### Phase 1 — Release v1.0.0 (sonnet + user; stop line: assets downloadable; ends T+17h 40m)
 
-- [ ] 2.1 (P0, work 40m, T+5h 10m) Release notes entry for v1.0.0 (no mention of the old name, master decision); land; tag on local-main after tests pass; run `publish-tmuxtogo-tag.sh` and `prepare-tmuxtogo-release.sh` (each `--dry-run` first).
+- [x] 2.1 (P0, work 40m, T+5h 10m) Release notes entry for v1.0.0 (no mention of the old name, master decision); land; tag on local-main after tests pass; run `publish-tmuxtogo-tag.sh` and `prepare-tmuxtogo-release.sh` (each `--dry-run` first). Actual T+1h.
+  Tag on the Mac bare and GitHub, GitHub local-main at eb6eb3f; assets staged in the Mac's
+  `~/Uploads/tmuxtogo-v1.0.0/`. The Mac bare's `github` remote now names sparant/TmuxToGo.
 - [ ] 2.2 (P0, wait 12h, T+17h 10m) User runs `bash ~/Uploads/create-tmuxtogo-release.sh v1.0.0` on the Mac.
 - [ ] 2.3 (P0, work 30m, T+17h 40m) Verify every asset URL unauthenticated and the sums; tell 03 the pin is ready.
 
@@ -80,6 +82,7 @@ Stop if creation fails. Only `release-notes.md`, NEWS and the version change her
 
 ## Status log
 
+- 2026-12-10: v1.0.0 published to the Mac bare and GitHub; release assets staged on the Mac.
 - 2026-12-10: GitHub renamed by the user; tests green on local-main eb6eb3f (node 2390, go 14 packages, integrations, name-lint); tagged v1.0.0 there.
 - 2026-12-10: release is v1.0.0, not v0.6.0: release-notes.md was already drafted as v1.0.0 (local-main 086d373c, "the next release is v1.0.0").
 - 2026-12-09: subplan written.
