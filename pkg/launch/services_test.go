@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -35,6 +36,55 @@ func TestParseServices(t *testing.T) {
 		if _, err := ParseServices(bad); err == nil {
 			t.Errorf("%s: want an error", bad)
 		}
+	}
+}
+
+// One badly configured entry is left out; the others still come back, and the error names
+// what was left out (user, 2026-12-10: "README (grip)" hid every service and the Add button).
+func TestParseServicesLeavesOutOnlyTheBadEntry(t *testing.T) {
+	l, err := ParseServices(`[{"name":"README (grip)","port":6419},{"name":"grafana","port":3000},` +
+		`{"name":"grafana","port":3001},{"name":"nb","port":0},{"name":"ok","port":8888,"path":"x"}]`)
+	var refused *RefusedServices
+	if !errors.As(err, &refused) || len(refused.Reasons) != 3 {
+		t.Fatalf("want 3 refusals, got %v", err)
+	}
+	for _, want := range []string{`"README (grip)": bad name`, `"grafana": duplicate name`, "nb: bad port 0"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q lacks %q", err, want)
+		}
+	}
+	if len(l) != 2 || l[0].Name != "grafana" || l[0].Port != 3000 || l[1].Name != "ok" || l[1].Path != "/x" {
+		t.Fatalf("valid entries: %+v", l)
+	}
+	// A value that is not a list at all gives no services, still as a refusal (not a failure).
+	if l, err := ParseServices("nope"); l != nil || !errors.As(err, &refused) {
+		t.Fatalf("not JSON: %+v %v", l, err)
+	}
+}
+
+// The launcher's /_launcher/services answers 200 with the valid services when one is refused:
+// the page shows its Services section (and Add) instead of hiding it as "no launcher".
+func TestServicesListSurvivesARefusedEntry(t *testing.T) {
+	r := newRemoteSvc(t, func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "hello") })
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	raw := `[{"name":"bad name","port":1},{"name":"app","port":3000}]`
+	m := NewServiceManager(ctx, r.dial,
+		func(context.Context) ([]Service, error) { return ParseServices(raw) },
+		func(context.Context, string) (string, error) { return ssSample, nil }, 8099)
+	t.Cleanup(m.Close)
+	var told []string
+	m.onRefused = func(msg string) { told = append(told, msg) }
+	srv := httptest.NewServer(m.Handler())
+	t.Cleanup(srv.Close)
+	for i := 0; i < 2; i++ {
+		code, body := httpGet(t, srv.URL+servicesPath)
+		if code != 200 || !strings.Contains(body, `"name":"app"`) || strings.Contains(body, "bad name") {
+			t.Fatalf("ask %d: %d %s", i, code, body)
+		}
+	}
+	if len(told) != 1 || !strings.Contains(told[0], `"bad name": bad name`) {
+		t.Fatalf("refusal told %q (want once, naming the entry)", told)
 	}
 }
 

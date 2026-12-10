@@ -143,8 +143,6 @@ type ServiceInfo struct {
 
 var serviceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$`)
 
-// ParseServices reads the option's value. Empty is no services. An invalid
-// entry is an error, so a bad write is noticed rather than half applied.
 // errContext quotes up to 24 bytes either side of where the JSON parse stopped (the start of v when the
 // error has no offset), cut at character boundaries.
 func errContext(v string, err error) string {
@@ -164,6 +162,20 @@ func errContext(v string, err error) string {
 	return fmt.Sprintf("%d: %q", at, v[lo:hi])
 }
 
+// RefusedServices says which entries of @ttg_services were left out, and why. It comes with the
+// valid ones: one badly configured service must not take the others, or the page's Services
+// section, down with it (user, 2026-12-10: a service named "README (grip)" hid them all).
+type RefusedServices struct{ Reasons []string }
+
+func (e *RefusedServices) Error() string {
+	return "services: left out " + strings.Join(e.Reasons, "; ")
+}
+
+// ParseServices reads the option's value. Empty is no services. Each entry that breaks a rule
+// (name, duplicate, port, path) is left out and named in a *RefusedServices error returned with
+// the valid entries; a value that is not a JSON list (or is too long) gives no services and a
+// *RefusedServices error. Writes are checked whole on the server (webtty), so this only decides
+// what a launcher forwards.
 func ParseServices(v string) ([]Service, error) {
 	v = strings.TrimSpace(v)
 	if v == "" {
@@ -173,36 +185,53 @@ func ParseServices(v string) ([]Service, error) {
 	if err := json.Unmarshal([]byte(v), &list); err != nil {
 		// What the parse stopped at, quoted, so a log (and the page's state.servicesPoll) says what was
 		// there instead of only that it stopped.
-		return nil, fmt.Errorf("services: %v (%d bytes, at %s)", err, len(v), errContext(v, err))
+		return nil, &RefusedServices{[]string{fmt.Sprintf("the whole list: %v (%d bytes, at %s)", err, len(v), errContext(v, err))}}
 	}
 	if len(list) > maxServices {
-		return nil, fmt.Errorf("services: %d entries (at most %d)", len(list), maxServices)
+		return nil, &RefusedServices{[]string{fmt.Sprintf("the whole list: %d entries (at most %d)", len(list), maxServices)}}
 	}
+	var refused []string
 	seen := map[string]bool{}
-	for i := range list {
-		s := &list[i]
-		if !serviceName.MatchString(s.Name) {
-			return nil, fmt.Errorf("services: bad name %q", s.Name)
-		}
-		if seen[s.Name] {
-			return nil, fmt.Errorf("services: duplicate name %q", s.Name)
+	ok := list[:0]
+	for _, s := range list {
+		if why := checkService(&s, seen); why != "" {
+			refused = append(refused, why)
+			continue
 		}
 		seen[s.Name] = true
-		if s.Port < 1 || s.Port > 65535 {
-			return nil, fmt.Errorf("services: %s: bad port %d", s.Name, s.Port)
-		}
-		p := strings.TrimSpace(s.Path)
-		if p != "" && !strings.HasPrefix(p, "/") {
-			p = "/" + p
-		}
-		for _, r := range p {
-			if r <= ' ' || r == 0x7f {
-				return nil, fmt.Errorf("services: %s: bad path", s.Name)
-			}
-		}
-		s.Path = p
+		ok = append(ok, s)
 	}
-	return list, nil
+	if len(ok) == 0 {
+		ok = nil
+	}
+	if refused != nil {
+		return ok, &RefusedServices{refused}
+	}
+	return ok, nil
+}
+
+// checkService normalises s.Path and says why s is refused ("" when it is fine).
+func checkService(s *Service, seen map[string]bool) string {
+	if !serviceName.MatchString(s.Name) {
+		return fmt.Sprintf("%q: bad name (letters, digits, '.', '_' and '-', at most 32)", s.Name)
+	}
+	if seen[s.Name] {
+		return fmt.Sprintf("%q: duplicate name", s.Name)
+	}
+	if s.Port < 1 || s.Port > 65535 {
+		return fmt.Sprintf("%s: bad port %d", s.Name, s.Port)
+	}
+	p := strings.TrimSpace(s.Path)
+	if p != "" && !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	for _, r := range p {
+		if r <= ' ' || r == 0x7f {
+			return fmt.Sprintf("%s: bad path", s.Name)
+		}
+	}
+	s.Path = p
+	return ""
 }
 
 // ReadServices reads @ttg_services from the target's tmux.
@@ -327,6 +356,10 @@ type ServiceManager struct {
 	// onEnded hears of a listener whose accept loop ended by itself (the
 	// supervisor raises it to the ladder as Dropped(listener)); nil: nobody.
 	onEnded func(name string)
+	// onRefused hears, once per distinct text, which configured services were left out
+	// (RefusedServices); nil: nobody. lastRefused is the last text told.
+	onRefused   func(msg string)
+	lastRefused string
 
 	mu     sync.Mutex
 	ctx    context.Context
@@ -639,7 +672,10 @@ func (m *ServiceManager) pipe(ctx context.Context, conn net.Conn, port int) {
 // its local URL, whether it can be framed and whether it answers now.
 func (m *ServiceManager) List(ctx context.Context) ([]ServiceInfo, error) {
 	want, err := m.read(ctx)
-	if err != nil {
+	var refused *RefusedServices
+	if errors.As(err, &refused) {
+		m.refusedOnce(refused.Error()) // the valid ones still run
+	} else if err != nil {
 		return nil, err
 	}
 	m.Sync(want)
@@ -825,10 +861,22 @@ func (s *supervisor) startServices(ctx context.Context) (stop func()) {
 			s.runner.Event(ladder.Event{Kind: ladder.EventDropped, Rung: 1, Detail: "service " + name + ": accept loop ended"})
 		}
 	}
+	m.onRefused = func(msg string) { fmt.Fprintf(s.out, "\r%s\n", msg) }
 	m.pageOrigins = []string{fmt.Sprintf("http://127.0.0.1:%d", s.local), fmt.Sprintf("http://localhost:%d", s.local)}
 	s.services = m
 	s.frontHandler = m.Handler()
 	return m.Close
+}
+
+// refusedOnce tells onRefused about msg unless it was the last thing told.
+func (m *ServiceManager) refusedOnce(msg string) {
+	m.mu.Lock()
+	same := msg == m.lastRefused
+	m.lastRefused = msg
+	m.mu.Unlock()
+	if !same && m.onRefused != nil {
+		m.onRefused(msg)
+	}
 }
 
 // serviceAuthPath is a private service's sign-in: ?ticket=<mac>&to=<path>.
