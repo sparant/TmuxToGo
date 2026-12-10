@@ -57,8 +57,8 @@ cp "$TMPDIR_T/agent-sim.sh" "$TMPDIR_T/fakeagent"
 chmod +x "$TMPDIR_T/agent-sim.sh" "$TMPDIR_T/fakeagent"
 
 # A whole second installation, so the "site file beside the installer" resolution
-# path is exercised on a tree that may not have one (the upstream PR branch strips
-# it). Copying the installer is the only way to control what sits next to it.
+# path is exercised on a tree that may not have one. Copying the installer is the
+# only way to control what sits next to it.
 mkdir -p "$TMPDIR_T/site/scripts"
 cp "$HOOKS" "$TMPDIR_T/site/install_stoplight_hooks_bash.sh"
 mkdir -p "$TMPDIR_T/site/integrations/bash"

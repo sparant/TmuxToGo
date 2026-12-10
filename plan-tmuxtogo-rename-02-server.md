@@ -1,6 +1,6 @@
 # plan-tmuxtogo-rename-02-server — the server repo is TmuxToGo on local-main
 
-**Status:** IN PROGRESS — 3 of 10 tasks — 2026-12-09
+**Status:** IN PROGRESS — 4 of 10 tasks — 2026-12-09
 **Kind:** subplan of plan-tmuxtogo-rename.md
 **ETA:** T+6h 40m (work 4h 40m, wait 2h); launch: 2026-12-09
 **Ends on the master's clock:** T+12h
@@ -34,7 +34,7 @@ artifacts in the tree (`webtmux-launch.exe`, `webtmux-test`, `builds/`) are rege
 
 ## Next
 
-1.3, 2.1, 3.1, then 3.2/3.3 detached; 3.4 by an independent reviewer. 2026-12-09.
+2.1, 3.1, then 3.2/3.3 detached; 3.4 by an independent reviewer. 2026-12-09.
 
 ## Dependencies
 
@@ -50,13 +50,14 @@ Stop if creation fails. Land with `scripts/git-merge-worktree.sh /workspace/webt
 
 ## Phases
 
-### Phase 0 — Rename (sonnet; stop line: builds; ends T+2h 20m)
+### Phase 0 — Rename (sonnet; stop line: builds; ends T+2h 20m) — COMPLETE
 
 - [x] 0.1 (P0, work 10m, T+10m) Gate check, then create the worktree; copy this plan in. Actual T+5m.
 - [x] 1.1 (P0, work 20m, T+30m) Run `rename-tmuxtogo.sh` on the worktree; commit the result alone ("mechanical rename"), so review can tell it from the fixes. Actual T+10m.
 - [x] 1.2 (P0, work 1h 30m, T+2h) Build both programs; fix what the tool could not see (Makefile ldflags paths, `go.mod` module, embedded asset paths in `bindata/`, generated JS bundles rebuilt, custom element `<tmuxtogo-expose>`); commit "rename fixes". Actual T+45m.
   Found: module, ldflags, bindata, bundles and `<tmuxtogo-expose>` were already right from the tool (no bundler; `resources/` is copied into `bindata/`); the hand fixes are gofmt alignment in 8 Go files, a hard-coded `l[4:]` for the 4-char `WTL_` prefix in `pkg/launch/install.go` (now `CutPrefix`), and one-space realignment of two renamed rows in the `test/fixtures/docker-usage.txt` table.
-- [ ] 1.3 (P1, work 20m, T+2h 20m) Remove `scripts/make-upstream-pr.sh` and `PR-DESCRIPTION.md`; remove stray built binaries from the tree if tracked.
+- [x] 1.3 (P1, work 20m, T+2h 20m) Remove `scripts/make-upstream-pr.sh` and `PR-DESCRIPTION.md`; remove stray built binaries from the tree if tracked. Actual T+55m.
+  No built binary is tracked (`webtmux-test`, `webtmux-launch.exe` are untracked leftovers in the main checkout; `.gitignore` covers `/tmuxtogo-test`, `/tmuxtogo`, `/builds/`, `*.exe`). Two comments that described the upstream PR branch were reworded.
 
 ### Phase 1 — Words (opus; stop line: prose reads as TmuxToGo; ends T+3h 20m)
 

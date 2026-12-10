@@ -1,4 +1,4 @@
-# stoplight-delegates.env.sh — THIS FORK'S machines, not upstream's.
+# stoplight-delegates.env.sh — the launchers on THESE machines, not a default.
 #
 # The stoplight installer (../install_stoplight_hooks_bash.sh) paints a window
 # green for the whole lifetime of whatever command is in the foreground. That is
@@ -10,8 +10,7 @@
 # TTG_STOPLIGHT_DELEGATES is the list of those launchers. It is deliberately EMPTY
 # in the installer, because which launchers exist is a property of a machine. This
 # file carries the ones used here; the installer sources it if it is present, and
-# it is stripped from the upstream PR branch (see scripts/make-upstream-pr.sh), so
-# upstream keeps the empty default.
+# an installation without it keeps the empty default.
 #
 # Two ways to use it, and the environment always wins:
 #
