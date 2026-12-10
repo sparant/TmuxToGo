@@ -1,8 +1,8 @@
 # plan-tmuxtogo-rename — webtmux and webtmux-ios become TmuxToGo everywhere, as if it had always been the name
 
-**Status:** NOT STARTED — 0 of 9 tasks — 2026-12-09
+**Status:** IN PROGRESS — 2 of 9 tasks — 2026-12-09
 **Kind:** master
-**ETA:** T+3d 17h 20m (work 2h 50m, wait 3d 14h 30m; range T+3d–T+7d); launch: not launched
+**ETA:** T+3d 17h 20m (work 2h 50m, wait 3d 14h 30m; range T+3d–T+7d); launch: 2026-12-09 23:45
 **Re-plan trigger:** the orchestrator stops for the operator, options costed, when any subplan's landing fails twice, when task 0.1 finds an unmerged branch, or when the P50 end moves later than T+7d.
 
 ## Problem
@@ -52,8 +52,7 @@ is created once with its final bundle id.
 
 ## Next
 
-Task 0.1 (create the master worktree, confirm both repos still have no unmerged branches), then
-1.1 (start 01). Nothing to wait on. 2026-12-09.
+1.1: start 01 (the rename tool). Nothing to wait on. 2026-12-09.
 
 ## Dependencies
 
@@ -61,9 +60,9 @@ Task 0.1 (create the master worktree, confirm both repos still have no unmerged 
   the main checkout, and the old scratch folders were removed. Task 0.1 re-checks; no new branches
   in either repo until 02 and 03 have landed.
 - **Project freeze (user, 2026-12-09):** webtmux and webtmux-ios take no other work until this master
-  is COMPLETE; every other open plan in both repos waits. Enforced by task 0.2: a `.rename-freeze`
-  file in each repo makes `worktree-new.sh` refuse any branch not named `rename-tmuxtogo*`,
-  `plan-tmuxtogo-rename` or `release-v0.6.0`; task 2.1 removes the files.
+  is COMPLETE; every other open plan in both repos waits. Enforced by task 0.2: a committed `.freeze`
+  file in each repo makes `worktree-new.sh` refuse any branch it does not list (`rename-tmuxtogo*`,
+  `plan-tmuxtogo-rename`, `release-v0.6.0`); task 2.1 removes the files.
 - Overlaps: every open plan in both repos (`plan-webtmux-multimachine*`, `plan-clipboard-ring`,
   `plan-other-terminal`, `plan-view-description`, …). The rename tool renames their text and files;
   it does not change their content. `plan-webtmux-ios-tip-jar.md` product ids change (05 owns that).
@@ -103,10 +102,11 @@ Paths are today's; after 04 the webtmux and webtmux-ios files live under `/works
 
 ## Phases
 
-### Phase 0 — Set up and freeze (sonnet; stop line: freeze guard live in both repos; ends T+40m)
+### Phase 0 — Set up and freeze (COMPLETE; sonnet; stop line: freeze guard live in both repos; ends T+40m)
 
-- [ ] 0.1 (P0, work 10m, T+10m) Create the master worktree; `git branch --no-merged` on webtmux local-main and webtmux-ios master must print nothing (if it does, stop and ask the user to land or drop the branch).
-- [ ] 0.2 (P0, work 30m, T+40m) Freeze guard: add the `.rename-freeze` check to `/workspace/scripts/worktree-new.sh` with cases in `worktree-new-selftest.sh` (refuses `feat/x` while the file exists, allows `rename-tmuxtogo`, allows anything once the file is gone); land it; commit `.rename-freeze` (one line naming this plan) in both repos.
+- [x] 0.1 (P0, work 10m, T+10m) Actual T+5m. Create the master worktree; `git branch --no-merged` on webtmux local-main and webtmux-ios master must print nothing (if it does, stop and ask the user to land or drop the branch).
+- [x] 0.2 (P0, work 30m, T+40m) Actual T+20m. Freeze guard: add the `.freeze` check to `/workspace/scripts/worktree-new.sh` with cases in `worktree-new-selftest.sh` (refuses `feat/x` while the file exists, allows `rename-tmuxtogo`, allows anything once the file is gone); land it; commit `.freeze` (a comment naming this plan, then the allowed branches) in both repos.
+  - Deviation: named `.freeze` (generic, any campaign) instead of `.rename-freeze`. Guard landed in scripts 18e37df.
 
 ### Phase 1 — Run the subplans (sonnet; ends T+3d 16h 50m)
 
@@ -119,7 +119,7 @@ Paths are today's; after 04 the webtmux and webtmux-ios files live under `/works
 
 ### Phase 2 — Close (sonnet; ends T+3d 17h 20m)
 
-- [ ] 2.1 (P0, work 30m, T+3d 17h 20m) Remove `.rename-freeze` from both repos (the project reopens). Check every Done-when line; every ledger row COMPLETE; mark this plan COMPLETE; land and remove the master worktree.
+- [ ] 2.1 (P0, work 30m, T+3d 17h 20m) Remove `.freeze` from both repos (the project reopens). Check every Done-when line; every ledger row COMPLETE; mark this plan COMPLETE; land and remove the master worktree.
 
 ## Trade-offs and decisions
 
@@ -142,6 +142,7 @@ Paths are today's; after 04 the webtmux and webtmux-ios files live under `/works
 
 ## Status log
 
+- 2026-12-09 23:45: launched; 0.1 (no unmerged branches) and 0.2 (freeze guard, `.freeze` in both repos) done.
 - 2026-12-09: user froze the project until the rename is complete; guard added as task 0.2.
 - 2026-12-09: freeze phase dropped (no unmerged branches or worktrees left after the user's cleanup); migration dropped (user: first release, no existing clients); `--carry` dropped from the tool.
 - 2026-12-09: plan written; name chosen by the user after comparing EzTmux, PowerTerm, Muxio, TermToGo; tmuxtogo.com, GitHub, npm, Homebrew, PyPI, crates.io all unclaimed on 2026-12-09.
