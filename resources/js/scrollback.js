@@ -241,7 +241,7 @@ export function resizePlan(panes, limit, rerun = true) {
 // One line of feedback for a completed action. The server replies to all three
 // actions with the same frame, so this is where an outcome becomes a sentence.
 export function actionBanner(res) {
-  if (!res) return { state: 'err', text: 'No answer from webtmux.' };
+  if (!res) return { state: 'err', text: 'No answer from tmuxtogo.' };
   if (res.error) return { state: 'err', text: res.error };
   switch (res.action) {
     case ACTION_DEFAULT:

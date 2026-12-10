@@ -1,16 +1,16 @@
 // Captures live in tmux as NAMED paste buffers (pkg/tmux/capnames.go has the
 // server's half; the two must agree). The name is
 //
-//   webtmux-cap-w<window number>-<unix ms>-<window name, sanitized>
+//   tmuxtogo-cap-w<window number>-<unix ms>-<window name, sanitized>
 //
-// e.g. webtmux-cap-w12-1731942000123-build-logs. The page chooses it when it
+// e.g. tmuxtogo-cap-w12-1731942000123-build-logs. The page chooses it when it
 // starts a capture, so marks can name their capture before tmux has made the
 // buffer; the window number (the digits of @12) groups a window's captures, the
 // milliseconds make it unique and order it, the slug is a label.
 
-export const CAP_PREFIX = 'webtmux-cap-';
+export const CAP_PREFIX = 'tmuxtogo-cap-';
 
-const PATTERN = /^webtmux-cap-w(\d{1,9})-(\d{10,16})-([A-Za-z0-9._-]{0,40})$/;
+const PATTERN = /^tmuxtogo-cap-w(\d{1,9})-(\d{10,16})-([A-Za-z0-9._-]{0,40})$/;
 
 // Is `name` a capture buffer's (the copy-buffer panel hides these)?
 export function isCaptureName(name) {

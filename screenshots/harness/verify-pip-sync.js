@@ -1,7 +1,7 @@
 // Verification driver for "the preview is the same in every browser, live".
 //
 // The preview's window set, each window's placement (bar / corner), the bar order
-// and the hidden flag ride the shared @wt_state blob (section 'pip'). Two browsers
+// and the hidden flag ride the shared @ttg_state blob (section 'pip'). Two browsers
 // open on the same tmux server must agree WITHOUT a reload: a change made in one
 // shows up in the other within a few layout pushes.
 //

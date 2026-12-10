@@ -659,7 +659,7 @@ export class ReaderView {
         overviewRulerOptions: { color: '#f0a742', position: 'full' },
       });
       if (!deco) continue;
-      deco.onRender((el) => el.classList.add('wt-mark'));
+      deco.onRender((el) => el.classList.add('ttg-mark'));
       this._marks.push(deco);
     }
     if (prune && this.anchor) {

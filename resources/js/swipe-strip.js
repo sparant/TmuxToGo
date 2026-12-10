@@ -36,16 +36,16 @@ export class SwipeStrip {
     this.y0 = this.y;
     this.pages = new Map();
     this.el = document.createElement('div');
-    this.el.className = 'wt-feed';
+    this.el.className = 'ttg-feed';
     this.el.style.cssText = 'position:absolute;inset:0;overflow:hidden;z-index:50;'
       + 'background:' + (live.options?.theme?.background || '#000') + ';touch-action:none;';
     this.strip = document.createElement('div');
-    this.strip.className = 'wt-feed-strip';
+    this.strip.className = 'ttg-feed-strip';
     this.strip.style.cssText = 'position:absolute;left:0;right:0;top:0;will-change:transform;';
     this.el.appendChild(this.strip);
     windows.forEach((w, i) => {
       const page = document.createElement('div');
-      page.className = 'wt-feed-page';
+      page.className = 'ttg-feed-page';
       page.dataset.window = w.id;
       page.style.cssText = `position:absolute;left:0;right:0;top:${i * this.pageH}px;height:${this.pageH}px;overflow:hidden;`;
       this.strip.appendChild(page);
@@ -119,7 +119,7 @@ export class SwipeStrip {
     const d = document.createElement('div');
     d.textContent = text || '';
     d.style.cssText = 'position:absolute;right:4px;top:2px;max-width:60%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;'
-      + 'pointer-events:none;z-index:2;font:10px var(--wt-ui-font);color:#ccc;background:rgba(0,0,0,.45);padding:0 4px;border-radius:3px;opacity:.7;';
+      + 'pointer-events:none;z-index:2;font:10px var(--ttg-ui-font);color:#ccc;background:rgba(0,0,0,.45);padding:0 4px;border-radius:3px;opacity:.7;';
     el.appendChild(d);
     return d;
   }
@@ -127,7 +127,7 @@ export class SwipeStrip {
   _label(el, text) {
     const d = document.createElement('div');
     d.textContent = text || '';
-    d.style.cssText = 'position:absolute;left:0;right:0;top:45%;text-align:center;opacity:.5;font:14px var(--wt-ui-font);color:#999;';
+    d.style.cssText = 'position:absolute;left:0;right:0;top:45%;text-align:center;opacity:.5;font:14px var(--ttg-ui-font);color:#999;';
     el.appendChild(d);
     return d;
   }

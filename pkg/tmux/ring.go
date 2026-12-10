@@ -2,15 +2,15 @@ package tmux
 
 // The clipboard RING and the PINNED list, shared through tmux.
 //
-// Ring slot k is the paste buffer `wt-clip-<kk>` (two digits), so every browser —
+// Ring slot k is the paste buffer `ttg-clip-<kk>` (two digits), so every browser —
 // and plain tmux — sees the same ring. The write slot and the size are tmux SERVER
-// options, @wt_clip_next (1-based) and @wt_clip_size. A pinned entry is the buffer
-// `wt-pin-<id>`, outside the ring and open-ended, in the order the option
-// @wt_pin_order lists its ids. Shrinking the size drops the highest slots.
+// options, @ttg_clip_next (1-based) and @ttg_clip_size. A pinned entry is the buffer
+// `ttg-pin-<id>`, outside the ring and open-ended, in the order the option
+// @ttg_pin_order lists its ids. Shrinking the size drops the highest slots.
 //
 // The first time a ring-aware server runs, the newest N buffers that are not slots,
 // pins or captures are copied into slots (newest in slot 1) and the old buffers are
-// left alone; @wt_clip_migrated records it was done.
+// left alone; @ttg_clip_migrated records it was done.
 //
 // Named buffers are exempt from tmux's buffer-limit, which is wanted here: a slot
 // must stay until it is overwritten or cleared.
@@ -24,17 +24,17 @@ import (
 )
 
 const (
-	RingSlotPrefix = "wt-clip-"
-	PinPrefix      = "wt-pin-"
+	RingSlotPrefix = "ttg-clip-"
+	PinPrefix      = "ttg-pin-"
 
 	RingDefaultSize = 10
 	RingMinSize     = 5
 	RingMaxSize     = 50
 
-	clipSizeOption     = "@wt_clip_size"
-	clipNextOption     = "@wt_clip_next"
-	clipMigratedOption = "@wt_clip_migrated"
-	pinOrderOption     = "@wt_pin_order"
+	clipSizeOption     = "@ttg_clip_size"
+	clipNextOption     = "@ttg_clip_next"
+	clipMigratedOption = "@ttg_clip_migrated"
+	pinOrderOption     = "@ttg_pin_order"
 )
 
 // pinIDPattern keeps a pin id safe to put in a buffer name and the order option.
@@ -260,7 +260,7 @@ func (c *Controller) writePinOrder(ids []string) error {
 }
 
 // PinSlot MOVES ring slot `slot` to the pinned entry `id`: the text is copied to
-// wt-pin-<id>, appended to the pin order, and the slot's buffer is deleted.
+// ttg-pin-<id>, appended to the pin order, and the slot's buffer is deleted.
 func (c *Controller) PinSlot(slot int, id string) (BufferRef, error) {
 	if !validPinID(id) {
 		return BufferRef{}, fmt.Errorf("invalid pin id")
@@ -367,7 +367,7 @@ func (c *Controller) OrderPins(ids []string) error {
 }
 
 // MigrateRing copies the newest existing buffers into ring slots, once per tmux
-// server (@wt_clip_migrated). Captures, slots and pins are not clips and are left
+// server (@ttg_clip_migrated). Captures, slots and pins are not clips and are left
 // out; the old buffers stay. A failure leaves it unmarked, so it is tried again.
 func (c *Controller) MigrateRing() error {
 	if c.ringMigrated.Load() {

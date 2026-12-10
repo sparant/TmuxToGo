@@ -51,7 +51,7 @@ export const SIDEBAR_COPY_CSS = css`
        Without it a panel that appeared on its own is a panel that appeared for no
        reason — and the reader has no way to tell it from one they opened and forgot. */
     .peek-tag {
-      color: var(--wt-c-9fe3bd, #9fe3bd);
+      color: var(--ttg-c-9fe3bd, #9fe3bd);
       background: rgba(55, 209, 122, 0.12);
       border: 1px solid rgba(55, 209, 122, 0.5);
       border-radius: 10px;
@@ -85,10 +85,10 @@ export const SIDEBAR_COPY_CSS = css`
        no hover and no ⌘V. */
     .brow > .bpaste {
       flex: 0 0 auto; align-self: stretch;
-      background: var(--wt-c-1a1a2e, #1a1a2e); color: var(--wt-c-99aabb, #9ab); border: 1px solid var(--wt-c-0f3460, #0f3460); border-radius: 4px;
+      background: var(--ttg-c-1a1a2e, #1a1a2e); color: var(--ttg-c-99aabb, #9ab); border: 1px solid var(--ttg-c-0f3460, #0f3460); border-radius: 4px;
       padding: 0 9px; font-size: 12px; cursor: pointer;
     }
-    .brow > .bpaste:hover, .brow > .bpaste:active { border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); }
+    .brow > .bpaste:hover, .brow > .bpaste:active { border-color: var(--ttg-c-4a9eff, #4a9eff); color: var(--ttg-c-ffffff, #fff); }
 
     /* On the clipboard right now. Hollow on every other row, so the list has one
        obvious answer to "what will ⌘V paste?". */
@@ -97,16 +97,16 @@ export const SIDEBAR_COPY_CSS = css`
     }
     .clip {
       border-radius: 50%;
-      border: 1px solid var(--wt-c-5a6a8a, #5a6a8a);
+      border: 1px solid var(--ttg-c-5a6a8a, #5a6a8a);
       background: transparent;
     }
-    .clip.on { background: var(--wt-c-37d17a, #37d17a); border-color: var(--wt-c-37d17a, #37d17a); box-shadow: 0 0 4px var(--wt-c-37d17a, #37d17a); }
+    .clip.on { background: var(--ttg-c-37d17a, #37d17a); border-color: var(--ttg-c-37d17a, #37d17a); box-shadow: 0 0 4px var(--ttg-c-37d17a, #37d17a); }
     /* The focused row, whose text the browser REFUSED to put on the system
        clipboard. Amber rather than green because the difference is the whole
        point: the buffer is here, ⌘V will not produce it, and one click fixes
        that. Never silently green — a dot that claims the clipboard it does not
        have is worse than no dot. */
-    .clip.blocked { background: var(--wt-c-e0a33a, #e0a33a); border-color: var(--wt-c-e0a33a, #e0a33a); box-shadow: 0 0 4px var(--wt-c-e0a33a, #e0a33a); }
+    .clip.blocked { background: var(--ttg-c-e0a33a, #e0a33a); border-color: var(--ttg-c-e0a33a, #e0a33a); box-shadow: 0 0 4px var(--ttg-c-e0a33a, #e0a33a); }
 
     .buf {
       display: block;
@@ -114,27 +114,27 @@ export const SIDEBAR_COPY_CSS = css`
       width: 100%;
       box-sizing: border-box;
       text-align: left;
-      background: var(--wt-c-1a1a2e, #1a1a2e);
-      color: var(--wt-c-888888, #888);
-      border: 1px solid var(--wt-c-0f3460, #0f3460);
+      background: var(--ttg-c-1a1a2e, #1a1a2e);
+      color: var(--ttg-c-888888, #888);
+      border: 1px solid var(--ttg-c-0f3460, #0f3460);
       border-radius: 4px;
       padding: 6px 10px;
       font-size: 14px;
       cursor: pointer;
       transition: all 0.2s;
     }
-    .buf:hover { border-color: var(--wt-c-e94560, #e94560); color: var(--wt-c-ffffff, #fff); padding-right: 26px; }
+    .buf:hover { border-color: var(--ttg-c-e94560, #e94560); color: var(--ttg-c-ffffff, #fff); padding-right: 26px; }
     .buf.focused {
-      background: var(--wt-c-e94560, #e94560);
-      border-color: var(--wt-c-e94560, #e94560);
-      color: var(--wt-c-ffffff, #fff);
+      background: var(--ttg-c-e94560, #e94560);
+      border-color: var(--ttg-c-e94560, #e94560);
+      color: var(--ttg-c-ffffff, #fff);
     }
 
     /* The buffer's own text, in the terminal's font — it came from a terminal, and
        a proportional font makes two similar command lines look alike. */
     .btext {
       display: block;
-      font-family: var(--wt-code-font);
+      font-family: var(--ttg-code-font);
       font-size: 12.5px;
       line-height: 1.35;
       white-space: nowrap;
@@ -162,11 +162,11 @@ export const SIDEBAR_COPY_CSS = css`
       line-height: 17px;
       text-align: center;
       border-radius: 3px;
-      color: var(--wt-c-f3a7b4, #f3a7b4);
+      color: var(--ttg-c-f3a7b4, #f3a7b4);
       font-size: 15px;
     }
     .buf:hover .kill { display: block; }
-    .buf .kill:hover { background: var(--wt-c-e94560, #e94560); color: var(--wt-c-ffffff, #fff); }
+    .buf .kill:hover { background: var(--ttg-c-e94560, #e94560); color: var(--ttg-c-ffffff, #fff); }
 
     /* "+" and "Clear" share the last row: one adds, one destroys, and putting them
        side by side keeps the pair readable while the × that removes a single row
@@ -174,8 +174,8 @@ export const SIDEBAR_COPY_CSS = css`
     .actions { display: flex; gap: 8px; }
     .actions .mode-btn { flex: 1 1 auto; }
     .actions.marks-actions { flex-wrap: wrap; }
-    .clear-btn { color: var(--wt-c-f3a7b4, #f3a7b4); }
-    .clear-btn:hover { border-color: var(--wt-c-e94560, #e94560); }
+    .clear-btn { color: var(--ttg-c-f3a7b4, #f3a7b4); }
+    .clear-btn:hover { border-color: var(--ttg-c-e94560, #e94560); }
     .clear-btn[disabled] {
       opacity: 0.4;
       cursor: default;
@@ -186,53 +186,53 @@ export const SIDEBAR_COPY_CSS = css`
        edge is the band a mark wears in a reader. Below the windows, or in the tree
        beneath each window's row (.mtree). */
     h3.marks-h, h3.clip-h { display: flex; align-items: baseline; gap: 8px; margin-top: 18px; }
-    .mcount { color: var(--wt-c-f0a742, #f0a742); font-size: 12px; letter-spacing: 0; }
+    .mcount { color: var(--ttg-c-f0a742, #f0a742); font-size: 12px; letter-spacing: 0; }
     .marks { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; border-radius: 4px; }
     .mgroup {
-      color: var(--wt-c-cfd8f0, #cfd8f0);
+      color: var(--ttg-c-cfd8f0, #cfd8f0);
       font-size: 11.5px;
       margin: 6px 0 0 2px;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .mark-row { border-left: 3px solid var(--wt-c-f0a742, #f0a742); }
+    .mark-row { border-left: 3px solid var(--ttg-c-f0a742, #f0a742); }
     /* A capture is not a line: the reader's blue, with its ≣. */
-    .mark-row.cap-row { border-left-color: var(--wt-c-4a9eff, #4a9eff); }
+    .mark-row.cap-row { border-left-color: var(--ttg-c-4a9eff, #4a9eff); }
     .mark-row.in-cap { margin-left: 14px; width: calc(100% - 14px); }
-    .cap-icon { color: var(--wt-c-4a9eff, #4a9eff); }
+    .cap-icon { color: var(--ttg-c-4a9eff, #4a9eff); }
     .mark-row.cap-row:not(.open) .btext { opacity: 0.75; }
     /* A capture being named (item 187): the window rename's field, a row's width. */
     .cap-edit { box-sizing: border-box; width: 100%; min-height: 32px; }
     .mark-row.cap-row .btext.cap-named { font-weight: 600; }
-    .mark-row.cap-row .cpin { display: inline-block; margin-left: 6px; padding: 0 5px; border: 1px solid var(--wt-c-555555, #555); border-radius: 3px; font-size: 11px; line-height: 16px; color: var(--wt-c-aaaaaa, #aaa); cursor: pointer; }
-    .mark-row.cap-row .cpin.on { border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-4a9eff, #4a9eff); }
-    .mark-row.cap-row.current .cpin { color: var(--wt-c-ffffff, #fff); border-color: var(--wt-c-ffffff, #fff); }
+    .mark-row.cap-row .cpin { display: inline-block; margin-left: 6px; padding: 0 5px; border: 1px solid var(--ttg-c-555555, #555); border-radius: 3px; font-size: 11px; line-height: 16px; color: var(--ttg-c-aaaaaa, #aaa); cursor: pointer; }
+    .mark-row.cap-row .cpin.on { border-color: var(--ttg-c-4a9eff, #4a9eff); color: var(--ttg-c-4a9eff, #4a9eff); }
+    .mark-row.cap-row.current .cpin { color: var(--ttg-c-ffffff, #fff); border-color: var(--ttg-c-ffffff, #fff); }
     .capture-slot { visibility: hidden; pointer-events: none; }
     /* The capture that is the focused view: filled, as the Windows list fills its current
        window (item 183), in the reader's blue. */
-    .mark-row.cap-row.current { background: var(--wt-c-4a9eff, #4a9eff); border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); }
-    .mark-row.cap-row.current .bmeta, .mark-row.cap-row.current .cap-icon { color: var(--wt-c-ffffff, #fff); }
+    .mark-row.cap-row.current { background: var(--ttg-c-4a9eff, #4a9eff); border-color: var(--ttg-c-4a9eff, #4a9eff); color: var(--ttg-c-ffffff, #fff); }
+    .mark-row.cap-row.current .bmeta, .mark-row.cap-row.current .cap-icon { color: var(--ttg-c-ffffff, #fff); }
     /* The row the keyboard is on: the row itself has it. */
     .mark-row:focus, .mark-row:focus-visible { outline: none; }
-    .mark-row.cursor:focus { border-color: var(--wt-c-4a9eff, #4a9eff); border-left-color: var(--wt-c-f0a742, #f0a742); color: var(--wt-c-ffffff, #fff); }
-    .mark-row.cap-row.cursor:focus { border-left-color: var(--wt-c-4a9eff, #4a9eff); }
+    .mark-row.cursor:focus { border-color: var(--ttg-c-4a9eff, #4a9eff); border-left-color: var(--ttg-c-f0a742, #f0a742); color: var(--ttg-c-ffffff, #fff); }
+    .mark-row.cap-row.cursor:focus { border-left-color: var(--ttg-c-4a9eff, #4a9eff); }
     /* Previewed, not chosen: dashed, as the windows list marks a previewed row. */
-    .mark-row.previewing { border-style: dashed; border-left-style: solid; color: var(--wt-c-ffffff, #fff); }
-    .mempty { color: var(--wt-c-666666, #666); font-size: 12px; line-height: 1.5; margin-bottom: 12px; }
+    .mark-row.previewing { border-style: dashed; border-left-style: solid; color: var(--ttg-c-ffffff, #fff); }
+    .mempty { color: var(--ttg-c-666666, #666); font-size: 12px; line-height: 1.5; margin-bottom: 12px; }
     .mempty kbd, .mkeys kbd {
-      background: var(--wt-c-1a1a2e, #1a1a2e); border: 1px solid var(--wt-c-0f3460, #0f3460); border-radius: 4px;
-      padding: 0 5px; color: var(--wt-c-4a9eff, #4a9eff); font-family: var(--wt-code-font); font-size: 11px;
+      background: var(--ttg-c-1a1a2e, #1a1a2e); border: 1px solid var(--ttg-c-0f3460, #0f3460); border-radius: 4px;
+      padding: 0 5px; color: var(--ttg-c-4a9eff, #4a9eff); font-family: var(--ttg-code-font); font-size: 11px;
     }
-    .mkeys { color: var(--wt-c-666666, #666); font-size: 11px; margin: -4px 0 8px 2px; }
+    .mkeys { color: var(--ttg-c-666666, #666); font-size: 11px; margin: -4px 0 8px 2px; }
 
     .note {
-      color: var(--wt-c-666666, #666);
+      color: var(--ttg-c-666666, #666);
       font-size: 12px;
       line-height: 1.5;
       margin-top: 16px;
       padding-top: 12px;
-      border-top: 1px solid var(--wt-c-0f3460, #0f3460);
+      border-top: 1px solid var(--ttg-c-0f3460, #0f3460);
     }
 
     /* In the tree: a window's captures and marks, beneath its row. */
@@ -242,36 +242,36 @@ export const SIDEBAR_COPY_CSS = css`
       gap: 4px;
       margin-left: var(--dotcol, 14px);
       padding-left: 6px;
-      border-left: 1px dashed var(--wt-c-0f3460, #0f3460);
+      border-left: 1px dashed var(--ttg-c-0f3460, #0f3460);
     }
     .clipboard:focus, .clipboard:focus-visible { outline: none; }
-    .clipboard:focus .buf.focused { box-shadow: 0 0 0 1px var(--wt-c-4a9eff, #4a9eff); }
+    .clipboard:focus .buf.focused { box-shadow: 0 0 0 1px var(--ttg-c-4a9eff, #4a9eff); }
     /* The row a copy, a mark or a capture just landed in, while the panel shows it. */
-    .peeked { box-shadow: 0 0 0 1px var(--wt-c-37d17a, #37d17a), 0 0 6px rgba(55, 209, 122, 0.6); }
+    .peeked { box-shadow: 0 0 0 1px var(--ttg-c-37d17a, #37d17a), 0 0 6px rgba(55, 209, 122, 0.6); }
 
     /* The clipboard's two lists. */
     .csec-h {
       display: flex; align-items: baseline; gap: 8px;
-      color: var(--wt-c-cfd8f0, #cfd8f0); font-size: 11.5px; letter-spacing: 0.04em;
+      color: var(--ttg-c-cfd8f0, #cfd8f0); font-size: 11.5px; letter-spacing: 0.04em;
       margin: 4px 0 4px 2px;
     }
-    .csec-h .csec-n { color: var(--wt-c-666666, #666); font-size: 10.5px; }
+    .csec-h .csec-n { color: var(--ttg-c-666666, #666); font-size: 10.5px; }
     .csec-h .csec-act {
       margin-left: auto; background: none; border: none; cursor: pointer;
-      color: var(--wt-c-f3a7b4, #f3a7b4); font-size: 11px; padding: 0 2px;
+      color: var(--ttg-c-f3a7b4, #f3a7b4); font-size: 11px; padding: 0 2px;
     }
-    .csec-h .csec-act:hover { color: var(--wt-c-ffffff, #fff); text-decoration: underline; }
+    .csec-h .csec-act:hover { color: var(--ttg-c-ffffff, #fff); text-decoration: underline; }
     .csec-h .csec-act[disabled] { opacity: 0.4; cursor: default; pointer-events: none; }
     /* The write slot's marker: tap it to say "the next copy goes here". Filled on the
        write slot, hollow elsewhere. */
     .brow > .wslot {
       flex: 0 0 auto; width: 16px; height: 16px; box-sizing: border-box; padding: 0;
       display: inline-flex; align-items: center; justify-content: center;
-      background: none; border: 1px solid var(--wt-c-5a6a8a, #5a6a8a); border-radius: 3px;
+      background: none; border: 1px solid var(--ttg-c-5a6a8a, #5a6a8a); border-radius: 3px;
       color: transparent; font-size: 10px; line-height: 1; cursor: pointer;
     }
-    .brow > .wslot:hover { border-color: var(--wt-c-4a9eff, #4a9eff); }
-    .brow > .wslot.on { background: var(--wt-c-4a9eff, #4a9eff); border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); }
+    .brow > .wslot:hover { border-color: var(--ttg-c-4a9eff, #4a9eff); }
+    .brow > .wslot.on { background: var(--ttg-c-4a9eff, #4a9eff); border-color: var(--ttg-c-4a9eff, #4a9eff); color: var(--ttg-c-ffffff, #fff); }
     .bnum {
       display: inline-block; min-width: 1.6em; margin-right: 4px; opacity: 0.6;
       font-size: 10.5px; font-variant-numeric: tabular-nums;
@@ -280,23 +280,23 @@ export const SIDEBAR_COPY_CSS = css`
     .buf.slot-empty:hover { opacity: 0.8; }
     .brow > .bpin {
       flex: 0 0 auto; align-self: stretch;
-      background: var(--wt-c-1a1a2e, #1a1a2e); color: var(--wt-c-99aabb, #9ab); border: 1px solid var(--wt-c-0f3460, #0f3460); border-radius: 4px;
+      background: var(--ttg-c-1a1a2e, #1a1a2e); color: var(--ttg-c-99aabb, #9ab); border: 1px solid var(--ttg-c-0f3460, #0f3460); border-radius: 4px;
       padding: 0 8px; font-size: 12px; cursor: pointer;
     }
-    .brow > .bpin:hover, .brow > .bpin:active { border-color: var(--wt-c-f0a742, #f0a742); color: var(--wt-c-ffffff, #fff); }
+    .brow > .bpin:hover, .brow > .bpin:active { border-color: var(--ttg-c-f0a742, #f0a742); color: var(--ttg-c-ffffff, #fff); }
     .brow > .bdrag {
-      flex: 0 0 auto; width: 14px; text-align: center; cursor: grab; color: var(--wt-c-5a6a8a, #5a6a8a);
+      flex: 0 0 auto; width: 14px; text-align: center; cursor: grab; color: var(--ttg-c-5a6a8a, #5a6a8a);
       user-select: none; -webkit-user-select: none; font-size: 13px;
     }
-    .brow.pinned { border-left: 3px solid var(--wt-c-f0a742, #f0a742); padding-left: 3px; }
-    .csize { display: flex; align-items: center; gap: 8px; margin: 6px 2px 8px; color: var(--wt-c-888888, #888); font-size: 11.5px; }
+    .brow.pinned { border-left: 3px solid var(--ttg-c-f0a742, #f0a742); padding-left: 3px; }
+    .csize { display: flex; align-items: center; gap: 8px; margin: 6px 2px 8px; color: var(--ttg-c-888888, #888); font-size: 11.5px; }
     .csize-in {
-      width: 56px; box-sizing: border-box; background: var(--wt-c-1a1a2e, #1a1a2e); color: var(--wt-c-cfd8f0, #cfd8f0);
-      border: 1px solid var(--wt-c-0f3460, #0f3460); border-radius: 4px; padding: 3px 6px; font-size: 12px;
+      width: 56px; box-sizing: border-box; background: var(--ttg-c-1a1a2e, #1a1a2e); color: var(--ttg-c-cfd8f0, #cfd8f0);
+      border: 1px solid var(--ttg-c-0f3460, #0f3460); border-radius: 4px; padding: 3px 6px; font-size: 12px;
     }
     .brow.dragging { opacity: 0.4; }
-    .brow.drop-before { box-shadow: 0 -2px 0 var(--wt-c-4a9eff, #4a9eff); }
-    .brow.drop-after { box-shadow: 0 2px 0 var(--wt-c-4a9eff, #4a9eff); }
+    .brow.drop-before { box-shadow: 0 -2px 0 var(--ttg-c-4a9eff, #4a9eff); }
+    .brow.drop-after { box-shadow: 0 2px 0 var(--ttg-c-4a9eff, #4a9eff); }
 `;
 
 const ago = (t) => {
@@ -868,7 +868,7 @@ export class SidebarCopy {
         + when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     return html`
       <button
-        class="buf has-more mark-row cap-row ${cursor ? 'cursor' : ''} ${previewing ? 'previewing' : ''} ${c.open ? 'open' : ''} ${c.id === this.host.focusedCapture ? 'current' : ''} ${c.id === this.host.paneCapture ? 'wt-preview-glow' : ''} ${c.id === this.host._peekKey ? 'peeked' : ''}"
+        class="buf has-more mark-row cap-row ${cursor ? 'cursor' : ''} ${previewing ? 'previewing' : ''} ${c.open ? 'open' : ''} ${c.id === this.host.focusedCapture ? 'current' : ''} ${c.id === this.host.paneCapture ? 'ttg-preview-glow' : ''} ${c.id === this.host._peekKey ? 'peeked' : ''}"
         tabindex="-1"
         data-mark=${c.id}
         @mouseenter=${(e) => { this.tip.enter(e, this.captureHint(c)); this.mgr?.previewItem(this.rowItem(c.id)); }}

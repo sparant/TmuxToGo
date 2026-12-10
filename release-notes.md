@@ -1,9 +1,9 @@
-# webtmux v1.0.0 — phones, themes and shared state
+# tmuxtogo v1.0.0 — phones, themes and shared state
 
-webtmux puts your tmux sessions in a browser: every window visible at a glance,
+tmuxtogo puts your tmux sessions in a browser: every window visible at a glance,
 stoplights that show which windows are working, which are waiting on you and
 which are idle, and tmux's own keys with Ctrl+Alt in place of the prefix.
-`webtmux-launch` gets it onto any machine you can SSH to in one command, and the
+`tmuxtogo-launch` gets it onto any machine you can SSH to in one command, and the
 target needs only `ssh` and `tmux`.
 
 What is new since v0.5.0: the page works with a finger. A swipe scrolls the
@@ -125,7 +125,7 @@ the page in a web view get a host bridge to lay it out and drive it.
 
 - **Terminal themes** in the 🖱 menu: **Soft** (the new default: warm off-white on
   dark grey, muted colours), **Light** (dark text on warm paper), three warmer
-  versions of Light (**Cream**, **Linen**, **Parchment**), **WebTmux**, the old
+  versions of Light (**Cream**, **Linen**, **Parchment**), **TmuxToGo**, the old
   light grey on black, and a new **Classic**, a green-screen terminal in phosphor
   green on black.
 - **The page follows the theme.** The toolbar, sidebar, menus, popups, overview and
@@ -141,7 +141,7 @@ the page in a web view get a host bridge to lay it out and drive it.
 - **Appearance.** Themes come in a dark and a light group, each with its own
   default, and an Appearance setting picks **Follow OS**, **Always dark** or
   **Always light**. A theme saved by an earlier version carries over: the old
-  Classic becomes WebTmux. Inside an app that sets light or dark itself the row is
+  Classic becomes TmuxToGo. Inside an app that sets light or dark itself the row is
   not offered.
 - **Light looks like the Claude app's light mode**: a neutral off-white with
   near-black text. Cream stays the warmer one, and Cream, Linen and Parchment have
@@ -205,7 +205,7 @@ the page in a web view get a host bridge to lay it out and drive it.
 
 - **Copy buffers are tmux's paste buffers.** Every browser on the tmux server sees
   the same list, newest first, and so does tmux: its own yanks and `set-buffer` show
-  up in the list, and `paste-buffer` and `choose-buffer` see webtmux copies. What
+  up in the list, and `paste-buffer` and `choose-buffer` see tmuxtogo copies. What
   Ctrl/Cmd+V pastes in one browser is not changed by another browser's copy. Clips
   over 100 KB, read-only servers and older servers keep buffers in the tab as before.
 - **The split layout is mirrored live.** A split made in one browser appears in every
@@ -273,27 +273,27 @@ the page in a web view get a host bridge to lay it out and drive it.
   Any other address needs `--tls`, or `--allow-insecure-http`
   (`GOTTY_ALLOW_INSECURE_HTTP=true`) for a network that is already encrypted, such
   as Tailscale, a TLS proxy or a container port published only on the host's
-  loopback. webtmux logs a warning while that flag is in effect. Unix sockets are not
-  affected. The README's "Reaching webtmux from other machines" lists the options.
+  loopback. tmuxtogo logs a warning while that flag is in effect. Unix sockets are not
+  affected. The README's "Reaching tmuxtogo from other machines" lists the options.
 
 ## The launcher
 
-- **Adopting a running webtmux asks about instances, not sessions.** One port is one
+- **Adopting a running tmuxtogo asks about instances, not sessions.** One port is one
   instance: with one, there is no question; with several, the list has one row per
   port, and the answer is remembered per target while the same ports are running.
-  webtmux processes in other containers on the same port no longer show as extra
+  tmuxtogo processes in other containers on the same port no longer show as extra
   rows, and the grouped sessions of split regions and views are never offered. When
-  the launcher starts its own webtmux, it takes the session last used with that target
+  the launcher starts its own tmuxtogo, it takes the session last used with that target
   while it exists.
-- **A webtmux this launcher started earlier for the same target is replaced** at
+- **A tmuxtogo this launcher started earlier for the same target is replaced** at
   connect: stopped and started again, tied to the new connection, on the same socket
   or port, instead of a second one starting beside it. The same build is reused, an
   older one is updated to the bundled build, and a newer one is kept: never
-  downgraded. A webtmux someone else started is still adopted untouched, and another
+  downgraded. A tmuxtogo someone else started is still adopted untouched, and another
   launcher's is left alone.
-- **`--webtmux-bundle <dir>`** deploys from a directory of gzipped builds with a
+- **`--tmuxtogo-bundle <dir>`** deploys from a directory of gzipped builds with a
   manifest, as an app ships them: a target whose platform has a build gets it, any
-  other target the pinned release. `--webtmux-source` and `--webtmux-binary` still win.
+  other target the pinned release. `--tmuxtogo-source` and `--tmuxtogo-binary` still win.
 - **Every pushed binary is checked by its hash on the target** before it is
   installed; a transfer cut short is removed instead.
 - **A launch that has not come up when the network changes is started over** once
@@ -312,15 +312,15 @@ the page in a web view get a host bridge to lay it out and drive it.
   release's checksums.
 - **Attaching to a session name tmux still holds joins it** instead of failing, when
   a view reconnects before tmux has removed its previous session.
-- **Install tmux from the launcher.** When the target has no tmux, `webtmux-launch`
+- **Install tmux from the launcher.** When the target has no tmux, `tmuxtogo-launch`
   offers to install it there over the same connection, asking for the `sudo`
   password only if one is needed, and never logging it.
 
 ## For apps that host the page (Host bridge)
 
-An app that shows webtmux in a web view (the iPhone app, in a `WKWebView`) can now
+An app that shows tmuxtogo in a web view (the iPhone app, in a `WKWebView`) can now
 lay the page out, drive it and follow its state. The bridge exists only when the
-app registers the `webtmuxHost` message handler; in a browser nothing changes. The
+app registers the `tmuxToGoHost` message handler; in a browser nothing changes. The
 page says `bridge: 2`, and everything below is listed in `hello.features` or
 `hello.commands`. The README's "Host bridge" section is the contract.
 
@@ -395,7 +395,7 @@ page says `bridge: 2`, and everything below is listed in `hello.features` or
 - **Pinned windows can float or mount** in the app, and the host's profile carries
   the choice (`pins`).
 - **Appearance** (`appearance`: `dark` or `light`) in the profile picks the theme
-  group, over webtmux's own Appearance setting.
+  group, over tmuxtogo's own Appearance setting.
 - **The scroll wheel goes to the program by default** when hosted.
 - The windows list in the panel region keeps clear of the bottom inset, and its
   backdrop takes the sidebar's colour so the reserve never shows the terminal's. A
@@ -404,35 +404,35 @@ page says `bridge: 2`, and everything below is listed in `hello.features` or
 
 ## Install
 
-Binaries are release assets, named `webtmux-<os>-<arch>` and
-`webtmux-launch-<os>-<arch>` (`.exe` on Windows). No token and no `gh` are
+Binaries are release assets, named `tmuxtogo-<os>-<arch>` and
+`tmuxtogo-launch-<os>-<arch>` (`.exe` on Windows). No token and no `gh` are
 needed. From a laptop:
 
 ```bash
-curl -fsSL -o webtmux-launch \
-  https://github.com/sparant/webtmux/releases/download/v1.0.0/webtmux-launch-darwin-arm64
-chmod +x webtmux-launch
-./webtmux-launch linuxbox
+curl -fsSL -o tmuxtogo-launch \
+  https://github.com/sparant/tmuxtogo/releases/download/v1.0.0/tmuxtogo-launch-darwin-arm64
+chmod +x tmuxtogo-launch
+./tmuxtogo-launch linuxbox
 ```
 
-Or run webtmux directly on the tmux machine:
+Or run tmuxtogo directly on the tmux machine:
 
 ```bash
-curl -fsSL -o webtmux \
-  https://github.com/sparant/webtmux/releases/download/v1.0.0/webtmux-linux-amd64
-chmod +x webtmux
-./webtmux -w tmux new-session -A -s main
+curl -fsSL -o tmuxtogo \
+  https://github.com/sparant/tmuxtogo/releases/download/v1.0.0/tmuxtogo-linux-amd64
+chmod +x tmuxtogo
+./tmuxtogo -w tmux new-session -A -s main
 ```
 
 It listens on `127.0.0.1`, and refuses plain HTTP on any other address unless you
 pass `--tls` or `--allow-insecure-http`. Reach it from another machine through
-`webtmux-launch` or `ssh -L`.
+`tmuxtogo-launch` or `ssh -L`.
 
 Checksums:
 
 ```bash
-curl -fsSL -O https://github.com/sparant/webtmux/releases/download/v1.0.0/SHA256SUMS
-curl -fsSL -O https://github.com/sparant/webtmux/releases/download/v1.0.0/SHA256SUMS.launcher
+curl -fsSL -O https://github.com/sparant/tmuxtogo/releases/download/v1.0.0/SHA256SUMS
+curl -fsSL -O https://github.com/sparant/tmuxtogo/releases/download/v1.0.0/SHA256SUMS.launcher
 sha256sum --check --ignore-missing SHA256SUMS SHA256SUMS.launcher
 ```
 
@@ -453,7 +453,7 @@ Reproducible from the tag: `make release-from-commit REF=v1.0.0`, and
   toolbar's blue, slow was amber, and red pulsed for any closed socket. Red now means
   nothing is retrying; a reconnect is orange.
 - **The terminal starts in the Soft theme** with the bundled Monaspace Argon font.
-  Pick WebTmux in the 🖱 menu for the old black look.
+  Pick TmuxToGo in the 🖱 menu for the old black look.
 - **Copy buffers are shared through tmux.** A copy in one browser shows in every
   other browser's list, and tmux's own buffers appear in it.
 - **The split layout and the pinned windows follow other browsers live.** A change
@@ -471,7 +471,7 @@ Reproducible from the tag: `make release-from-commit REF=v1.0.0`, and
   tiles while a preview shows only ends the preview: it does not reach the terminal.
   Lifting a finger after scrubbing never selects.
 - **⌨, Recent ▾ and 👁 moved behind ⋯** in the toolbar.
-- **The launcher replaces a webtmux it started earlier for the same target** rather
+- **The launcher replaces a tmuxtogo it started earlier for the same target** rather
   than starting another beside it, and asks about ports, not sessions, when it finds
   several running.
 - **Tab and Shift+Tab in copy mode leave it** and go to the program.

@@ -1,4 +1,4 @@
-// webtmux "fix links" (item 298). The launcher adds this script to a private
+// tmuxtogo "fix links" (item 298). The launcher adds this script to a private
 // service's HTML screens, only while the person has turned Fix links on for that
 // service, and serves it from the service's own origin (pkg/launch/fixlinks.go).
 //
@@ -10,21 +10,21 @@
 // Link job: turns clicked links naming a configured service's port on
 // the remote machine into that service's port here; opens links to other hosts
 // outside.
-// Snapshot job (item 354b): draws the page as a small picture for webtmux's tiles. The picture
+// Snapshot job (item 354b): draws the page as a small picture for tmuxtogo's tiles. The picture
 // READS THE PAGE'S CONTENT (its DOM, computed styles, same-origin images already
 // loaded and same-origin background images from the cache), only when the frame
-// around it asks (a message from window.parent, from webtmux's own origin) or when
+// around it asks (a message from window.parent, from tmuxtogo's own origin) or when
 // the page is hidden, at most once every 2 s, and sends the result (a jpeg of at
-// most 60 KB) to webtmux's origins and nowhere else. It sets no cookie, holds no
+// most 60 KB) to tmuxtogo's origins and nowhere else. It sets no cookie, holds no
 // secret, and makes no request but those same-origin cache reads: its
-// configuration is port numbers and webtmux's own origins.
+// configuration is port numbers and tmuxtogo's own origins.
 (function (cfg) {
   'use strict';
   var w = window;
-  if (w.__webtmuxFixLinks) return;
-  w.__webtmuxFixLinks = true;
+  if (w.__tmuxToGoFixLinks) return;
+  w.__tmuxToGoFixLinks = true;
   var loc = w.location;
-  // Only a frame directly inside webtmux's page talks to it.
+  // Only a frame directly inside tmuxtogo's page talks to it.
   var framed = false;
   try { framed = w.parent !== w && w.parent === w.top; } catch (e) { framed = false; }
 
@@ -35,7 +35,7 @@
 
   // What a click on href does: null (leave it alone), {act:'out', url} (another
   // host), {act:'here', url} (rewritten, the click goes on), or {act:'service',
-  // url, port, path} (another configured service: webtmux shows it).
+  // url, port, path} (another configured service: tmuxtogo shows it).
   function decide(href) {
     var u;
     try { u = new URL(href, loc.href); } catch (e) { return null; }
@@ -62,7 +62,7 @@
     return { act: 'service', url: u.href, port: hit.r, path: u.pathname + u.search + u.hash };
   }
 
-  // To webtmux's page only: each message names its origin, so no other page gets it.
+  // To tmuxtogo's page only: each message names its origin, so no other page gets it.
   function tell(msg) {
     if (!framed) return;
     var parents = cfg.parents || [];
@@ -71,7 +71,7 @@
     }
   }
   function report(how) {
-    tell({ webtmux: 'location', how: how, path: loc.pathname + loc.search + loc.hash });
+    tell({ tmuxtogo: 'location', how: how, path: loc.pathname + loc.search + loc.hash });
   }
 
   function anchorOf(e) {
@@ -94,7 +94,7 @@
     if (d.act === 'here') { a.href = d.url; return; }
     e.preventDefault();
     if (d.act === 'out') w.open(d.url, '_blank', 'noopener,noreferrer');
-    else tell({ webtmux: 'open', port: d.port, path: d.path });
+    else tell({ tmuxtogo: 'open', port: d.port, path: d.path });
   }
   var hist = w.history;
   // Location job: always on, links on or off. It reads only the page's own address
@@ -119,10 +119,10 @@
 
   // ---- Snapshot (item 354b) ------------------------------------------------
   // The page's current state as a small jpeg, drawn through an SVG foreignObject
-  // of a clone with computed styles inlined. Every failure is silent: webtmux then
+  // of a clone with computed styles inlined. Every failure is silent: tmuxtogo then
   // keeps the last picture or its card. Canvas/WebGL/video content, cross-origin
   // images and web fonts, pseudo-elements and shadow DOM may not appear.
-  var SHOT_MAX = 60 * 1024;      // data URL characters (webtmux refuses more)
+  var SHOT_MAX = 60 * 1024;      // data URL characters (tmuxtogo refuses more)
   var SHOT_W = 480, SHOT_H = 320;
   var SHOT_GAP = 2000;           // ms between pictures
   var MAX_NODES = 4000, MAX_SVG = 3 * 1024 * 1024, MAX_ASSET = 150 * 1024, MAX_ASSETS = 8;
@@ -286,7 +286,7 @@
       render().then(function (u) {
         if (u && u.length <= SHOT_MAX && /^data:image\/jpeg;base64,[A-Za-z0-9+\/]+={0,2}$/.test(u)) {
           for (var i = 0; i < origins.length; i++) {
-            try { w.parent.postMessage({ webtmux: 'snapshot', image: u }, origins[i]); } catch (e) { /* not that one */ }
+            try { w.parent.postMessage({ tmuxtogo: 'snapshot', image: u }, origins[i]); } catch (e) { /* not that one */ }
           }
         }
         done();
@@ -294,14 +294,14 @@
     } catch (e) { done(); }
   }
 
-  // Asked: only by window.parent, from one of webtmux's own origins; the reply goes
+  // Asked: only by window.parent, from one of tmuxtogo's own origins; the reply goes
   // to that origin alone.
   w.addEventListener('message', function (e) {
     if (!framed || e.source !== w.parent || (cfg.parents || []).indexOf(e.origin) < 0) return;
     var d = e.data;
-    if (d && typeof d === 'object' && d.webtmux === 'snapshot-request') snapshot([e.origin]);
+    if (d && typeof d === 'object' && d.tmuxtogo === 'snapshot-request') snapshot([e.origin]);
   });
-  // Hidden: one push to webtmux's origins (best effort: a page that is going away
+  // Hidden: one push to tmuxtogo's origins (best effort: a page that is going away
   // may be gone before the picture is drawn).
   w.addEventListener('pagehide', function () { snapshot(cfg.parents || []); });
   if (document.addEventListener) {
@@ -310,4 +310,4 @@
     });
   }
 
-})(__WEBTMUX_FIX_CONFIG__);
+})(__TMUXTOGO_FIX_CONFIG__);

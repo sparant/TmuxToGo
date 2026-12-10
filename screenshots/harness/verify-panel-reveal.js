@@ -35,13 +35,13 @@ const PROFILE = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 
   toolbarPlace: 'terminals', panelRegion: REGION, hinge: { x: 0, y: 410, width: 390, height: 10 } };
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 let page, rev = 0;
-const cmd = (name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
-const view = (swipeOrder) => page.evaluate((v) => window.webtmuxHost.view(v), { rev: ++rev, swipeOrder });
+const cmd = (name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
+const view = (swipeOrder) => page.evaluate((v) => window.tmuxToGoHost.view(v), { rev: ++rev, swipeOrder });
 const activeId = () => page.evaluate(() => window.splitManager.focusedUnit?.layout?.activeWindowId || '');
 
 // Where the current entry is, against the panel's visible rectangle: [entry rect, visible

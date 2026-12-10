@@ -16,8 +16,8 @@ const fakeHost = (p) => {
   // No profile: a plain browser, no native host (a host would open on the terminal, item 114).
   if (!p) return;
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
-  if (p) window.__webtmuxHostInit = { v: 1, profile: p };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
+  if (p) window.__tmuxToGoHostInit = { v: 1, profile: p };
 };
 const TIMES = ['14d18h', '8h9m', '4d', ''];
 const SHORT = ['1m', '2m'];
@@ -47,7 +47,7 @@ async function measure(page, TIMES = ['14d18h', '8h9m', '4d', '']) {
 // the reserved track = room between a tab's right edge and its row's right edge, less the 6px gap
 const track = (rows) => rows.map((x) => x.rowR - x.r - 6);
 (async () => {
-  const names = ['claude-cli-2 - webtmux seperation of everything', 'x', 'claude-cli-1 - orchestrator', 'abc'];
+  const names = ['claude-cli-2 - tmuxtogo seperation of everything', 'x', 'claude-cli-1 - orchestrator', 'abc'];
   for (const n of names) tmux('new-window', '-d', '-t', 'dev:', '-n', n);
   const browser = await chromium.launch();
   for (const [label, vp, profile, mobile] of [['full-screen one column', { width: 390, height: 800 }, phone, true], ['desktop', { width: 1280, height: 800 }, null, false]]) {
@@ -56,7 +56,7 @@ const track = (rows) => rows.map((x) => x.rowR - x.r - 6);
     const page = await ctx.newPage();
     await page.goto(URL, { waitUntil: 'domcontentloaded' });
     await sleep(3500);
-    if (profile) { await page.evaluate(() => window.webtmuxHost.command('setSidebar', { open: true, section: 'windows' })); }
+    if (profile) { await page.evaluate(() => window.tmuxToGoHost.command('setSidebar', { open: true, section: 'windows' })); }
     await sleep(1200);
     const rows = await measure(page);
     check(`${label}: at least 4 rows`, rows.length >= 4, String(rows.length));

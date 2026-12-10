@@ -5,8 +5,8 @@ package launch
 // Everything the launcher does to a target is one of three things: run a
 // shell command there, run one with input, or start an attempt — the
 // supervised remote command together with a way to open connections to
-// webtmux's port. The command-line launcher does all three with the system
-// ssh (webtmux-launch/ssh.go); another front-end can bring its own SSH client.
+// tmuxtogo's port. The command-line launcher does all three with the system
+// ssh (tmuxtogo-launch/ssh.go); another front-end can bring its own SSH client.
 
 import (
 	"context"
@@ -29,10 +29,10 @@ type Transport interface {
 	RunWithStdin(ctx context.Context, remote string, stdin io.Reader) (stderr string, err error)
 	// Start begins one attempt (see Attempt). It needs spec.Grant.
 	Start(ctx context.Context, spec AttemptSpec) (Attempt, error)
-	// Local reports that webtmux runs on this machine: the browser reaches it
+	// Local reports that tmuxtogo runs on this machine: the browser reaches it
 	// directly, and attempts have nothing to dial.
 	Local() bool
-	// Where names the machine webtmux runs on, for messages.
+	// Where names the machine tmuxtogo runs on, for messages.
 	Where() string
 	// Target is the name the user gave the target.
 	Target() string
@@ -50,10 +50,10 @@ type AttemptSpec struct {
 	// keeps the latest one. It must not block.
 	Lost func(detail string)
 	// Remote is the command to run on the target; "" means only the forward
-	// (an adopted webtmux, which must outlive the connection).
+	// (an adopted tmuxtogo, which must outlive the connection).
 	Remote string
 	// ForwardTo is the far end of the forward: "127.0.0.1:<port>", or the
-	// path of webtmux's Unix socket on the target.
+	// path of tmuxtogo's Unix socket on the target.
 	ForwardTo string
 	// Stdin is the remote command's stdin, nil for none. It stays open for as
 	// long as the supervisor runs — its closing is how the remote side learns
@@ -63,7 +63,7 @@ type AttemptSpec struct {
 	Stdout, Stderr io.Writer
 }
 
-// Attempt is one connection's worth of webtmux: the remote command (if any)
+// Attempt is one connection's worth of tmuxtogo: the remote command (if any)
 // and the forward to its port. It ends when the connection or the command does.
 type Attempt interface {
 	// Dial opens a connection to AttemptSpec.ForwardTo.
@@ -81,8 +81,8 @@ type forwardCollider interface {
 	ForwardCollision(stderrTail string) bool
 }
 
-// ErrNoForward is what Dial returns when webtmux is on this machine.
-var ErrNoForward = errors.New("webtmux runs on this machine; there is no forward to dial")
+// ErrNoForward is what Dial returns when tmuxtogo is on this machine.
+var ErrNoForward = errors.New("tmuxtogo runs on this machine; there is no forward to dial")
 
 // Prewarmer is a Transport that can dial a spare connection ahead of need. On a
 // foreground event (LadderHost.Events) the supervisor asks for one while it checks the current

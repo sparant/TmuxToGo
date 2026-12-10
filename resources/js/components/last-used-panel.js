@@ -1,4 +1,4 @@
-// <webtmux-last-used> — the "Last used" panel: live previews of the most recently used
+// <tmuxtogo-last-used> — the "Last used" panel: live previews of the most recently used
 // windows, in a native host's panel region (showPanel('lastUsed'); panel-host.js puts
 // it there and takes it away). Never made in a plain browser.
 //
@@ -15,7 +15,7 @@
 // pages follow the region's long side (a tall half pages down, a wide one sideways),
 // the dots beside them.
 //
-// THE TILES ARE THE PREVIEW'S. This element IS a <webtmux-pip> (it extends WebtmuxPip)
+// THE TILES ARE THE PREVIEW'S. This element IS a <tmuxtogo-pip> (it extends TmuxToGoPip)
 // held in its region placement, so every tile is built, painted, labelled, lit and
 // rung by the same code as a preview tile: a .ptile[data-window] holding a .pframe
 // (the live xterm capture, letterboxed / cropped) and a .plabel (stoplight dot, time in
@@ -47,7 +47,7 @@
 // instead of in the region (`overlay` reflected; only the placement and what ends it
 // differ). There it is a picker: a tap on a tile selects that window and CLOSES it;
 // Escape, a tap on the scrim or on the gaps between tiles closes it; Exposé opening
-// closes it. It announces opening and closing (webtmux-last-used-open) so the bridge's
+// closes it. It announces opening and closing (tmuxtogo-last-used-open) so the bridge's
 // state.lastUsedOpen follows. A panel region coming takes it away (panel-host.js).
 //
 // AS A HOST'S STEP PICKER (the bridge's lastUsedStep; SplitManager.hostLastUsedStep):
@@ -56,7 +56,7 @@
 // is shown). A tap on a tile is the step's pick (SplitManager.pickHostLastUsed);
 // Escape or the scrim closes it, which the manager takes as the step's cancel.
 import { html, css } from 'lit';
-import { WebtmuxPip } from './pip-overlay.js';
+import { TmuxToGoPip } from './pip-overlay.js';
 import { BAR } from '../preview-slots.js';
 import { surfaceSettings, liveRange } from '../tile-grid.js';
 import { paintServiceArt } from '../service-tile-art.js';
@@ -66,29 +66,29 @@ import {
 
 const XTERM_CSS = new URL('../../vendor/xterm.css', import.meta.url).href;
 
-class WebtmuxLastUsed extends WebtmuxPip {
+class TmuxToGoLastUsed extends TmuxToGoPip {
   static properties = {
-    ...WebtmuxPip.properties,
+    ...TmuxToGoPip.properties,
     _count: { state: true },
     // Placed as an overlay over the terminal area rather than in the panel region.
     overlay: { type: Boolean, reflect: true },
   };
 
-  static styles = [...WebtmuxPip.styles, css`
+  static styles = [...TmuxToGoPip.styles, css`
     .bar.lastused { flex-direction: column; overflow: hidden; }
     /* A capture's tile (item 181): the reader's ≣ for an index, in the accent colour,
        and a "capture" tag on the frame, so it never reads as a live window. */
-    .bar.lastused .ptile.capture .plabel .idx { color: var(--wt-c-4fd6ff, #4fd6ff); }
+    .bar.lastused .ptile.capture .plabel .idx { color: var(--ttg-c-4fd6ff, #4fd6ff); }
     .bar.lastused .ptile.capture .pframe { border-style: dashed; }
     .bar.lastused .ptile .cap-tag {
       position: absolute; top: 4px; right: 4px; z-index: 2; pointer-events: none;
-      padding: 1px 6px; border-radius: 8px; font: 11px/16px var(--wt-ui-font);
-      color: var(--wt-c-0a0c18, #0a0c18); background: var(--wt-c-4fd6ff, #4fd6ff);
+      padding: 1px 6px; border-radius: 8px; font: 11px/16px var(--ttg-ui-font);
+      color: var(--ttg-c-0a0c18, #0a0c18); background: var(--ttg-c-4fd6ff, #4fd6ff);
     }
     /* The tile a host's step has highlighted (stepHighlight): the focused view's cyan,
        as the switcher bar's selected box. Drawn in the page's padding, never clipped. */
     .bar.lastused .ptile.stepsel {
-      outline: 3px solid var(--wt-c-4fd6ff, #4fd6ff);
+      outline: 3px solid var(--ttg-c-4fd6ff, #4fd6ff);
       outline-offset: 1px;
       z-index: 1;
     }
@@ -99,13 +99,13 @@ class WebtmuxLastUsed extends WebtmuxPip {
     .scrim { display: none; }
     :host([overlay]) .scrim {
       display: block; position: fixed; inset: 0; z-index: 199;
-      background: rgba(var(--wt-c-0a0c18-rgb, 10, 12, 24), 0.6);
+      background: rgba(var(--ttg-c-0a0c18-rgb, 10, 12, 24), 0.6);
     }
     :host([overlay]) .bar[edge='region'] {
-      left: var(--wt-host-inset-left, 0px);
-      top: calc(var(--wt-toolbar-h, 44px) + var(--wt-host-inset-top, 0px));
-      right: var(--wt-host-inset-right, 0px);
-      bottom: var(--wt-host-inset-bottom, 0px);
+      left: var(--ttg-host-inset-left, 0px);
+      top: calc(var(--ttg-toolbar-h, 44px) + var(--ttg-host-inset-top, 0px));
+      right: var(--ttg-host-inset-right, 0px);
+      bottom: var(--ttg-host-inset-bottom, 0px);
       width: auto; height: auto;
       padding-bottom: 0;
       z-index: 200;
@@ -217,7 +217,7 @@ class WebtmuxLastUsed extends WebtmuxPip {
 
   _announce() {
     try {
-      window.dispatchEvent(new CustomEvent('webtmux-last-used-open', { detail: { open: this.overlayOpen } }));
+      window.dispatchEvent(new CustomEvent('tmuxtogo-last-used-open', { detail: { open: this.overlayOpen } }));
     } catch (e) { /* no window */ }
   }
 
@@ -234,11 +234,11 @@ class WebtmuxLastUsed extends WebtmuxPip {
       const expose = (e) => { if (e?.detail?.open) this.hide(); };
       const resize = () => this.regionResized();
       window.addEventListener('keydown', key, true);
-      window.addEventListener('webtmux-expose-open', expose);
+      window.addEventListener('tmuxtogo-expose-open', expose);
       window.addEventListener('resize', resize);
       this._ovWatch = () => {
         window.removeEventListener('keydown', key, true);
-        window.removeEventListener('webtmux-expose-open', expose);
+        window.removeEventListener('tmuxtogo-expose-open', expose);
         window.removeEventListener('resize', resize);
       };
     } else if (!on && this._ovWatch) {
@@ -314,7 +314,7 @@ class WebtmuxLastUsed extends WebtmuxPip {
     if (live.length) this.cache?.request(live, true);
   }
 
-  // ---- what WebtmuxPip does that this panel does not ---------------------------
+  // ---- what TmuxToGoPip does that this panel does not ---------------------------
 
   _persist() { return false; }
   _applyPersisted() {}
@@ -477,7 +477,7 @@ class WebtmuxLastUsed extends WebtmuxPip {
   }
 
   // ---- the grid ---------------------------------------------------------------------
-  // WebtmuxPip's tile grid (tile-grid-view.js) with Last used's settings: six a page in
+  // TmuxToGoPip's tile grid (tile-grid-view.js) with Last used's settings: six a page in
   // the best-aspect fit, the flick; the items are the switcher's order, and a page change
   // makes the tiles of the pages around it (only those exist and are polled).
 
@@ -508,7 +508,7 @@ class WebtmuxLastUsed extends WebtmuxPip {
         ${n ? '' : html`<div class="empty">No windows yet.</div>`}
         <div class="tgrid" @pointerdown=${this._gridPointerDown}></div>
       </div>
-      <div class="wt-tip"></div>
+      <div class="ttg-tip"></div>
     `;
   }
 
@@ -518,4 +518,4 @@ class WebtmuxLastUsed extends WebtmuxPip {
   }
 }
 
-customElements.define('webtmux-last-used', WebtmuxLastUsed);
+customElements.define('tmuxtogo-last-used', TmuxToGoLastUsed);

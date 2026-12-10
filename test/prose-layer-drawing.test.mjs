@@ -1,6 +1,6 @@
 // The native host's state.prose is "the layer is drawing prose" (README, Prose text): a layer
 // whose whole screen a gate keeps monospace ({ on: true, mono: true }) is not, and the window
-// hears 'webtmux-prose' each time that changes (webtmux-ios item 302: Always monospace left
+// hears 'tmuxtogo-prose' each time that changes (tmuxtogo-ios item 302: Always monospace left
 // state.prose 'on').
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

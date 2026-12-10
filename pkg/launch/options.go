@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// The build stamps: what this launcher is, where it installs webtmux from and
-// which webtmux it wants. The command-line launcher bakes its own with
+// The build stamps: what this launcher is, where it installs tmuxtogo from and
+// which tmuxtogo it wants. The command-line launcher bakes its own with
 // -ldflags -X main.… and copies them here before anything runs, so it is
 // self-describing and needs no config file to work. They are read, never
 // written, by this package.
@@ -21,13 +21,13 @@ var (
 	// RepoOwner and RepoName name the GitHub repository releases come from;
 	// an empty owner means no release source at all.
 	RepoOwner = ""
-	RepoName  = "webtmux"
-	// DefaultWebtmuxVersion is the webtmux release installed by default.
-	DefaultWebtmuxVersion = "v0.1.0"
-	// DefaultWebtmuxCommit is DefaultWebtmuxVersion's commit, so a running
+	RepoName  = "tmuxtogo"
+	// DefaultTmuxToGoVersion is the tmuxtogo release installed by default.
+	DefaultTmuxToGoVersion = "v0.1.0"
+	// DefaultTmuxToGoCommit is DefaultTmuxToGoVersion's commit, so a running
 	// build that reports no tag — a container's "local" build of that very
 	// commit — can still be recognised as the one this launcher wants.
-	DefaultWebtmuxCommit = ""
+	DefaultTmuxToGoCommit = ""
 	// DefaultSource is the local-development seam. Empty (the release build)
 	// means "fetch from GitHub"; `make launcher-dev` bakes a local build
 	// directory into it, producing a launcher that needs no env var and no
@@ -59,10 +59,10 @@ type Options struct {
 	trafficLog    bool
 	integrations  string // "" (not given), "ask" or "off"
 
-	webtmuxVersion string
-	webtmuxSource  string
-	webtmuxBinary  string
-	webtmuxBundle  string
+	tmuxToGoVersion string
+	tmuxToGoSource  string
+	tmuxToGoBinary  string
+	tmuxToGoBundle  string
 
 	target   string
 	tmuxArgs []string
@@ -75,7 +75,7 @@ type Options struct {
 
 func usage(fs *flag.FlagSet) func() {
 	return func() {
-		fmt.Fprintf(fs.Output(), "usage: webtmux-launch [flags] [<ssh-target>] [-- tmux args…]\n       webtmux-launch integrations <status|apply|update|remove> [--host <ssh-target>] …\n\n")
+		fmt.Fprintf(fs.Output(), "usage: tmuxtogo-launch [flags] [<ssh-target>] [-- tmux args…]\n       tmuxtogo-launch integrations <status|apply|update|remove> [--host <ssh-target>] …\n\n")
 		fmt.Fprint(fs.Output(), `<ssh-target> is passed to ssh exactly as typed — anything ssh accepts works:
 
   linuxbox                         a host, or a ~/.ssh/config alias
@@ -88,10 +88,10 @@ port, use the ssh:// form or put Port in ~/.ssh/config, which is also where a
 jump host (ProxyJump), a key file or any other ssh option belongs.
 
 With no target, or one that is this machine — localhost, 127.0.0.1, ::1 or one
-of its own addresses — webtmux runs here directly, with no SSH (--ssh to ssh
+of its own addresses — tmuxtogo runs here directly, with no SSH (--ssh to ssh
 anyway). It still stops when the launcher exits.
 
-On Windows, webtmux cannot run natively, so "this machine" means WSL:
+On Windows, tmuxtogo cannot run natively, so "this machine" means WSL:
 
   wsl                              the default WSL distro on this PC
   wsl:Ubuntu-24.04                 a named distro (wsl --list)
@@ -107,32 +107,32 @@ On Windows, webtmux cannot run natively, so "this machine" means WSL:
 // -h/--help.
 func ParseArgs(argv []string, output io.Writer) (*Options, error) {
 	o := &Options{}
-	fs := flag.NewFlagSet("webtmux-launch", flag.ContinueOnError)
+	fs := flag.NewFlagSet("tmuxtogo-launch", flag.ContinueOnError)
 	fs.SetOutput(output)
 	fs.Usage = usage(fs)
 	fs.IntVar(&o.localPort, "local-port", 0, "local port for the forward (default: a stable per-target port)")
-	fs.IntVar(&o.remotePort, "remote-port", 0, "remote port webtmux listens on (also selects which instance to adopt)")
+	fs.IntVar(&o.remotePort, "remote-port", 0, "remote port tmuxtogo listens on (also selects which instance to adopt)")
 	fs.StringVar(&o.session, "session", "", "tmux session to attach (default: the only existing session, else \"main\")")
 	fs.BoolVar(&o.noBrowser, "no-browser", false, "do not open a browser; print where the one-time login page is instead")
 	fs.BoolVar(&o.defBrowser, "default-browser", false, "open the system default browser instead of preferring Google Chrome")
 	fs.BoolVar(&o.auth, "auth", false, "no longer needed: the browser is always signed in with a one-time login")
-	fs.BoolVar(&o.login, "login", false, "sign a browser in to the webtmux a running launcher started for <ssh-target>, and exit")
+	fs.BoolVar(&o.login, "login", false, "sign a browser in to the tmuxtogo a running launcher started for <ssh-target>, and exit")
 	fs.BoolVar(&o.forceCopy, "force-copy", false, "push the binary even if the target already has this build")
 	fs.StringVar(&o.arch, "arch", "", "override the probed architecture (uname -m form, e.g. aarch64)")
 	fs.StringVar(&o.tmuxPath, "tmux-path", "", "absolute path to tmux on the target (skips the probe's search)")
 	fs.BoolVar(&o.verbose, "verbose", false, "echo ssh command lines and say which binary source won")
 	fs.BoolVar(&o.showVer, "version", false, "print the launcher version and exit")
-	fs.BoolVar(&o.fresh, "fresh", false, "ignore a running webtmux and start our own")
-	fs.BoolVar(&o.adoptOnly, "adopt-only", false, "fail rather than starting a webtmux")
+	fs.BoolVar(&o.fresh, "fresh", false, "ignore a running tmuxtogo and start our own")
+	fs.BoolVar(&o.adoptOnly, "adopt-only", false, "fail rather than starting a tmuxtogo")
 	fs.BoolVar(&o.forceSSH, "ssh", false, "connect over SSH even when the target is this machine")
 	fs.BoolVar(&o.noUpdateCheck, "no-update-check", false, "do not ask GitHub whether a newer release exists (also $"+noUpdateCheckEnv+")")
 	fs.DurationVar(&o.trafficEvery, "traffic-every", defaultTrafficEvery, "over SSH, how often to print the browser's traffic through the tunnel (0: never)")
-	fs.BoolVar(&o.trafficLog, "traffic-log", false, "with each traffic line, rewrite ~/.cache/webtmux/logs/traffic-<port>.log on the target: the line's requests, one a line, with what each was for")
-	fs.StringVar(&o.integrations, "integrations", "", "stoplight integrations at launch: ask (offer to set up a machine that lacks them; the default) or off (also \"integrations\" in ~/.config/webtmux-launch/launcher.json); see 'webtmux-launch integrations'")
-	fs.StringVar(&o.webtmuxVersion, "webtmux-version", DefaultWebtmuxVersion, "release version to install, or \"latest\"")
-	fs.StringVar(&o.webtmuxSource, "webtmux-source", "", "directory of webtmux-<os>-<arch> builds to deploy from")
-	fs.StringVar(&o.webtmuxBinary, "webtmux-binary", "", "deploy this exact binary, whatever it is named")
-	fs.StringVar(&o.webtmuxBundle, "webtmux-bundle", "", "directory of gzipped builds with a manifest.json (shipped with an app): used for a target it has a build for, the release otherwise")
+	fs.BoolVar(&o.trafficLog, "traffic-log", false, "with each traffic line, rewrite ~/.cache/tmuxtogo/logs/traffic-<port>.log on the target: the line's requests, one a line, with what each was for")
+	fs.StringVar(&o.integrations, "integrations", "", "stoplight integrations at launch: ask (offer to set up a machine that lacks them; the default) or off (also \"integrations\" in ~/.config/tmuxtogo-launch/launcher.json); see 'tmuxtogo-launch integrations'")
+	fs.StringVar(&o.tmuxToGoVersion, "tmuxtogo-version", DefaultTmuxToGoVersion, "release version to install, or \"latest\"")
+	fs.StringVar(&o.tmuxToGoSource, "tmuxtogo-source", "", "directory of tmuxtogo-<os>-<arch> builds to deploy from")
+	fs.StringVar(&o.tmuxToGoBinary, "tmuxtogo-binary", "", "deploy this exact binary, whatever it is named")
+	fs.StringVar(&o.tmuxToGoBundle, "tmuxtogo-bundle", "", "directory of gzipped builds with a manifest.json (shipped with an app): used for a target it has a build for, the release otherwise")
 	if err := fs.Parse(argv); err != nil {
 		return nil, err
 	}
@@ -141,7 +141,7 @@ func ParseArgs(argv []string, output io.Writer) (*Options, error) {
 	}
 	rest := fs.Args()
 	// No target means this machine. `--` with nothing before it is the same:
-	// `webtmux-launch -- htop` runs htop locally.
+	// `tmuxtogo-launch -- htop` runs htop locally.
 	// The flag package swallows a "--" that ends the flags, so it is looked
 	// for in argv: if the word before the first non-flag is "--", there is no
 	// target and everything after it is the command.

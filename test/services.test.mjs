@@ -102,7 +102,7 @@ test('public flag: stored only when public, kept by edits, items carry it, open 
     '[{"name":"a","port":1,"public":true},{"name":"b","port":2},{"name":"c","port":3}]');
   const list = [
     { name: 'pub', port: 3000, url: 'http://127.0.0.1:3000/', open: 'http://127.0.0.1:3000/', public: true, publicPort: 3000 },
-    { name: 'old', port: 8888, url: 'http://127.0.0.1:5/', open: 'http://127.0.0.1:5/__webtmux/service-auth?ticket=x&to=%2F' },
+    { name: 'old', port: 8888, url: 'http://127.0.0.1:5/', open: 'http://127.0.0.1:5/__tmuxtogo/service-auth?ticket=x&to=%2F' },
   ];
   const sent = [];
   const m = new S.ServicesModel({ fetch: async () => ({ ok: true, json: async () => list }), send: (p) => { sent.push(p); return true; } });

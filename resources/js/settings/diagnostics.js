@@ -4,11 +4,11 @@
 //
 // WebGL renderer: shared (the store's `renderer` section, every browser on this tmux server);
 // read once when a terminal starts, so it takes effect on reload. Its storage key
-// (webtmux-webgl, state renderer.webgl) is unchanged by the move; ProseLayer and the Prose
+// (tmuxtogo-webgl, state renderer.webgl) is unchanged by the move; ProseLayer and the Prose
 // text entries (terminal.js) read it through readWebgl.
 export const readWebgl = (deps, win) => {
   const r = deps?.stateStore?.section?.('renderer') || {};
-  return r.webgl === undefined ? win?.webtmux_webgl === true : r.webgl === true;
+  return r.webgl === undefined ? win?.tmuxtogo_webgl === true : r.webgl === true;
 };
 
 export const diagnosticsGroup = Object.freeze({

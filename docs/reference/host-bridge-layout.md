@@ -27,7 +27,7 @@ panel in the other, a hinge between). Code: `resources/js/panel-region.js` (geom
   larger remaining piece is kept); the hinge itself is left empty. The page does not apply
   `insets` inside the region, with one exception: where the region reaches into the bottom
   inset (a region run down to the screen's edge, under a home indicator), the panel's
-  background fills it and the panel's content keeps above it (`--wt-panel-pad-bottom`), so
+  background fills it and the panel's content keeps above it (`--ttg-panel-pad-bottom`), so
   there is no band of the page's colour under the panel. Otherwise the app sizes the region
   to what is usable.
 - *In the region the windows sidebar* draws its session|all switch only: float|mount and
@@ -73,7 +73,7 @@ panel in the other, a hinge between). Code: `resources/js/panel-region.js` (geom
 - *No trace outside the region.* What the region shows is the host's choice for the split
   alone: nothing it does writes the panels' ordinary state — the pinned windows' hidden flag, set
   and places, the sidebar's open or closed and float|mount, pin|auto, an open Exposé — to the
-  shared state in tmux (`@wt_state`, which every other browser reads) or to this tab's
+  shared state in tmux (`@ttg_state`, which every other browser reads) or to this tab's
   storage. When the region goes, each panel is exactly as it was when the region came.
 
 ## Toolbar in the region
@@ -401,7 +401,7 @@ cut-out, when the app lets the web view draw under them. Before this the only to
      tabs stay vertically centred in it. Any other gap is left empty.
 - *Floating chrome* (the floating sidebar, the tools tray, the status menu, the pinned bar,
   the corner boxes, and Exposé when it is not in the region) keeps inside the terminal area:
-  the page sets `--wt-host-inset-*` to the terminal area's distances from the edges while a
+  the page sets `--ttg-host-inset-*` to the terminal area's distances from the edges while a
   rectangle is in play.
 - *With `blocked: []`*, or with every rectangle outside the box, the page is exactly as
   without the field: no variable or attribute is written.
@@ -448,7 +448,7 @@ side bar). Code: `resources/js/hosted-sidebar.js`.
 the windows sidebar's float|mount choice. *Mount* (the default, as before) reserves a strip
 of the window, so every terminal and tmux window resizes when the bar is shown or hidden;
 *float* draws the bar over the terminals (translucent, above the host's insets and
-`--wt-panel-pad-bottom`), which keep their size. The user's choice is the setting
+`--ttg-panel-pad-bottom`), which keep their size. The user's choice is the setting
 `preview.placement` (`float`, `mount`; `shared`; stored as `pip.barOverlay`). It is also the
 bar's float|mount button, its ⋯ menu item and a choice in the tools list's *Pinned bar
 position* (`tools.pinnedBar` options `float` / `mount`). Code: `resources/js/hosted-pins.js`.

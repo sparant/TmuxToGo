@@ -179,7 +179,7 @@ export function regionLayout(viewport, profile, { toolbarH = 44, keep = null } =
   }
   // The part of the panel inside the bottom inset (a region the host runs down to the
   // screen's edge, under a home indicator): the panel's background fills it, its content
-  // keeps above it (--wt-panel-pad-bottom).
+  // keeps above it (--ttg-panel-pad-bottom).
   const padBottom = Math.max(0, Math.min(panel.height, panel.y + panel.height - (H - insets.bottom)));
   if (profile?.panelOverlay === true) {
     return {
@@ -206,19 +206,19 @@ export function regionLayout(viewport, profile, { toolbarH = 44, keep = null } =
   };
 }
 
-// The CSS variables a layout puts on the root element. --wt-host-inset-* are the
+// The CSS variables a layout puts on the root element. --ttg-host-inset-* are the
 // distances every fixed panel keeps from the viewport's edges (the host's insets,
-// widened to keep out of the region and the hinge); --wt-panel-* place the panel.
+// widened to keep out of the region and the hinge); --ttg-panel-* place the panel.
 export function layoutVars(layout) {
   const px = (v) => `${Math.round(v * 100) / 100}px`;
   const vars = {};
-  for (const s of SIDES) vars[`--wt-host-inset-${s}`] = px(layout.chrome[s]);
+  for (const s of SIDES) vars[`--ttg-host-inset-${s}`] = px(layout.chrome[s]);
   const p = layout.panel || { x: 0, y: 0, width: 0, height: 0 };
-  vars['--wt-panel-x'] = px(p.x);
-  vars['--wt-panel-y'] = px(p.y);
-  vars['--wt-panel-w'] = px(p.width);
-  vars['--wt-panel-h'] = px(p.height);
-  vars['--wt-panel-pad-bottom'] = px(layout.padBottom || 0);
+  vars['--ttg-panel-x'] = px(p.x);
+  vars['--ttg-panel-y'] = px(p.y);
+  vars['--ttg-panel-w'] = px(p.width);
+  vars['--ttg-panel-h'] = px(p.height);
+  vars['--ttg-panel-pad-bottom'] = px(layout.padBottom || 0);
   return vars;
 }
 
@@ -226,14 +226,14 @@ export function layoutVars(layout) {
 // (layout.toolbar; index.html applies them under html[data-wt-toolbar-panel]). Null
 // when the toolbar is with the terminals. The panel's bottom is `panelBottom` (the
 // region's, for the menus that hang under the row).
-//   --wt-bar-x/y/w/h   the row's rectangle
-//   --wt-toolbar-h     0: nothing hangs under a toolbar on the terminal side, so every
-//                      piece of floating chrome placed at --wt-toolbar-h +
-//                      --wt-host-inset-top starts at the terminals' top
-//   --wt-tray-top      where the tools tray and the status menu hang: under the row
-//   --wt-tray-right    their right edge's distance from the viewport's: the region's
-//   --wt-tray-maxw     never wider than the row
-//   --wt-tray-maxh     the status menu stops at the region's bottom (with 'span', the
+//   --ttg-bar-x/y/w/h   the row's rectangle
+//   --ttg-toolbar-h     0: nothing hangs under a toolbar on the terminal side, so every
+//                      piece of floating chrome placed at --ttg-toolbar-h +
+//                      --ttg-host-inset-top starts at the terminals' top
+//   --ttg-tray-top      where the tools tray and the status menu hang: under the row
+//   --ttg-tray-right    their right edge's distance from the viewport's: the region's
+//   --ttg-tray-maxw     never wider than the row
+//   --ttg-tray-maxh     the status menu stops at the region's bottom (with 'span', the
 //                      lower of the region's and the terminal side's bottoms)
 // The same variables serve toolbarPlace 'span': the row is then the inset box's top,
 // and the tray and the menu hang under its right end.
@@ -246,15 +246,15 @@ export function toolbarVars(viewport, layout) {
   let bottom = layout.panel ? layout.panel.y + layout.panel.height : b.y + b.height;
   if (layout.toolbarPlace === 'span' && layout.terminal) bottom = Math.max(bottom, layout.terminal.y + layout.terminal.height);
   return {
-    '--wt-bar-x': px(b.x),
-    '--wt-bar-y': px(b.y),
-    '--wt-bar-w': px(b.width),
-    '--wt-bar-h': px(b.height),
-    '--wt-toolbar-h': '0px',
-    '--wt-tray-top': px(b.y + b.height),
-    '--wt-tray-right': px(W - b.x - b.width),
-    '--wt-tray-maxw': px(b.width),
-    '--wt-tray-maxh': px(bottom - (b.y + b.height) - 16),
+    '--ttg-bar-x': px(b.x),
+    '--ttg-bar-y': px(b.y),
+    '--ttg-bar-w': px(b.width),
+    '--ttg-bar-h': px(b.height),
+    '--ttg-toolbar-h': '0px',
+    '--ttg-tray-top': px(b.y + b.height),
+    '--ttg-tray-right': px(W - b.x - b.width),
+    '--ttg-tray-maxw': px(b.width),
+    '--ttg-tray-maxh': px(bottom - (b.y + b.height) - 16),
   };
 }
 export const TOOLBAR_VARS = Object.freeze(Object.keys(toolbarVars({ width: 0, height: 0 }, {
@@ -394,21 +394,21 @@ export function blockedLayout(viewport, base, blocked, { toolbarH = 44, minBarFr
 }
 
 // The CSS a blocked layout puts on the root element while it is active (all removed
-// otherwise; index.html applies the --wt-blk-* ones only under html[data-wt-blocked]).
-//   --wt-host-inset-*  floating chrome keeps inside the terminal area: left, right and
+// otherwise; index.html applies the --ttg-blk-* ones only under html[data-wt-blocked]).
+//   --ttg-host-inset-*  floating chrome keeps inside the terminal area: left, right and
 //                      bottom are its distances from the viewport's edges; top is its
 //                      top less the toolbar height, because everything that hangs
-//                      under the toolbar is placed at --wt-toolbar-h + --wt-host-inset-top
-//   --wt-toolbar-h     the toolbar row's height
-//   --wt-blk-body-*    the body's padding: the row's top, the box's sides, the
+//                      under the toolbar is placed at --ttg-toolbar-h + --ttg-host-inset-top
+//   --ttg-toolbar-h     the toolbar row's height
+//   --ttg-blk-body-*    the body's padding: the row's top, the box's sides, the
 //                      terminal area's bottom
-//   --wt-blk-bar-*     the toolbar's side margins inside the box
-//   --wt-blk-app-*     #app's (and the bottom bar's) margins: the gap under the row,
+//   --ttg-blk-bar-*     the toolbar's side margins inside the box
+//   --ttg-blk-app-*     #app's (and the bottom bar's) margins: the gap under the row,
 //                      the terminal area's sides inside the box
-//   --wt-blk-top/right/left  the terminal area's distances from those edges (a
+//   --ttg-blk-top/right/left  the terminal area's distances from those edges (a
 //                      full-screen overlay pads by them)
-//   --wt-blk-maxw      the terminal area's width (floating panels never wider)
-//   --wt-blk-floor     the distance from the terminal area's bottom to the viewport's
+//   --ttg-blk-maxw      the terminal area's width (floating panels never wider)
+//   --ttg-blk-floor     the distance from the terminal area's bottom to the viewport's
 export function blockedVars(viewport, bl) {
   const W = Math.max(0, Number(viewport?.width) || 0);
   const H = Math.max(0, Number(viewport?.height) || 0);
@@ -416,25 +416,25 @@ export function blockedVars(viewport, bl) {
   const { box, toolbar: bar, terminal: t } = bl;
   const termB = t.y + t.height;
   return {
-    '--wt-host-inset-top': px(t.y - bar.height),
-    '--wt-host-inset-right': px(W - t.x - t.width),
-    '--wt-host-inset-bottom': px(H - termB),
-    '--wt-host-inset-left': px(t.x),
-    '--wt-toolbar-h': px(bar.height),
-    '--wt-blk-body-top': px(bar.y),
-    '--wt-blk-body-right': px(W - box.x - box.width),
-    '--wt-blk-body-bottom': px(H - termB),
-    '--wt-blk-body-left': px(box.x),
-    '--wt-blk-bar-left': px(bar.x - box.x),
-    '--wt-blk-bar-right': px(box.x + box.width - bar.x - bar.width),
-    '--wt-blk-app-top': px(t.y - bar.y - bar.height),
-    '--wt-blk-app-left': px(t.x - box.x),
-    '--wt-blk-app-right': px(box.x + box.width - t.x - t.width),
-    '--wt-blk-top': px(t.y),
-    '--wt-blk-right': px(W - t.x - t.width),
-    '--wt-blk-left': px(t.x),
-    '--wt-blk-maxw': px(t.width),
-    '--wt-blk-floor': px(H - termB),
+    '--ttg-host-inset-top': px(t.y - bar.height),
+    '--ttg-host-inset-right': px(W - t.x - t.width),
+    '--ttg-host-inset-bottom': px(H - termB),
+    '--ttg-host-inset-left': px(t.x),
+    '--ttg-toolbar-h': px(bar.height),
+    '--ttg-blk-body-top': px(bar.y),
+    '--ttg-blk-body-right': px(W - box.x - box.width),
+    '--ttg-blk-body-bottom': px(H - termB),
+    '--ttg-blk-body-left': px(box.x),
+    '--ttg-blk-bar-left': px(bar.x - box.x),
+    '--ttg-blk-bar-right': px(box.x + box.width - bar.x - bar.width),
+    '--ttg-blk-app-top': px(t.y - bar.y - bar.height),
+    '--ttg-blk-app-left': px(t.x - box.x),
+    '--ttg-blk-app-right': px(box.x + box.width - t.x - t.width),
+    '--ttg-blk-top': px(t.y),
+    '--ttg-blk-right': px(W - t.x - t.width),
+    '--ttg-blk-left': px(t.x),
+    '--ttg-blk-maxw': px(t.width),
+    '--ttg-blk-floor': px(H - termB),
   };
 }
 export const BLOCKED_VARS = Object.freeze(Object.keys(blockedVars({ width: 0, height: 0 }, {

@@ -11,7 +11,7 @@ package launch
 // can make a valid one, so other packages cannot connect at all and a function
 // here that was handed no Grant cannot listen. This check covers what the
 // compiler cannot, over pkg/launch and its sub-packages (not tests or
-// testdata), and over webtmux-launch for rule 2:
+// testdata), and over tmuxtogo-launch for rule 2:
 //
 //  1. Primitives. A use of anything that opens a connection or a listener —
 //     net.Listen*, net.Dial*, a net.Dialer or net.ListenConfig, ssh.Dial,
@@ -53,7 +53,7 @@ var allowedPrimitives = map[string]string{
 	"rungs.go:supervisor.startAttempt":      "rung 2/3 rebuild: the attempt's own check client, per request over att.Dial",
 	"config.go:freeLocalPort":               "port probe: bind, read the port, close (never a session listener)",
 	"config.go:localPortFree":               "port probe: bind, close (never a session listener)",
-	"adopt.go:verifyListener":               "setup, before the ladder starts: adopt-mode discovery asks each webtmux candidate once, then closes",
+	"adopt.go:verifyListener":               "setup, before the ladder starts: adopt-mode discovery asks each tmuxtogo candidate once, then closes",
 	"sshx/sshx.go:Transport.dial":           "the SSH transport's one dial: it takes a valid Grant, reached from Connect, an attempt and Prewarm",
 	"sshx/sshtest/server.go:Start":          "test SSH server (package sshtest, imported only by tests)",
 	"sshx/sshtest/server.go:Server.forward": "test SSH server (package sshtest, imported only by tests)",
@@ -76,7 +76,7 @@ var allowedGrants = map[string]string{
 	"adopt.go:verifyListener":         "setup before the ladder: adopt discovery's one forward",
 }
 
-// allowedLauncherGrants is rule 2 over webtmux-launch (rule 1 is the library's:
+// allowedLauncherGrants is rule 2 over tmuxtogo-launch (rule 1 is the library's:
 // the command-line launcher reaches a target by running ssh).
 var allowedLauncherGrants = map[string]string{
 	"integrations.go:integrationsCommand": "the integrations subcommand: no session and no ladder",
@@ -337,7 +337,7 @@ func TestConnectivityIsMadeOnlyByTheLadder(t *testing.T) {
 		}
 	}
 	check(".", allowedPrimitives, allowedGrants)
-	check(filepath.Join("..", "..", "webtmux-launch"), nil, allowedLauncherGrants)
+	check(filepath.Join("..", "..", "tmuxtogo-launch"), nil, allowedLauncherGrants)
 }
 
 // The check proves itself on fixtures: the side paths item 284's first fix

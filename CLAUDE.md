@@ -1,4 +1,4 @@
-# webtmux: instructions for agents
+# tmuxtogo: instructions for agents
 
 ## Desktop layout check: required on every page change (item 254)
 

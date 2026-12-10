@@ -1,5 +1,5 @@
 name: desktop-foreground-cuts-backoff
-source: webtmux pkg/launch/supervise_test.go TestForegroundReturnCutsAGrownBackoff (supervisor before the ladder)
+source: tmuxtogo pkg/launch/supervise_test.go TestForegroundReturnCutsAGrownBackoff (supervisor before the ladder)
 break: backoff-ignores-events
 why: re-dials failed while the network was not back and the back-off grew; the foreground return must try at once
 rungs: listener ssh remote

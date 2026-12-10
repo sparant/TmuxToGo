@@ -80,7 +80,7 @@ export class HighlightLayer {
     if (this._root && this._root.parentNode === screen) return this._root;
     this._root?.remove();
     const root = document.createElement('div');
-    root.className = 'wt-find-hl';
+    root.className = 'ttg-find-hl';
     // Above xterm's canvases (and its own decoration/selection layers), and
     // never in the way of a click, a drag or a selection.
     root.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:6;overflow:hidden;';

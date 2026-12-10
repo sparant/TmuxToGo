@@ -12,11 +12,11 @@
 //
 // Like alert-flash.js, two shapes for two kinds of surface:
 //
-//   .wt-preview-glow       an outline for tabs and rows, drawn just INSIDE the
+//   .ttg-preview-glow       an outline for tabs and rows, drawn just INSIDE the
 //                          control's edge: it never changes the control's size, and
 //                          the recents strip (which clips to its own height) can't
 //                          cut off its top and bottom.
-//   .wt-preview-glow-ring  an inset ring for the preview tiles, whose own overflow
+//   .ttg-preview-glow-ring  an inset ring for the preview tiles, whose own overflow
 //                          would clip an outline.
 //
 // Cyan is the focus frame's colour (index.html): the glow means "this window is in
@@ -48,7 +48,7 @@ export function glows({ id, session = '', previewId, previewSession = '', source
 // `roots` is the document plus the shadow root of every component that can glow:
 // document.getAnimations() covers pseudo-elements (the frame's ::before) but not
 // what is inside a shadow tree, so each one is asked for its own.
-const GLOW_ANIMATIONS = new Set(['holds-hovered-throb', 'wt-preview-throb', 'wt-preview-throb-ring']);
+const GLOW_ANIMATIONS = new Set(['holds-hovered-throb', 'ttg-preview-throb', 'ttg-preview-throb-ring']);
 export function syncGlows(roots) {
   for (const root of roots) {
     for (const a of root?.getAnimations?.() || []) {
@@ -58,36 +58,36 @@ export function syncGlows(roots) {
 }
 
 export const GLOW_CSS = css`
-  .wt-preview-glow {
-    outline: 2px solid var(--wt-c-4fd6ff, #4fd6ff);
+  .ttg-preview-glow {
+    outline: 2px solid var(--ttg-c-4fd6ff, #4fd6ff);
     outline-offset: -2px;
-    box-shadow: inset 0 0 10px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.35);
-    animation: wt-preview-throb 0.9s ease-in-out infinite alternate;
+    box-shadow: inset 0 0 10px rgba(var(--ttg-c-4fd6ff-rgb, 79, 214, 255), 0.35);
+    animation: ttg-preview-throb 0.9s ease-in-out infinite alternate;
   }
-  .wt-preview-glow-ring::after {
+  .ttg-preview-glow-ring::after {
     content: '';
     position: absolute;
     inset: 0;
     z-index: 4;
-    border: 2px solid var(--wt-c-4fd6ff, #4fd6ff);
+    border: 2px solid var(--ttg-c-4fd6ff, #4fd6ff);
     border-radius: inherit;
-    box-shadow: inset 0 0 14px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.35);
+    box-shadow: inset 0 0 14px rgba(var(--ttg-c-4fd6ff-rgb, 79, 214, 255), 0.35);
     pointer-events: none;
-    animation: wt-preview-throb-ring 0.9s ease-in-out infinite alternate;
+    animation: ttg-preview-throb-ring 0.9s ease-in-out infinite alternate;
   }
   /* The same curve as the region frame's holds-hovered-throb in index.html (full to
      0.15, 0.9s each way): the fades have to MATCH as well as be in phase, or the
      controls and the frame still read as separate blinks. */
-  @keyframes wt-preview-throb {
-    from { outline-color: var(--wt-c-4fd6ff, #4fd6ff); box-shadow: inset 0 0 10px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.35); }
-    to { outline-color: rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.15); box-shadow: inset 0 0 10px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.05); }
+  @keyframes ttg-preview-throb {
+    from { outline-color: var(--ttg-c-4fd6ff, #4fd6ff); box-shadow: inset 0 0 10px rgba(var(--ttg-c-4fd6ff-rgb, 79, 214, 255), 0.35); }
+    to { outline-color: rgba(var(--ttg-c-4fd6ff-rgb, 79, 214, 255), 0.15); box-shadow: inset 0 0 10px rgba(var(--ttg-c-4fd6ff-rgb, 79, 214, 255), 0.05); }
   }
-  @keyframes wt-preview-throb-ring {
+  @keyframes ttg-preview-throb-ring {
     from { opacity: 1; }
     to { opacity: 0.15; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .wt-preview-glow { animation: none; outline-style: dashed; }
-    .wt-preview-glow-ring::after { animation: none; opacity: 0.7; border-style: dashed; }
+    .ttg-preview-glow { animation: none; outline-style: dashed; }
+    .ttg-preview-glow-ring::after { animation: none; opacity: 0.7; border-style: dashed; }
   }
 `;

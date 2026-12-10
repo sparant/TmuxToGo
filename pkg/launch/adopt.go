@@ -1,9 +1,9 @@
 package launch
 
-// Adopt an already-running webtmux.
+// Adopt an already-running tmuxtogo.
 //
-// Never start a second webtmux when the box already has one. This is the common
-// case, not the exception: webtmux is normally already running on these
+// Never start a second tmuxtogo when the box already has one. This is the common
+// case, not the exception: tmuxtogo is normally already running on these
 // machines. Adopt mode skips deploy, session creation and launch entirely — the
 // launcher's whole job becomes the tunnel plus the browser.
 
@@ -24,7 +24,7 @@ type instance struct {
 	ExeSHA    string
 	PIDNS     string
 	NetNS     string // network namespace (readlink /proc/<pid>/ns/net)
-	KeySHA    string // sha256 of its $WEBTMUX_LAUNCH_KEY, "" for none (own.go)
+	KeySHA    string // sha256 of its $TMUXTOGO_LAUNCH_KEY, "" for none (own.go)
 	Cgroup    string
 	UptimeSec int
 	// Build is what the running file's own --version says; ExeMTime is that
@@ -38,7 +38,7 @@ type instance struct {
 	Path          string // --url-path value, the secret path
 	Credential    string
 	NoAuth        bool
-	LauncherAuth  bool // started by a webtmux-launch; see adoptable
+	LauncherAuth  bool // started by a tmuxtogo-launch; see adoptable
 	Session       string
 	Containerized bool
 	Container     string // best-effort container id/name from the cgroup line
@@ -68,8 +68,8 @@ func (i *instance) parse(selfPIDNS string) {
 		case "-a", "--address":
 			i.Address = val()
 		case "--url-path",
-			// webtmux v0.3.0 renamed --path (short form -m) to --url-path. A
-			// webtmux started before that still says --path in its command line,
+			// tmuxtogo v0.3.0 renamed --path (short form -m) to --url-path. A
+			// tmuxtogo started before that still says --path in its command line,
 			// and this is reading that line, not passing a flag.
 			"--path", "-m":
 			i.Path = val()
@@ -82,11 +82,11 @@ func (i *instance) parse(selfPIDNS string) {
 		}
 	}
 	// The environment is the other half: a user-set GOTTY_CREDENTIAL, and the
-	// WEBTMUX_SESSION that a wrapper command hides from argv.
+	// TMUXTOGO_SESSION that a wrapper command hides from argv.
 	if c := i.Env["GOTTY_CREDENTIAL"]; c != "" && i.Credential == "" {
 		i.Credential = c
 	}
-	i.Session = i.Env["WEBTMUX_SESSION"]
+	i.Session = i.Env["TMUXTOGO_SESSION"]
 
 	// The instance may be inside a container — and on a box running the
 	// production deploy, it is. pgrep still finds it (same uid), but everything
@@ -119,7 +119,7 @@ func containerFromCgroup(line string) string {
 }
 
 // secretPath is the --url-path value normalised to a leading and trailing slash,
-// matching what webtmux serves.
+// matching what tmuxtogo serves.
 func (i *instance) secretPath() string {
 	p := strings.Trim(i.Path, "/")
 	if p == "" {
@@ -141,7 +141,7 @@ func (i *instance) credentialRecoverable() bool {
 // report describes what is about to be adopted, plus any warnings.
 func (i *instance) report(local bool, adv advisor) []string {
 	lines := []string{}
-	desc := fmt.Sprintf("adopting webtmux pid %d on port %d", i.PID, i.Port)
+	desc := fmt.Sprintf("adopting tmuxtogo pid %d on port %d", i.PID, i.Port)
 	if i.Session != "" {
 		desc += fmt.Sprintf(", session %q", i.Session)
 	}
@@ -184,7 +184,7 @@ func (i *instance) report(local bool, adv advisor) []string {
 			lines = append(lines, "  login: "+loginLine(i.Credential))
 		} else {
 			lines = append(lines, "  login: the browser will ask for a password this launcher cannot read —")
-			lines = append(lines, withAdvice("         it was printed by the terminal that started that webtmux", " (", adv.say(AdviceUnreadablePassword, ""), ")"))
+			lines = append(lines, withAdvice("         it was printed by the terminal that started that tmuxtogo", " (", adv.say(AdviceUnreadablePassword, ""), ")"))
 		}
 	}
 	return lines
@@ -208,11 +208,11 @@ func loginLine(cred string) string {
 	return "user " + user + ", password " + pass
 }
 
-// verifyListener tells which of several webtmux processes carrying one port
+// verifyListener tells which of several tmuxtogo processes carrying one port
 // number answers on the target's 127.0.0.1:<port>, the address the tunnel
 // reaches: each is asked for its own secret path with its own credential, and
 // the one that gets a page is the listener. Processes in other network
-// namespaces (another container's webtmux, a test harness) bind the same number
+// namespaces (another container's tmuxtogo, a test harness) bind the same number
 // where the tunnel never goes, and get a 401 or a 404 there. A process whose
 // password cannot be read cannot be asked; if every one that could be asked was
 // refused and exactly one could not, it is that one. nil when it cannot tell.

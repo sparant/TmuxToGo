@@ -3,7 +3,7 @@ package launch
 // A minimal WebSocket (RFC 6455) for the launcher socket (pages.go): the
 // handshake, text messages, ping, pong and close. pkg/launch imports only the
 // standard library (selfcontained_test.go: the iPhone app vendors it alone),
-// so gorilla/websocket, which webtmux's server uses, is not available here.
+// so gorilla/websocket, which tmuxtogo's server uses, is not available here.
 // No extensions, no subprotocols; a client's frames must be masked, ours are
 // not (the test client in pages_test.go masks, through mask).
 

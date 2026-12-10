@@ -18,7 +18,7 @@
 //      put its tab back.
 //   6. The "Recent ▾" label survives an empty strip, so the menu (and the way back)
 //      is still reachable — and its clear row is disabled with nothing to clear.
-//   7. The empty strip reaches @wt_state: it survives a reload.
+//   7. The empty strip reaches @ttg_state: it survives a reload.
 //   8. The menu row clears too, and the strip refills normally afterwards.
 //
 // Run exactly like run.sh does, with DRIVER=verify-recents-clear.js.
@@ -37,7 +37,7 @@ function check(name, ok, detail = '') {
 // Shadow-root reach-ins: every control is one shadow root down, so a document-level
 // querySelector never sees it.
 const toolbar = (fn, arg) => page.evaluate(([f, a]) => {
-  const el = document.querySelector('webtmux-toolbar');
+  const el = document.querySelector('tmuxtogo-toolbar');
   return eval(f)(el, el.shadowRoot, a);
 }, [fn.toString(), arg]);
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
@@ -90,11 +90,11 @@ async function openClearConfirm() {
 }
 
 const confirmShown = () => toolbar((el, rr) => {
-  const c = rr.querySelector('.wt-confirm');
+  const c = rr.querySelector('.ttg-confirm');
   return { open: !!c && c.classList.contains('show'), text: c ? c.textContent : '' };
 });
 const answer = (which) => toolbar((el, rr, w) =>
-  rr.querySelector(`.wt-confirm button.${w}`).click(), which);
+  rr.querySelector(`.ttg-confirm button.${w}`).click(), which);
 
 async function main() {
   const browser = await chromium.launch();
@@ -234,7 +234,7 @@ async function main() {
   const reloaded = await mgr((m) => m.recentItems.map((e) => e.id));
   // The reload focuses a region, and focusing a window IS an access — so one tab is
   // legitimately back. What must not come back is the other six.
-  check('a reload does not resurrect the cleared strip from @wt_state',
+  check('a reload does not resurrect the cleared strip from @ttg_state',
     reloaded.length <= 1, `entries=${reloaded.join(' ')}`);
 
   // ---- 8. the menu path clears too, and the strip refills normally after ------

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"webtmux/pkg/tmux"
+	"tmuxtogo/pkg/tmux"
 )
 
 // The scrollback wire, and the one property that makes the panel trustworthy:

@@ -15,7 +15,7 @@
 // session; a view showing a service or a capture is not left by it and shows tmux's current window
 // once closed; a hover preview and a swipe not yet released change nothing in tmux.
 // BASE sends on a split region's own grouped session are not this driver's subject.
-// Run exactly like run.sh does, with DRIVER=verify-shared-window.js (WT_RECONNECT_TIME=1).
+// Run exactly like run.sh does, with DRIVER=verify-shared-window.js (TTG_RECONNECT_TIME=1).
 const { chromium } = require('playwright');
 const { execFileSync, spawn } = require('child_process');
 const { stateOption } = require('./state-option.js');
@@ -33,7 +33,7 @@ function check(name, ok, detail = '') {
 
 const fakeHost = () => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
 };
@@ -145,13 +145,13 @@ async function tmuxOwns() {
   // Two stub services behind a faked launcher (the real one answers /_launcher/services).
   const stub = require('http').createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'text/html' }); r.end('<h1>stub</h1>'); });
   stub.listen(18181, '127.0.0.1');
-  tmux('set-option', '-g', '@wt_services', JSON.stringify([{ name: 'nb', port: 18181 }]));
+  tmux('set-option', '-g', '@ttg_services', JSON.stringify([{ name: 'nb', port: 18181 }]));
   for (const n of ['D1', 'D2', 'P']) {
     await pages[n].ctx.route(/\/_launcher\/services(\?|$)/, (route) => route.fulfill({ status: 200, contentType: 'application/json',
       body: JSON.stringify([{ name: 'nb', port: 18181, url: 'http://127.0.0.1:18181/', frameable: true, alive: true }]) }));
   }
   await pages.P.page.goto(URL); await ready('P');
-  await pages.P.page.evaluate(() => window.webtmuxHost.setProfile({ serviceInstances: true }));
+  await pages.P.page.evaluate(() => window.tmuxToGoHost.setProfile({ serviceInstances: true }));
   for (const n of ['D1', 'D2', 'P']) await mgr(n, (m) => m.services.model.refresh().then(() => true));
   await pick('P', 'w1', 'dev'); await sleep(2500);
 
@@ -185,7 +185,7 @@ async function tmuxOwns() {
   const closeService = (n) => pages[n].page.evaluate(() => {
     const m = window.splitManager;
     if (!m.hosted) return m.services.close(m.units[0]);
-    return window.webtmuxHost.command('closeServiceInstance', { id: `svcinst:${m.services.hostShownInstance()}` });
+    return window.tmuxToGoHost.command('closeServiceInstance', { id: `svcinst:${m.services.hostShownInstance()}` });
   });
   const openCapture = async (n) => {
     await mgr(n, (m) => { m.clearCaptures(); m.captureHere(); return true; });
@@ -419,23 +419,23 @@ async function main() {
   await scenario('the app\'s layout closes the full-screen windows list after the host moved on', {
     before: async () => {
       await pick('P', 'w2'); await sleep(2000);
-      await pages.P.page.evaluate((p) => window.webtmuxHost.setProfile(p), FULL); await sleep(800);
-      await pages.P.page.evaluate(() => window.webtmuxHost.command('toggleSidebar')); await sleep(1500);
+      await pages.P.page.evaluate((p) => window.tmuxToGoHost.setProfile(p), FULL); await sleep(800);
+      await pages.P.page.evaluate(() => window.tmuxToGoHost.command('toggleSidebar')); await sleep(1500);
       tmux('select-window', '-t', '=dev:w3'); await sleep(1500);
     },
-    act: async () => { await pages.P.page.evaluate((p) => window.webtmuxHost.setProfile(p), { ...FULL, panelFull: false }); },
+    act: async () => { await pages.P.page.evaluate((p) => window.tmuxToGoHost.setProfile(p), { ...FULL, panelFull: false }); },
     idle: ['D1', 'D2', 'P'], want: 'w3',
   });
 
   await scenario('the server restarts and every page reconnects', {
     before: async () => { await pick('P', 'w3'); await sleep(2500); },
     act: async () => {
-      const pid = execFileSync('pgrep', ['-o', '-f', '^/src/webtmux-test'], { encoding: 'utf8' }).trim();
+      const pid = execFileSync('pgrep', ['-o', '-f', '^/src/tmuxtogo-test'], { encoding: 'utf8' }).trim();
       const argv = require('fs').readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean);
       process.kill(Number(pid));
       await sleep(800);
       tmux('select-window', '-t', '=dev:w1');   // someone at the host meanwhile
-      server = spawn(argv[0], argv.slice(1), { stdio: 'ignore', env: { ...process.env, WEBTMUX_SOCKET: SOCK, WEBTMUX_SESSION: 'dev' } });
+      server = spawn(argv[0], argv.slice(1), { stdio: 'ignore', env: { ...process.env, TMUXTOGO_SOCKET: SOCK, TMUXTOGO_SESSION: 'dev' } });
     },
     idle: ['D1', 'D2', 'P'], want: 'w1', settle: 9000,
   });

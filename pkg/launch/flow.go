@@ -1,6 +1,6 @@
 package launch
 
-// The launch flow: probe the target, connect to a webtmux already running
+// The launch flow: probe the target, connect to a tmuxtogo already running
 // there or start one (resolve, deploy, set up the session), and supervise it.
 // Run is the whole of it; Login is --login. Both reach the target, the person
 // and the machine only through Deps.
@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"webtmux/pkg/launch/ladder"
-	"webtmux/pkg/launchauth"
+	"tmuxtogo/pkg/launch/ladder"
+	"tmuxtogo/pkg/launchauth"
 )
 
 // Deps is what Run and Login need besides the options: how to reach the
@@ -43,9 +43,9 @@ type Deps struct {
 	// goroutines and must not block.
 	State func(kind, detail string)
 	// Advise words the advice that follows some messages — how to sign in
-	// again, pick another session, start the launcher's own webtmux — in the
+	// again, pick another session, start the launcher's own tmuxtogo — in the
 	// front-end's own terms; "" leaves it out (see Advice). nil is
-	// CommandLineAdvice, which names webtmux-launch and its flags.
+	// CommandLineAdvice, which names tmuxtogo-launch and its flags.
 	Advise func(a Advice, arg string) string
 	// AfterProbe, if set, is called once the target has been probed and before
 	// the browser opens: the place for an optional question about the machine
@@ -59,18 +59,18 @@ type Deps struct {
 	// desktop, whose browser page has no bridge.
 	Ladder *LadderHost
 	// AdoptToken, if set, is the token the launcher requires on /_launcher/
-	// when it adopts a webtmux that is already running (no launch key of its
+	// when it adopts a tmuxtogo that is already running (no launch key of its
 	// own then, so otherwise it refuses every such request). It is for a
 	// front-end that shows the page itself and hands it the same token
-	// directly, never through webtmux or tmux (the iPhone app: a fresh secret
+	// directly, never through tmuxtogo or tmux (the iPhone app: a fresh secret
 	// per Start, given to its own web view). "" (the desktop) has the
 	// launcher mint one and add it, as a URL fragment, to the page it opens. Launch mode ignores it: the
-	// launch key's token, which webtmux serves its signed-in page, applies.
+	// launch key's token, which tmuxtogo serves its signed-in page, applies.
 	AdoptToken string
 	// PageSockets turns on the launcher socket and the desktop's rung 4,
 	// "page-sockets" (pages.go, README § Launcher socket): the browser page
 	// opens a WebSocket to the launcher itself and becomes the ladder's rung,
-	// so its sockets recover on the ladder's one back-off. webtmux-launch sets
+	// so its sockets recover on the ladder's one back-off. tmuxtogo-launch sets
 	// it. It is off whenever Ladder is set (the app's page rungs 4–6 own its
 	// pages, and its launcher never serves the launcher socket), in local mode
 	// (no front) and in adopt mode (no launch key to sign the page in with).
@@ -97,7 +97,7 @@ type LadderHost struct {
 	Log func(string)
 }
 
-// Run launches webtmux on the target, or connects to one already running
+// Run launches tmuxtogo on the target, or connects to one already running
 // there, and keeps it reachable until ctx ends. It returns nil when ctx ends
 // once the supervisor runs. Ending ctx earlier interrupts the step in progress
 // — a command on the target, or a download, which is abandoned at once and
@@ -140,7 +140,7 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 	if cfg.host == "" {
 		cfg.host = targetHost(ssh.Target())
 	}
-	// local: no tunnel, so webtmux listens on TCP.
+	// local: no tunnel, so tmuxtogo listens on TCP.
 	cfg.local = ssh.Local()
 	// Close the setup mux on exit rather than leaving it to ControlPersist.
 	defer ssh.Shutdown(context.Background())
@@ -191,7 +191,7 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 		return err
 	}
 
-	// --- steps 1 and 2: an already-running webtmux wins, and several means ask.
+	// --- steps 1 and 2: an already-running tmuxtogo wins, and several means ask.
 	//
 	// Adoption is triggered purely by "an instance is already running" — never
 	// by detecting a durability problem, which is orthogonal and only changes
@@ -217,7 +217,7 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 		}
 	}
 	if o.adoptOnly {
-		return fmt.Errorf("no webtmux is running on %s and --adopt-only was given", o.target)
+		return fmt.Errorf("no tmuxtogo is running on %s and --adopt-only was given", o.target)
 	}
 
 	// --- step 3: nothing running, so decide which tmux session to attach to.
@@ -244,7 +244,7 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 	// --- step 4: and only now does a binary matter.
 	switch {
 	case ssh.Local():
-		// One port: the one webtmux listens on IS the browser's.
+		// One port: the one tmuxtogo listens on IS the browser's.
 		cfg.useRemotePort(cfg.LocalPort)
 	case o.remotePort > 0:
 		cfg.useRemotePort(o.remotePort)
@@ -268,14 +268,14 @@ func (d *Deps) check() error {
 
 // resolveBinary is step 4: what should the remote command actually exec?
 //
-// Reusing a webtmux already on the target is checked FIRST because it is both
+// Reusing a tmuxtogo already on the target is checked FIRST because it is both
 // the cheapest outcome (no transfer, no download, no local read) and the one the
-// user is most likely to have arranged deliberately by installing webtmux there.
+// user is most likely to have arranged deliberately by installing tmuxtogo there.
 // It is gated on the version matching what this launcher expects — an unknown
 // build is not a saving, it is a debugging session six months from now.
 func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state stateFunc, adv advisor, p *probe, own []instance) (*deployment, error) {
 	out := ui.Out()
-	// A webtmux this front-end started earlier for this target (own.go): the
+	// A tmuxtogo this front-end started earlier for this target (own.go): the
 	// binary it ran again, or the wanted build when that one is newer.
 	updating := false
 	if len(own) > 0 && !o.forceCopy {
@@ -299,15 +299,15 @@ func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env En
 		}
 		d, why := decideOwn(prev, digest, built)
 		if d != ownUpdate && !ownBinaryUsable(p, prev) {
-			fmt.Fprintf(out, "the webtmux this app installed earlier (%s) is no longer on %s; installing %s\n", ownName(prev), ssh.Where(), wantedName(src, p.Platform, digest))
+			fmt.Fprintf(out, "the tmuxtogo this app installed earlier (%s) is no longer on %s; installing %s\n", ownName(prev), ssh.Where(), wantedName(src, p.Platform, digest))
 			d = ownUpdate
 		}
 		switch d {
 		case ownReuse, ownKeep:
 			if d == ownReuse {
-				fmt.Fprintf(out, "the webtmux this app installed earlier is running (pid %d, %s): %s, started again with this connection\n", prev.PID, ownName(prev), why)
+				fmt.Fprintf(out, "the tmuxtogo this app installed earlier is running (pid %d, %s): %s, started again with this connection\n", prev.PID, ownName(prev), why)
 			} else {
-				fmt.Fprintf(out, "the webtmux this app installed earlier is running (pid %d, %s): %s; started again with this connection\n", prev.PID, ownName(prev), why)
+				fmt.Fprintf(out, "the tmuxtogo this app installed earlier is running (pid %d, %s): %s; started again with this connection\n", prev.PID, ownName(prev), why)
 			}
 			dep := planDeploy(p, prev.ExeSHA)
 			dep.SkipBinary = true
@@ -317,38 +317,38 @@ func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env En
 			}
 			return dep, nil
 		default:
-			fmt.Fprintf(out, "updating the webtmux this app installed: %s → %s\n", ownName(prev), wantedName(src, p.Platform, digest))
+			fmt.Fprintf(out, "updating the tmuxtogo this app installed: %s → %s\n", ownName(prev), wantedName(src, p.Platform, digest))
 			updating = true
 		}
 	}
 	// A bundled build for this target replaces the release as what is wanted:
-	// a webtmux on the target's PATH is used only when it is that build.
+	// a tmuxtogo on the target's PATH is used only when it is that build.
 	var bundle *bundleSource
-	if o.webtmuxBundle != "" && o.webtmuxBinary == "" && o.webtmuxSource == "" && env.getenv(sourceEnv) == "" && DefaultSource == "" {
-		if b, err := loadBundle(o.webtmuxBundle); err == nil && b.has(p.Platform) {
+	if o.tmuxToGoBundle != "" && o.tmuxToGoBinary == "" && o.tmuxToGoSource == "" && env.getenv(sourceEnv) == "" && DefaultSource == "" {
+		if b, err := loadBundle(o.tmuxToGoBundle); err == nil && b.has(p.Platform) {
 			bundle = b
 		}
 	}
 	if updating {
 		// decided above: the wanted build, whatever is on PATH
 	} else if bundle != nil {
-		if !o.forceCopy && p.WebtmuxPath != "" && bundle.m.Version != "" && versionToken(p.WebtmuxVer) == bundle.m.Version {
+		if !o.forceCopy && p.TmuxToGoPath != "" && bundle.m.Version != "" && versionToken(p.TmuxToGoVer) == bundle.m.Version {
 			dep := planDeploy(p, "")
 			dep.SkipBinary = true
-			dep.BinaryPath = p.WebtmuxPath
-			fmt.Fprintf(out, "using the webtmux already on %s: %s (%s, the build bundled with this app)\n", ssh.Where(), p.WebtmuxPath, bundle.m.Version)
+			dep.BinaryPath = p.TmuxToGoPath
+			fmt.Fprintf(out, "using the tmuxtogo already on %s: %s (%s, the build bundled with this app)\n", ssh.Where(), p.TmuxToGoPath, bundle.m.Version)
 			return dep, nil
 		}
-	} else if !o.forceCopy && p.WebtmuxPath != "" && webtmuxVersionMatches(p.WebtmuxVer, o.webtmuxVersion) {
+	} else if !o.forceCopy && p.TmuxToGoPath != "" && tmuxToGoVersionMatches(p.TmuxToGoVer, o.tmuxToGoVersion) {
 		dep := planDeploy(p, "")
 		dep.SkipBinary = true
-		dep.BinaryPath = p.WebtmuxPath
-		fmt.Fprintf(out, "using the webtmux already on %s: %s (%s)\n", ssh.Where(), p.WebtmuxPath, versionToken(p.WebtmuxVer))
+		dep.BinaryPath = p.TmuxToGoPath
+		fmt.Fprintf(out, "using the tmuxtogo already on %s: %s (%s)\n", ssh.Where(), p.TmuxToGoPath, versionToken(p.TmuxToGoVer))
 		return dep, nil
 	}
-	if p.WebtmuxPath != "" && o.verbose {
+	if p.TmuxToGoPath != "" && o.verbose {
 		fmt.Fprintf(out, "target has %s (%s), which is not %s — fetching the expected build\n",
-			p.WebtmuxPath, versionToken(p.WebtmuxVer), o.webtmuxVersion)
+			p.TmuxToGoPath, versionToken(p.TmuxToGoVer), o.tmuxToGoVersion)
 	}
 
 	src, why, err := resolveSourceIn(o, env, adv)
@@ -362,8 +362,8 @@ func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env En
 	case *bundleSource:
 		fmt.Fprintf(out, "installing %s\n", b.describe(p.Platform))
 	case *releaseSource:
-		if o.webtmuxBundle != "" {
-			fmt.Fprintf(out, "%s: downloading webtmux %s from GitHub\n", strings.TrimSuffix(why, "; GitHub release"), o.webtmuxVersion)
+		if o.tmuxToGoBundle != "" {
+			fmt.Fprintf(out, "%s: downloading tmuxtogo %s from GitHub\n", strings.TrimSuffix(why, "; GitHub release"), o.tmuxToGoVersion)
 		}
 	}
 	digest, err := src.Digest(ctx, p.Platform)
@@ -374,7 +374,7 @@ func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env En
 	if w := staleSourceWarning(src, p.Platform); w != "" {
 		fmt.Fprintln(out, w)
 	}
-	// --webtmux-binary cannot check the file matches the target's platform, so
+	// --tmuxtogo-binary cannot check the file matches the target's platform, so
 	// a mismatch would surface as a bare "Exec format error" after a full
 	// transfer. Catch it locally, naming both architectures.
 	if fs, ok := src.(*fileSource); ok {
@@ -429,7 +429,7 @@ func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env En
 }
 
 // launch is the primary path: the launcher works on a machine that has never
-// seen webtmux — no config, no pre-deployed binary, no systemd unit.
+// seen tmuxtogo — no config, no pre-deployed binary, no systemd unit.
 func launch(ctx context.Context, o *Options, ssh, setup Transport, ui UI, env Env, state stateFunc, adv advisor, p *probe, cfg *targetConfig, session string) error {
 	out := ui.Out()
 	own := ownInstances(p.Instances, cfg.AuthKey)
@@ -437,7 +437,7 @@ func launch(ctx context.Context, o *Options, ssh, setup Transport, ui UI, env En
 	if err != nil {
 		return err
 	}
-	// The webtmux this front-end started for this target earlier (own.go) is
+	// The tmuxtogo this front-end started for this target earlier (own.go) is
 	// stopped now, at connect time, so its socket or port is free for the one
 	// tied to this connection. Nobody else had a page on it.
 	if len(own) > 0 {
@@ -445,13 +445,13 @@ func launch(ctx context.Context, o *Options, ssh, setup Transport, ui UI, env En
 		for n, in := range own {
 			pids[n] = fmt.Sprint(in.PID)
 		}
-		fmt.Fprintf(out, "stopping the webtmux this app started earlier (pid %s)\n", strings.Join(pids, ", "))
+		fmt.Fprintf(out, "stopping the tmuxtogo this app started earlier (pid %s)\n", strings.Join(pids, ", "))
 		if _, errOut, err := setup.Run(ctx, stopOwnCommand(own, cfg.AuthKey)); err != nil {
-			return fmt.Errorf("stopping the webtmux this app started earlier: %v\n%s", err, strings.TrimSpace(errOut))
+			return fmt.Errorf("stopping the tmuxtogo this app started earlier: %v\n%s", err, strings.TrimSpace(errOut))
 		}
 	}
 
-	// Base session creation is its own one-shot command, run BEFORE webtmux
+	// Base session creation is its own one-shot command, run BEFORE tmuxtogo
 	// starts, so the session's durability never depends on anything the
 	// supervised process does.
 	if _, errOut, err := setup.Run(ctx, dep.setupCommand(p.TmuxPath, session)); err != nil {
@@ -492,7 +492,7 @@ func launch(ctx context.Context, o *Options, ssh, setup Transport, ui UI, env En
 			}
 			cfg.RemoteTCP = true
 			_ = cfg.save()
-			fmt.Fprintf(out, "\nthe target did not forward to webtmux's Unix socket (sshd AllowStreamLocalForwarding?);\n"+
+			fmt.Fprintf(out, "\nthe target did not forward to tmuxtogo's Unix socket (sshd AllowStreamLocalForwarding?);\n"+
 				"falling back to 127.0.0.1:%d on the target — its other local users can reach that port, but still\n"+
 				"need this browser's sign-in. Saved in %s (delete remote_tcp there to retry the socket).\n", cfg.RemotePort, cfg.path)
 			return true
@@ -525,12 +525,12 @@ func launch(ctx context.Context, o *Options, ssh, setup Transport, ui UI, env En
 	fmt.Fprintf(out, "run: %s\n", displayCommand(dep, cfg, o))
 	if ssh.Local() {
 		fmt.Fprintf(out, "     started by this launcher and stopped when it exits — tmux and its sessions keep running\n")
-		fmt.Fprintf(out, "     webtmux's log on this machine: %s\n", logPath)
-		fmt.Fprintln(out, directLine(cfg.LocalPort, "if it stops answering, the launcher starts webtmux again"))
+		fmt.Fprintf(out, "     tmuxtogo's log on this machine: %s\n", logPath)
+		fmt.Fprintln(out, directLine(cfg.LocalPort, "if it stops answering, the launcher starts tmuxtogo again"))
 	} else {
 		fmt.Fprintf(out, "     started by this launcher over SSH and stopped when it exits — tmux and its sessions keep running\n")
-		fmt.Fprintf(out, "     webtmux's log on the target: %s\n", logPath)
-		fmt.Fprintln(out, tunnelLine(cfg.LocalPort, cfg.forwardTo(dep), "if it drops, the launcher reconnects and starts webtmux again"))
+		fmt.Fprintf(out, "     tmuxtogo's log on the target: %s\n", logPath)
+		fmt.Fprintln(out, tunnelLine(cfg.LocalPort, cfg.forwardTo(dep), "if it drops, the launcher reconnects and starts tmuxtogo again"))
 	}
 	fmt.Fprintf(out, "url: %s\n", cfg.url())
 	fmt.Fprint(out, withAdvice(fmt.Sprintf("sign-in: a one-time login (valid %v) opens with the browser; the session then lasts %d days.\n",
@@ -539,7 +539,7 @@ func launch(ctx context.Context, o *Options, ssh, setup Transport, ui UI, env En
 	sup.host = env.ladder
 	if k, err := launchauth.ParseKey(cfg.AuthKey); err == nil {
 		// The /_launcher/ endpoints need the page socket token on the desktop
-		// and on the phone (item 106 security): webtmux serves it in config.js
+		// and on the phone (item 106 security): tmuxtogo serves it in config.js
 		// to signed-in pages only, so other apps and websites never have it.
 		sup.launchToken, sup.cookieName = k.PageSocketToken(), k.CookieName()
 		if env.pageSockets && env.ladder == nil && !ssh.Local() {
@@ -555,37 +555,37 @@ func launch(ctx context.Context, o *Options, ssh, setup Transport, ui UI, env En
 // forward and the remote process.
 //
 // It runs the ATTACH SCRIPT, not tmux directly (split-view depends on the
-// wrapper), and exports WEBTMUX_SESSION — without which
+// wrapper), and exports TMUXTOGO_SESSION — without which
 // server.detectTmuxSession() falls back to the literal "0", because it parses
 // -s/-t out of argv only when the command IS tmux, and a wrapper hides them.
 // The sidebar would then target a session that does not exist.
 //
-// WEBTMUX_SOCKET is deliberately left unset: empty means tmux's default socket,
+// TMUXTOGO_SOCKET is deliberately left unset: empty means tmux's default socket,
 // which is what a native install wants.
 //
-// --pass-headers is NOT passed. The server injects the Webtmux-Session header
+// --pass-headers is NOT passed. The server injects the TmuxToGo-Session header
 // itself (server/handlers.go), creating the header map when absent, so the
 // split-view channel works without it; the flag gates only client-supplied
 // request headers.
 //
 // The sign-in key is the first line of the command's stdin (the supervisor
 // writes it; see stdinLine), read by the shell builtin into a variable and
-// handed to webtmux in its environment. It is never in this string: sshd runs
+// handed to tmuxtogo in its environment. It is never in this string: sshd runs
 // the string as `sh -c <string>`, so anything in it — an environment
 // assignment included — is in `ps` for every user on the target.
 func remoteCommand(dep *deployment, cfg *targetConfig, session string, tmuxPath string, o *Options) string {
 	var b strings.Builder
 	// Put tmux's directory on PATH rather than threading its absolute path
-	// through. The attach script calls bare `tmux`, and so does webtmux's own
+	// through. The attach script calls bare `tmux`, and so does tmuxtogo's own
 	// layout controller (pkg/tmux: exec.Command("tmux", …)) — and the remote
 	// command runs in a non-interactive shell whose PATH never saw the user's rc
 	// files. One PATH prefix fixes both without either of them knowing.
 	if dir := path.Dir(tmuxPath); tmuxPath != "" && dir != "." && dir != "/" {
 		fmt.Fprintf(&b, "PATH=%s:$PATH ", ShellQuote(dir))
 	}
-	fmt.Fprintf(&b, "WEBTMUX_SESSION=%s %s=\"$wtk\" ", ShellQuote(session), launchauth.EnvVar)
-	b.WriteString(strings.Join(quoteAll(webtmuxArgs(dep, cfg, o)), " "))
-	prelude := "IFS= read -r wtk || exit 1; "
+	fmt.Fprintf(&b, "TMUXTOGO_SESSION=%s %s=\"$ttgk\" ", ShellQuote(session), launchauth.EnvVar)
+	b.WriteString(strings.Join(quoteAll(tmuxToGoArgs(dep, cfg, o)), " "))
+	prelude := "IFS= read -r ttgk || exit 1; "
 	if sock := cfg.socketPath(dep); sock != "" {
 		dir := ShellQuote(path.Dir(sock))
 		prelude += "mkdir -p " + dir + " && chmod 700 " + dir + " || exit 1; "
@@ -593,9 +593,9 @@ func remoteCommand(dep *deployment, cfg *targetConfig, session string, tmuxPath 
 	return prelude + tieToConnection(b.String(), dep.logPath(cfg.RemotePort), launchRun)
 }
 
-// webtmuxArgs is the webtmux invocation: the binary, its flags, the attach
+// tmuxToGoArgs is the tmuxtogo invocation: the binary, its flags, the attach
 // script and the user's trailing tmux arguments.
-func webtmuxArgs(dep *deployment, cfg *targetConfig, o *Options) []string {
+func tmuxToGoArgs(dep *deployment, cfg *targetConfig, o *Options) []string {
 	parts := []string{dep.BinaryPath, "-w", "--launcher-auth"}
 	if sock := cfg.socketPath(dep); sock != "" {
 		parts = append(parts, "--unix-socket", sock)
@@ -614,7 +614,7 @@ func quoteAll(args []string) []string {
 	return out
 }
 
-// launchRun names this launcher process to the webtmux instances it starts, so a
+// launchRun names this launcher process to the tmuxtogo instances it starts, so a
 // reconnect can tell its own leftover from anyone else's — see tieToConnection.
 var launchRun = newLaunchRun()
 
@@ -626,11 +626,11 @@ func newLaunchRun() string {
 	return hex.EncodeToString(b[:])
 }
 
-// displayCommand is the webtmux invocation as the user should read it: the
+// displayCommand is the tmuxtogo invocation as the user should read it: the
 // binary and its arguments, without the environment plumbing and the
 // connection-tying wrapper around it. There is no credential in it to hide.
 func displayCommand(dep *deployment, cfg *targetConfig, o *Options) string {
-	return strings.Join(webtmuxArgs(dep, cfg, o), " ")
+	return strings.Join(tmuxToGoArgs(dep, cfg, o), " ")
 }
 
 // loginTargetArg is how to name this target to --login (AdviceSignInAgain's
@@ -642,7 +642,7 @@ func loginTargetArg(o *Options) string {
 	return ShellQuote(o.target)
 }
 
-// tunnelLine says how the browser reaches webtmux and what keeps that working.
+// tunnelLine says how the browser reaches tmuxtogo and what keeps that working.
 func tunnelLine(local int, remote string, onDrop string) string {
 	return fmt.Sprintf("tunnel: 127.0.0.1:%d on this machine -> %s on the target, over its own SSH connection;\n"+
 		"        checked every %ds — %s", local, remote, int(defaultHealthEvery.Seconds()), onDrop)
@@ -654,11 +654,11 @@ func directLine(port int, onDrop string) string {
 		"        checked every %ds — %s", port, int(defaultHealthEvery.Seconds()), onDrop)
 }
 
-// tieToConnection is what actually makes webtmux disposable.
+// tieToConnection is what actually makes tmuxtogo disposable.
 //
-// The obvious `ssh host 'exec webtmux …'` does NOT die with the connection: for
+// The obvious `ssh host 'exec tmuxtogo …'` does NOT die with the connection: for
 // a session with no tty, sshd does not SIGHUP the remote command when the
-// client goes away — it only closes the channel. The remote webtmux would then
+// client goes away — it only closes the channel. The remote tmuxtogo would then
 // outlive every launcher exit, hold the remote port (so the next connection
 // cannot bind it), and defeat the entire disposable design. The symptom is
 // nasty precisely because it looks fine: the first launch works, and only the
@@ -667,18 +667,18 @@ func directLine(port int, onDrop string) string {
 // So the remote side watches its own stdin instead. The launcher hands ssh a
 // pipe it holds open and never writes to (see supervisor.run); stdin EOF
 // therefore means "the launcher is gone" — including when it was SIGKILLed and
-// could run no cleanup — and the wrapper kills webtmux. The reverse direction
-// matters too: if webtmux exits on its own (a port collision, say), `wait`
+// could run no cleanup — and the wrapper kills tmuxtogo. The reverse direction
+// matters too: if tmuxtogo exits on its own (a port collision, say), `wait`
 // returns and the whole command exits with its status rather than blocking on
 // the reader forever.
 // The `exec 3<&0` is load-bearing and non-obvious: POSIX says a shell with job
 // control disabled — which is every non-interactive remote shell — reassigns an
 // asynchronous list's stdin to /dev/null. Without saving the channel to fd 3
 // first, the backgrounded reader would read EOF from /dev/null instantly and
-// kill webtmux the moment it started. Backgrounding webtmux itself gets the same
+// kill tmuxtogo the moment it started. Backgrounding tmuxtogo itself gets the same
 // /dev/null treatment, which is what we want for it.
 //
-// webtmux's own output goes to logPath on the target, not back over the
+// tmuxtogo's own output goes to logPath on the target, not back over the
 // connection: it logs every request, which buried the launcher's own lines in
 // the console. When it exits non-zero the log's tail is replayed on stderr, so a
 // startup failure still reaches the user — and the supervisor's port-collision
@@ -686,17 +686,17 @@ func directLine(port int, onDrop string) string {
 //
 // The stdin watcher has a blind spot: after a network switch the old connection
 // is not closed, just unreachable, and sshd (with its default ClientAliveInterval
-// of 0) keeps that session — and so the webtmux inside it — alive indefinitely,
-// holding the port. The reconnect's webtmux then fails to bind, while the browser
+// of 0) keeps that session — and so the tmuxtogo inside it — alive indefinitely,
+// holding the port. The reconnect's tmuxtogo then fails to bind, while the browser
 // briefly reaches the OLD one through the new tunnel: a gear flickering blue and
 // red until the collision retry moves to another port. So each start records
 // "<run> <pid>" beside the log, and a later start from the SAME launcher run
-// kills the pid it finds there first. Only the same run: that webtmux is
+// kills the pid it finds there first. Only the same run: that tmuxtogo is
 // certainly an orphan, because this launcher killed the ssh that owned it before
-// reconnecting. Anyone else's webtmux — another launcher, another machine — is
+// reconnecting. Anyone else's tmuxtogo — another launcher, another machine — is
 // never touched; the args check guards against a recycled pid.
 //
-// The log is made private (0600, in a 0700 directory) before webtmux writes
+// The log is made private (0600, in a 0700 directory) before tmuxtogo writes
 // to it: the shell's redirect would otherwise create it under the default
 // umask, world-readable, and a log is where request paths and addresses go.
 func tieToConnection(cmd, logPath, run string) string {
@@ -715,7 +715,7 @@ func tieToConnection(cmd, logPath, run string) string {
 		"[ $ec -eq 0 ] || [ $ec -eq 143 ] || tail -n 20 " + log + " >&2; exit $ec"
 }
 
-// adopt connects to the webtmux that is already running. It skips deploy,
+// adopt connects to the tmuxtogo that is already running. It skips deploy,
 // session creation and launch entirely — the launcher's whole job becomes the
 // tunnel plus the browser, and teardown removes only our own tunnel. Getting
 // that backwards would destroy the very persistence the user set up.
@@ -729,12 +729,12 @@ func adopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state
 	}
 
 	if inst.Port == 0 {
-		return errors.New(withAdvice(fmt.Sprintf("could not read the running webtmux's port from /proc/%d/cmdline", inst.PID),
+		return errors.New(withAdvice(fmt.Sprintf("could not read the running tmuxtogo's port from /proc/%d/cmdline", inst.PID),
 			"\n(", adv.say(AdviceUnreadablePort, ""), ")"))
 	}
 	// The tunnel aims at the ADOPTED instance's port, for this run only. It is
-	// not written to cfg: RemotePort is the port the launcher's own webtmux
-	// uses, and saving an adopted one made the next launch start webtmux on,
+	// not written to cfg: RemotePort is the port the launcher's own tmuxtogo
+	// uses, and saving an adopted one made the next launch start tmuxtogo on,
 	// say, a container's 8090.
 	remotePort := inst.Port
 	localPort := cfg.LocalPort
@@ -745,7 +745,7 @@ func adopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state
 	if err := cfg.save(); err != nil {
 		fmt.Fprintf(ui.Err(), "warning: could not persist ports for %s: %v\n", o.target, err)
 	}
-	fmt.Fprintf(out, "run: nothing started — using the webtmux already running (pid %d), which keeps running after the launcher exits\n", inst.PID)
+	fmt.Fprintf(out, "run: nothing started — using the tmuxtogo already running (pid %d), which keeps running after the launcher exits\n", inst.PID)
 	if ssh.Local() {
 		fmt.Fprintln(out, directLine(localPort, "if it stops answering, the launcher says so and keeps checking"))
 	} else {
@@ -766,7 +766,7 @@ func adopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state
 		advise:       adv,
 		trafficEvery: trafficSetting(o.trafficEvery),
 		// nil remoteCmd => a bare `ssh -N -L …` forward on the tunnel's own
-		// connection. The adopted webtmux is the user's long-lived process and
+		// connection. The adopted tmuxtogo is the user's long-lived process and
 		// must outlive us, so nothing runs on the remote side at all.
 		remoteCmd: nil,
 	}
@@ -790,7 +790,7 @@ func adopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state
 const LaunchTokenFragmentKey = "wlt"
 
 // adoptLaunchToken is the one place that decides the token /_launcher/
-// requires when a webtmux is adopted (no launch key): the front-end's own
+// requires when a tmuxtogo is adopted (no launch key): the front-end's own
 // (Deps.AdoptToken, which it hands its page itself, so no fragment) or a fresh
 // 32-byte secret minted here, which comes back as a URL fragment for the
 // front-end to add to the page it opens. A failing random source leaves "":
@@ -807,7 +807,7 @@ func adoptLaunchToken(given string) (token, fragment string) {
 	return token, "#" + LaunchTokenFragmentKey + "=" + token
 }
 
-// compareRunningBuild says nothing when the adopted webtmux is the build this
+// compareRunningBuild says nothing when the adopted tmuxtogo is the build this
 // launcher would have started, and otherwise names both — the running one
 // always with a date. It is BEST EFFORT and never blocks adoption: adopting is
 // the cheap path, and a release that cannot be reached is no reason to fail on
@@ -832,7 +832,7 @@ func compareRunningBuild(ctx context.Context, o *Options, env Env, adv advisor, 
 		if s.sameCommit(inst.Build) {
 			return nil
 		}
-		wanted = "webtmux " + s.m.Version + " (the build bundled with this app)"
+		wanted = "tmuxtogo " + s.m.Version + " (the build bundled with this app)"
 	case *releaseSource:
 		want, ok := wantedBuild(s.version)
 		if !ok {
@@ -842,11 +842,11 @@ func compareRunningBuild(ctx context.Context, o *Options, env Env, adv advisor, 
 			return nil
 		}
 		sameTag = isTag(want.Version) && want.Version == inst.Build.Version
-		wanted = "webtmux " + want.name(sameTag)
+		wanted = "tmuxtogo " + want.name(sameTag)
 	case nil:
 		return nil
 	default:
-		wanted = "the webtmux at " + src.Location(p.Platform)
+		wanted = "the tmuxtogo at " + src.Location(p.Platform)
 		if digest != "" {
 			wanted += " (sha " + short12(digest) + ")"
 		}
@@ -858,7 +858,7 @@ func compareRunningBuild(ctx context.Context, o *Options, env Env, adv advisor, 
 	return versionMismatchNote(wanted, runningLine(inst.Build, sameTag, released, inst.ExeMTime), inst, where, adv)
 }
 
-// Login signs a browser in to the webtmux a running launcher started, with the
+// Login signs a browser in to the tmuxtogo a running launcher started, with the
 // key saved under d.ConfigKey; what names the target in messages. It needs
 // only d.UI, d.Env and d.Advise: no transport, no probe.
 func Login(o *Options, d Deps, what string) error {

@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-// upstream is webtmux behind the forward: an http.Server that counts its
+// upstream is tmuxtogo behind the forward: an http.Server that counts its
 // connections and records what reached it.
 type upstream struct {
 	l     net.Listener
@@ -116,13 +116,13 @@ func roundTrip(t *testing.T, c net.Conn, br *bufio.Reader, raw string) (*http.Re
 	return resp, string(b)
 }
 
-// One keep-alive connection carries webtmux requests and launcher requests in
-// any order: the launcher answers its own, webtmux gets the rest over one
+// One keep-alive connection carries tmuxtogo requests and launcher requests in
+// any order: the launcher answers its own, tmuxtogo gets the rest over one
 // upstream connection, Host and target untouched, and the connection stays up.
-func TestHTTPFrontKeepAliveMixesLauncherAndWebtmux(t *testing.T) {
+func TestHTTPFrontKeepAliveMixesLauncherAndTmuxToGo(t *testing.T) {
 	u := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
-		fmt.Fprintf(w, "webtmux %s %s %d", r.Method, r.URL.Path, len(b))
+		fmt.Fprintf(w, "tmuxtogo %s %s %d", r.Method, r.URL.Path, len(b))
 	})
 	s, addr, _ := frontFor(t, u)
 	c, err := net.Dial("tcp", addr)
@@ -131,17 +131,17 @@ func TestHTTPFrontKeepAliveMixesLauncherAndWebtmux(t *testing.T) {
 	}
 	defer c.Close()
 	br := bufio.NewReader(c)
-	host := "Host: " + addr + "\r\nX-Webtmux-Launch-Token: " + testPageToken + "\r\n"
+	host := "Host: " + addr + "\r\nX-TmuxToGo-Launch-Token: " + testPageToken + "\r\n"
 
 	steps := []struct{ raw, want string }{
-		{"GET /index.html HTTP/1.1\r\n" + host + "\r\n", "webtmux GET /index.html 0"},
+		{"GET /index.html HTTP/1.1\r\n" + host + "\r\n", "tmuxtogo GET /index.html 0"},
 		{"GET /_launcher/services HTTP/1.1\r\n" + host + "\r\n", `"name":"grafana"`},
-		{"GET /js/a.js?v=1%2F2 HTTP/1.1\r\n" + host + "\r\n", "webtmux GET /js/a.js 0"},
+		{"GET /js/a.js?v=1%2F2 HTTP/1.1\r\n" + host + "\r\n", "tmuxtogo GET /js/a.js 0"},
 		{"GET /_launcher/ HTTP/1.1\r\n" + host + "\r\n", `{"launcher":true}`},
-		{"POST /api HTTP/1.1\r\n" + host + "Content-Length: 5\r\n\r\nhello", "webtmux POST /api 5"},
+		{"POST /api HTTP/1.1\r\n" + host + "Content-Length: 5\r\n\r\nhello", "tmuxtogo POST /api 5"},
 		{"GET /_launcher/nothing HTTP/1.1\r\n" + host + "\r\n", "404"},
 		{"POST /_launcher/services HTTP/1.1\r\n" + host + "Content-Length: 3\r\n\r\nabc", `"name":"grafana"`},
-		{"GET /last HTTP/1.1\r\n" + host + "\r\n", "webtmux GET /last 0"},
+		{"GET /last HTTP/1.1\r\n" + host + "\r\n", "tmuxtogo GET /last 0"},
 	}
 	for i, st := range steps {
 		resp, body := roundTrip(t, c, br, st.raw)
@@ -157,23 +157,23 @@ func TestHTTPFrontKeepAliveMixesLauncherAndWebtmux(t *testing.T) {
 		}
 	}
 	if n := u.conns.Load(); n != 1 {
-		t.Fatalf("webtmux saw %d connections for one browser connection, want 1", n)
+		t.Fatalf("tmuxtogo saw %d connections for one browser connection, want 1", n)
 	}
 	want := []string{
 		"GET /index.html " + addr, "GET /js/a.js?v=1%2F2 " + addr,
 		"POST /api " + addr, "GET /last " + addr,
 	}
 	if got := u.requests(); strings.Join(got, "|") != strings.Join(want, "|") {
-		t.Fatalf("webtmux saw %q, want %q", got, want)
+		t.Fatalf("tmuxtogo saw %q, want %q", got, want)
 	}
-	// Only webtmux's four exchanges are the browser's traffic.
+	// Only tmuxtogo's four exchanges are the browser's traffic.
 	waitFor(t, func() bool { return s.traffic.snap().requests == 4 })
 }
 
 // The ladder's listener check connects and closes without a byte: it neither
-// knocks nor reaches webtmux. A launcher request does not knock either; the
-// first request for webtmux does.
-func TestHTTPFrontKnocksOnlyForWebtmux(t *testing.T) {
+// knocks nor reaches tmuxtogo. A launcher request does not knock either; the
+// first request for tmuxtogo does.
+func TestHTTPFrontKnocksOnlyForTmuxToGo(t *testing.T) {
 	u := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {})
 	s, addr, ended := frontFor(t, u)
 
@@ -186,17 +186,17 @@ func TestHTTPFrontKnocksOnlyForWebtmux(t *testing.T) {
 	br := bufio.NewReader(c)
 	roundTrip(t, c, br, "GET /_launcher/services?t="+testPageToken+" HTTP/1.1\r\nHost: "+addr+"\r\n\r\n")
 	if len(s.kick) != 0 || u.conns.Load() != 0 {
-		t.Fatalf("knocks %d, webtmux connections %d before any webtmux request", len(s.kick), u.conns.Load())
+		t.Fatalf("knocks %d, tmuxtogo connections %d before any tmuxtogo request", len(s.kick), u.conns.Load())
 	}
 	roundTrip(t, c, br, "GET / HTTP/1.1\r\nHost: x\r\n\r\n")
 	roundTrip(t, c, br, "GET / HTTP/1.1\r\nHost: x\r\n\r\n")
 	if len(s.kick) != 1 {
-		t.Fatalf("knocks %d after two webtmux requests on one connection, want 1", len(s.kick))
+		t.Fatalf("knocks %d after two tmuxtogo requests on one connection, want 1", len(s.kick))
 	}
 }
 
 // A WebSocket handshake turns the connection into a byte pipe after the 101:
-// webtmux can speak first, and the browser's frames reach it unchanged.
+// tmuxtogo can speak first, and the browser's frames reach it unchanged.
 func TestHTTPFrontWebSocketUpgradePassesThrough(t *testing.T) {
 	gotKey := make(chan string, 1)
 	u := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
@@ -239,9 +239,9 @@ func TestHTTPFrontWebSocketUpgradePassesThrough(t *testing.T) {
 		t.Fatalf("handshake: %v %v", resp, err)
 	}
 	if k := <-gotKey; k != "k123 http://127.0.0.1:8090" {
-		t.Fatalf("webtmux saw key and origin %q", k)
+		t.Fatalf("tmuxtogo saw key and origin %q", k)
 	}
-	// webtmux speaks first, before the browser sends a byte.
+	// tmuxtogo speaks first, before the browser sends a byte.
 	push := make([]byte, 5)
 	if _, err := io.ReadFull(br, push); err != nil || string(push) != "push;" {
 		t.Fatalf("server push after the 101: %q %v", push, err)
@@ -338,7 +338,7 @@ func TestHTTPFrontLargeBodies(t *testing.T) {
 }
 
 // A browser that goes away mid-request is let go of: mid-head, mid-body, and
-// while webtmux is still working on the answer (webtmux hears the close).
+// while tmuxtogo is still working on the answer (tmuxtogo hears the close).
 func TestHTTPFrontClientClosesMidRequest(t *testing.T) {
 	bodyErr := make(chan error, 1)
 	gone := make(chan struct{}, 1)
@@ -374,15 +374,15 @@ func TestHTTPFrontClientClosesMidRequest(t *testing.T) {
 	select {
 	case err := <-bodyErr:
 		if err == nil {
-			t.Fatal("webtmux read a whole body the browser never sent")
+			t.Fatal("tmuxtogo read a whole body the browser never sent")
 		}
 	case <-time.After(3 * time.Second):
-		t.Fatal("webtmux's body read never ended")
+		t.Fatal("tmuxtogo's body read never ended")
 	}
 	select {
 	case <-gone:
 	case <-time.After(3 * time.Second):
-		t.Fatal("webtmux never heard that the browser went away")
+		t.Fatal("tmuxtogo never heard that the browser went away")
 	}
 }
 
@@ -437,7 +437,7 @@ func TestHTTPFrontPassesAnIdleUpstreamsHangUpOn(t *testing.T) {
 	}
 	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
 	if _, err := br.ReadByte(); !errors.Is(err, io.EOF) {
-		t.Fatalf("the browser did not see webtmux's hang-up: %v", err)
+		t.Fatalf("the browser did not see tmuxtogo's hang-up: %v", err)
 	}
 	c.Close()
 	waitFor(t, func() bool { return ended.Load() == 1 })
@@ -446,10 +446,10 @@ func TestHTTPFrontPassesAnIdleUpstreamsHangUpOn(t *testing.T) {
 	}
 }
 
-// Every byte webtmux gets is the browser's: header case, order, a missing
+// Every byte tmuxtogo gets is the browser's: header case, order, a missing
 // Host, odd spacing and chunk extensions are passed on untouched, and so is
 // every byte back.
-func TestHTTPFrontPassesWebtmuxBytesUnchanged(t *testing.T) {
+func TestHTTPFrontPassesTmuxToGoBytesUnchanged(t *testing.T) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -493,13 +493,13 @@ func TestHTTPFrontPassesWebtmuxBytesUnchanged(t *testing.T) {
 		t.Fatalf("back %q %v", back, err)
 	}
 	if b := <-got; string(b) != reqs {
-		t.Fatalf("webtmux got %q, want %q", b, reqs)
+		t.Fatalf("tmuxtogo got %q, want %q", b, reqs)
 	}
 }
 
 // The launcher answers only requests that name it on 127.0.0.1 or localhost
 // at the front's port (DNS rebinding), and, when it has a page socket token,
-// carry it; a refused request is a 403 that never reaches webtmux.
+// carry it; a refused request is a 403 that never reaches tmuxtogo.
 func TestHTTPFrontLauncherChecksHostAndSignIn(t *testing.T) {
 	u := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {})
 	s, addr, _ := frontFor(t, u)
@@ -515,7 +515,7 @@ func TestHTTPFrontLauncherChecksHostAndSignIn(t *testing.T) {
 		{"GET /_launcher/services HTTP/1.1\r\nHost: " + addr + "\r\n\r\n", 403},
 		{"GET /_launcher/services?t=wrong HTTP/1.1\r\nHost: " + addr + "\r\n\r\n", 403},
 		{"GET /_launcher/services?t=" + testPageToken + " HTTP/1.1\r\nHost: " + addr + "\r\n\r\n", 200},
-		{"GET /_launcher/services HTTP/1.1\r\nHost: localhost:" + port + "\r\nX-Webtmux-Launch-Token: " + testPageToken + "\r\n\r\n", 200},
+		{"GET /_launcher/services HTTP/1.1\r\nHost: localhost:" + port + "\r\nX-TmuxToGo-Launch-Token: " + testPageToken + "\r\n\r\n", 200},
 	}
 	c, err := net.Dial("tcp", addr)
 	if err != nil {
@@ -529,7 +529,7 @@ func TestHTTPFrontLauncherChecksHostAndSignIn(t *testing.T) {
 		}
 	}
 	if n := u.conns.Load(); n != 0 {
-		t.Fatalf("webtmux saw %d connections", n)
+		t.Fatalf("tmuxtogo saw %d connections", n)
 	}
 }
 
@@ -554,9 +554,9 @@ func TestHTTPFrontLauncherNeedsTheTokenWithoutPageHub(t *testing.T) {
 		{"/_launcher/services?t=", "", 403},
 		{"/_launcher/services?t=" + off, "", 403},
 		{"/_launcher/services?t=" + testPageToken + "x", "", 403},
-		{"/_launcher/services", "X-Webtmux-Launch-Token: " + off + "\r\n", 403},
+		{"/_launcher/services", "X-TmuxToGo-Launch-Token: " + off + "\r\n", 403},
 		{"/_launcher/services?t=" + testPageToken, "", 200},
-		{"/_launcher/", "X-Webtmux-Launch-Token: " + testPageToken + "\r\n", 200},
+		{"/_launcher/", "X-TmuxToGo-Launch-Token: " + testPageToken + "\r\n", 200},
 	} {
 		c, err := net.Dial("tcp", addr)
 		if err != nil {
@@ -598,12 +598,12 @@ func TestJudgeHead(t *testing.T) {
 		"GET /_launcher/":       verdictLauncher,
 		"GET /_launcher?x":      verdictLauncher,
 		"GET /_launcher ":       verdictLauncher,
-		"GET /_launchers":       verdictWebtmux,
-		"GET /t":                verdictWebtmux,
-		"GET /tmux/x/__lau":     verdictWebtmux,
+		"GET /_launchers":       verdictTmuxToGo,
+		"GET /t":                verdictTmuxToGo,
+		"GET /tmux/x/__lau":     verdictTmuxToGo,
 		"POST /_launcher/x":     verdictLauncher,
-		"GETGETGETGETGETGETGET": verdictWebtmux,
-		"GET\r\n":               verdictWebtmux,
+		"GETGETGETGETGETGETGET": verdictTmuxToGo,
+		"GET\r\n":               verdictTmuxToGo,
 	} {
 		if got := judgeHead([]byte(in)); got != want {
 			t.Errorf("judgeHead(%q) = %d, want %d", in, got, want)
@@ -662,7 +662,7 @@ func TestHTTPFrontHandoffGivesTheTokenOnlyToThePage(t *testing.T) {
 	s, addr, _ := frontFor(t, u)
 	s.handoff = true
 	_, port, _ := net.SplitHostPort(addr)
-	own := "GET /_launcher/handoff HTTP/1.1\r\nHost: " + addr + "\r\nSec-Fetch-Site: same-origin\r\nSec-Fetch-Dest: empty\r\nX-Webtmux-Handoff: 1\r\n"
+	own := "GET /_launcher/handoff HTTP/1.1\r\nHost: " + addr + "\r\nSec-Fetch-Site: same-origin\r\nSec-Fetch-Dest: empty\r\nX-TmuxToGo-Handoff: 1\r\n"
 	cases := []struct {
 		name, raw string
 		want      int
@@ -673,8 +673,8 @@ func TestHTTPFrontHandoffGivesTheTokenOnlyToThePage(t *testing.T) {
 		{"website", strings.Replace(own, "same-origin", "cross-site", 1) + "\r\n", 403},
 		{"another port's page", strings.Replace(own, "same-origin", "same-site", 1) + "\r\n", 403},
 		{"script tag", strings.Replace(own, "Dest: empty", "Dest: script", 1) + "\r\n", 403},
-		{"no Sec-Fetch (plain client)", "GET /_launcher/handoff HTTP/1.1\r\nHost: " + addr + "\r\nX-Webtmux-Handoff: 1\r\n\r\n", 403},
-		{"no handoff header", strings.Replace(own, "X-Webtmux-Handoff: 1\r\n", "", 1) + "\r\n", 403},
+		{"no Sec-Fetch (plain client)", "GET /_launcher/handoff HTTP/1.1\r\nHost: " + addr + "\r\nX-TmuxToGo-Handoff: 1\r\n\r\n", 403},
+		{"no handoff header", strings.Replace(own, "X-TmuxToGo-Handoff: 1\r\n", "", 1) + "\r\n", 403},
 		{"foreign Origin", own + "Origin: http://evil.example\r\n\r\n", 403},
 	}
 	c, err := net.Dial("tcp", addr)

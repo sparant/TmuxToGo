@@ -27,10 +27,10 @@ const NONE = { ...BELOW, cornerCover: undefined };
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 const CUTS = {
@@ -67,7 +67,7 @@ const look = (page) => page.evaluate(() => {
   return {
     cur: m.focusedUnit?.layout?.activeWindowId || null,
     attrs: [tb.hasAttribute('cover-left'), tb.hasAttribute('cover-right')],
-    coverX: tb.style.getPropertyValue('--wt-cover-x'),
+    coverX: tb.style.getPropertyValue('--ttg-cover-x'),
     vw: window.innerWidth,
     box: { left: box.left, right: box.right }, host: { top: host.top, bottom: host.bottom, right: host.right },
     appTop: app.top,

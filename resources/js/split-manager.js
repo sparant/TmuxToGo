@@ -34,7 +34,7 @@
 //      ENTRY stays (the tab comes back, in place, when the preview lets go); only
 //      the tab stands down. See recents-strip.js.
 //
-// One-sidebar illusion: there is a SINGLE <webtmux-sidebar> element, always in the
+// One-sidebar illusion: there is a SINGLE <tmuxtogo-sidebar> element, always in the
 // same spot, bound to whichever region is FOCUSED. Clicking a region's terminal
 // focuses it and the shared sidebar re-points to reflect/control that region.
 import { mayMove, ClosedHere, swapWhy } from './window-move.js';
@@ -188,11 +188,11 @@ export class SplitManager {
     // The single shared sidebar (last child of #app; its own CSS floats it at the
     // right — viewport-fixed in overlay/collapsed mode, or a 330px column in
     // side-by-side mode). Regions are inserted BEFORE it.
-    this.sidebar = document.createElement('webtmux-sidebar');
+    this.sidebar = document.createElement('tmuxtogo-sidebar');
     this.container.appendChild(this.sidebar);
 
     // The Exposé overlay (hidden until opened via Ctrl+Alt+F or the sidebar).
-    this.expose = document.createElement('webtmux-expose');
+    this.expose = document.createElement('tmuxtogo-expose');
     this.expose.cache = this.captureCache;
     this.expose.manager = this;
     this.container.appendChild(this.expose);
@@ -205,18 +205,18 @@ export class SplitManager {
 
     // The keyboard-shortcuts overlay (hidden until opened via Ctrl+Alt+K or the
     // sidebar's "Keyboard shortcuts" button — makes the hotkeys discoverable).
-    this.shortcuts = document.createElement('webtmux-shortcuts');
+    this.shortcuts = document.createElement('tmuxtogo-shortcuts');
     this.container.appendChild(this.shortcuts);
 
     // The ⌃⌥L switcher bar (components/mru-switcher.js): the recent windows as a row
     // of name boxes, opened by a second tap of L within one hold. See navigateMru.
-    this.mruSwitcher = document.createElement('webtmux-mru-switcher');
+    this.mruSwitcher = document.createElement('tmuxtogo-mru-switcher');
     this.mruSwitcher.addEventListener('mru-pick', (e) => this._commitMruSwitcher(e.detail.index));
     this.container.appendChild(this.mruSwitcher);
 
     // The split chooser (components/split-chooser.js, ⌃⌥V): the ways to split the
     // view, as boxes in the middle of the screen. See openSplitChooser.
-    this.splitChooser = document.createElement('webtmux-split-chooser');
+    this.splitChooser = document.createElement('tmuxtogo-split-chooser');
     this.splitChooser.addEventListener('split-pick', (e) => {
       const unit = this.splitAdd(e.detail.dir, { span: e.detail.span });
       unit?.terminal?.focus();
@@ -229,7 +229,7 @@ export class SplitManager {
     // event still reaches the handlers below — and it reads the live UI through this
     // manager, so it is created here, ahead of _installControls, and on <body> so no
     // panel's stacking can cover it. A tab's first connection shows it once.
-    this.help = document.createElement('webtmux-help');
+    this.help = document.createElement('tmuxtogo-help');
     this.help.manager = this;
     document.body.appendChild(this.help);
 
@@ -239,12 +239,12 @@ export class SplitManager {
     // button.
     // Reads from the same shared CaptureCache; any change to its set/hidden state
     // syncs the toolbar's preview buttons via onChange.
-    this.pip = document.createElement('webtmux-pip');
+    this.pip = document.createElement('tmuxtogo-pip');
     this.pip.cache = this.captureCache;
     this.pip.manager = this;
     this.pip.onChange = () => { this._refreshToolbar(); this._syncPreviewPins(); };
     // A window row's pin in the sidebar: in or out of the preview, any window.
-    window.addEventListener('webtmux-preview-pin', (e) => {
+    window.addEventListener('tmuxtogo-preview-pin', (e) => {
       const d = e.detail || {};
       if (!d.windowId) return;
       // A service (item 106) is pinned only where a launcher answers for it.
@@ -309,7 +309,7 @@ export class SplitManager {
     // terminal and the other terminal (other-terminal.js), and no way to make another.
     // Read from the host's init profile here, before the saved split is restored (which
     // then brings back no generic regions); the bridge keeps it current (setViewsCap).
-    this._viewsCap = this.hosted && globalThis.__webtmuxHostInit?.profile?.views === 'two';
+    this._viewsCap = this.hosted && globalThis.__tmuxToGoHostInit?.profile?.views === 'two';
     this._other = { ...INITIAL_OTHER, unit: null };
     this._split = new SplitPersistence(stateStore, viewSection(this.viewId));
     // A view page opened on a window handed to it (`?view=<id>&start=@N`: the other terminal
@@ -320,7 +320,7 @@ export class SplitManager {
     // Whose views keep out of each other's windows: one app instance's (the host's
     // instance id, profile `instance`); none for a plain browser, which is never refused a
     // window and refuses none (view-identity.js pageScope).
-    this.viewScope = pageScope({ hosted: this.hosted, instance: globalThis.__webtmuxHostInit?.profile?.instance });
+    this.viewScope = pageScope({ hosted: this.hosted, instance: globalThis.__tmuxToGoHostInit?.profile?.instance });
     // …except over a swap it has not followed yet (view-identity.js mergeOwnView).
     // The primary view's section too: its pages' edits are kept when another page's whole-blob
     // write replaced theirs at the same rev (the server keeps the first write of a rev).
@@ -363,7 +363,7 @@ export class SplitManager {
     // the preview, not on screen in any region. The strip's overflow arrow renders
     // them, and its click target is the first of them. Most recent first.
     this.overflowAlerts = [];
-    this.toolbar = document.createElement('webtmux-toolbar');
+    this.toolbar = document.createElement('tmuxtogo-toolbar');
     this.toolbar.manager = this;
     this.container.parentNode.insertBefore(this.toolbar, this.container);
     // Find in scrollback: one session, over whichever pane is focused. The
@@ -371,7 +371,7 @@ export class SplitManager {
     this._setupFind();
     this._setupMarks();
     // Keep the toolbar's toggle icon in sync with the sidebar's collapsed state.
-    window.addEventListener('webtmux-sidebar-collapsed', (e) => {
+    window.addEventListener('tmuxtogo-sidebar-collapsed', (e) => {
       this.toolbar.collapsed = !!e.detail?.collapsed;
     });
 
@@ -404,14 +404,14 @@ export class SplitManager {
   }
 
   // --- write authority ----------------------------------------------------------
-  // A webtmux started without `-w` refuses everything that would change tmux or
+  // A tmuxtogo started without `-w` refuses everything that would change tmux or
   // write a file (webtty/authority.go). The browser is told at connect; this is
   // what it does with the answer.
   //
   // Two halves, and both are needed. The `readonly` ATTRIBUTE on each overlay
   // greys its mutating controls out, so a viewer isn't hunting for the click that
   // works — nothing here is a security measure, the server already refused. And
-  // the shared StateStore is put in read-only mode: @wt_state is a tmux write, so
+  // the shared StateStore is put in read-only mode: @ttg_state is a tmux write, so
   // a viewer's UI arrangement stays in their own browser instead of being queued
   // forever against a server that will never accept it.
   applyWriteAuthority(permit) {
@@ -453,11 +453,11 @@ export class SplitManager {
   // controller's "refuse, don't guess" errors (TmuxError) — the two cases where an
   // action did nothing for a reason the user cannot see in the terminal.
   // A host that draws notices itself (bridge feature hostNotice, profile hostNotice) takes the
-  // text through the cancelable 'webtmux-host-notice' event, and the toolbar draws no line.
+  // text through the cancelable 'tmuxtogo-host-notice' event, and the toolbar draws no line.
   showNotice(text) {
     if (!text) return;
     try {
-      const ev = new CustomEvent('webtmux-host-notice', { cancelable: true, detail: { text: String(text) } });
+      const ev = new CustomEvent('tmuxtogo-host-notice', { cancelable: true, detail: { text: String(text) } });
       if (!globalThis.dispatchEvent(ev)) return;
     } catch { /* no host: the toolbar line */ }
     if (!this.toolbar) return;
@@ -557,7 +557,7 @@ export class SplitManager {
   _pasteToHost(text) {
     const win = globalThis;
     if (typeof win.dispatchEvent !== 'function' || typeof win.CustomEvent !== 'function') return false;
-    const ev = new win.CustomEvent('webtmux-host-paste', {
+    const ev = new win.CustomEvent('tmuxtogo-host-paste', {
       cancelable: true, detail: { text: typeof text === 'string' ? text : null },
     });
     win.dispatchEvent(ev);
@@ -701,8 +701,8 @@ export class SplitManager {
     // Back-reference so components bound to a unit (the shared sidebar) can reach
     // app-wide services — chiefly the one HoverPreview every switcher goes through.
     unit.manager = this;
-    // The shared StateStore writes @wt_state over the PRIMARY unit's ws (any ws
-    // works — @wt_state is server-global — but the primary is always present and
+    // The shared StateStore writes @ttg_state over the PRIMARY unit's ws (any ws
+    // works — @ttg_state is server-global — but the primary is always present and
     // console-synced). Its layout pushes carry the blob back; feed them in below.
     if (primary) stateStore.setSender((json) => unit.sendMessage(MSG.TmuxSetState, json));
     if (primary) commonStore.setSender((json) => unit.sendMessage(MSG.TmuxSetCommonState, json));
@@ -804,7 +804,7 @@ export class SplitManager {
   _newRegion(className = 'region') {
     const region = document.createElement('div');
     region.className = className;
-    const head = document.createElement('webtmux-region-head');
+    const head = document.createElement('tmuxtogo-region-head');
     head.manager = this;
     region.appendChild(head);
     this._watchHeadProximity(region, head);
@@ -1601,7 +1601,7 @@ export class SplitManager {
   // A pick of a window ANOTHER view shows. A window is shown in one view at a time, and
   // across app windows the page cannot move the focus there, so it does not show it
   // twice: it asks the host to bring that view forward (the cancelable window event
-  // 'webtmux-focus-view', which the host bridge answers by posting `focusView` when the
+  // 'tmuxtogo-focus-view', which the host bridge answers by posting `focusView` when the
   // host said it can — host-bridge.js), and without such a host refuses with a notice.
   // True when the pick was taken here (the caller does nothing more).
   //
@@ -1613,7 +1613,7 @@ export class SplitManager {
     if (this._swapWithView(id, unit)) return true;
     let handled = false;
     try {
-      const ev = new CustomEvent('webtmux-focus-view', { cancelable: true, detail: { view: this._otherViews.get(id), window: id } });
+      const ev = new CustomEvent('tmuxtogo-focus-view', { cancelable: true, detail: { view: this._otherViews.get(id), window: id } });
       handled = !globalThis.dispatchEvent(ev);
     } catch { handled = false; }
     if (!handled) this.showNotice(SHOWN_IN_OTHER_VIEW);
@@ -1803,7 +1803,7 @@ export class SplitManager {
     el = document.createElement('div');
     el.className = 'view-empty';
     el.style.cssText = 'position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;'
-      + 'justify-content:center;gap:12px;background:var(--wt-term-bg,#1e1e1e);color:var(--wt-term-fg,#ddd);font:15px var(--wt-ui-font);text-align:center;padding:16px';
+      + 'justify-content:center;gap:12px;background:var(--ttg-term-bg,#1e1e1e);color:var(--ttg-term-fg,#ddd);font:15px var(--ttg-ui-font);text-align:center;padding:16px';
     const text = document.createElement('div');
     text.textContent = 'Every window is shown in another view.';
     const btn = document.createElement('button');
@@ -2482,7 +2482,7 @@ export class SplitManager {
     this._marksChanged(false);
   }
 
-  // Marks used to live in the shared UI blob (@wt_state, section 'marks'): the
+  // Marks used to live in the shared UI blob (@ttg_state, section 'marks'): the
   // first page to connect to a server with none in tmux moves them across.
   _migrateLegacyMarks() {
     const legacy = stateStore.section('marks')?.list;
@@ -3182,7 +3182,7 @@ export class SplitManager {
       if (pane && pane !== this.focusedUnit) {
         // The pane is the navigation target; its hidden window is no visit.
         this.focusedUnit = pane;
-        window.webtmux = pane;
+        window.tmuxtogo = pane;
         this.sidebar.unit = pane;
         this._pushLayout(pane);
         this._refreshToolbar();
@@ -3200,7 +3200,7 @@ export class SplitManager {
     this.focusedUnit = unit;
     if (reaim) this._findFollowsFocus();
     // Compat shim: mobile-controls + any global shortcut target the focused unit.
-    window.webtmux = unit;
+    window.tmuxtogo = unit;
     // Re-point the single shared sidebar at the focused region and paint its state.
     this.sidebar.unit = unit;
     this._pushLayout(unit);
@@ -3256,7 +3256,7 @@ export class SplitManager {
   // region (so the one sidebar always reflects the focused window), and drive the
   // most-recently-used-window auto-pick for a freshly added region.
   _onUnitLayout(unit) {
-    // Shared visual state rides every layout push (layout.state === @wt_state). Feed
+    // Shared visual state rides every layout push (layout.state === @ttg_state). Feed
     // it from the primary unit only — the blob is identical across units, so one
     // authority avoids redundant applies. StateStore ignores echoes of our own write.
     // The serverStart half is the tmux SERVER's identity: it keys the browser's
@@ -3264,7 +3264,7 @@ export class SplitManager {
     // sequence restarts at 1) can't have a stale cached rev suppress the new
     // server's real blob. Absent from older servers => the legacy single key.
     // layout.stateFrom is set while this profile's own option is unset (the blob is the seed
-    // profile's or @wt_state): the store claims it by writing it to the own option once.
+    // profile's or @ttg_state): the store claims it by writing it to the own option once.
     const seq = unit.layout ? !!unit.layout.stateSeq : undefined;
     if (unit.primary) stateStore.load(unit.layout && unit.layout.state, unit.layout && unit.layout.serverStart, { from: unit.layout && unit.layout.stateFrom, seq });
     // …and what other views show, at once: the landings below (a view's first window,
@@ -4022,7 +4022,7 @@ export class SplitManager {
   // (noteAccess, removeRecent, reorderRecent, _pruneDeletedRecents) — so there is no
   // path that changes the strip without persisting it. Because that funnel also runs
   // on every 500ms layout push, the signature guard is what keeps this from writing
-  // (and bumping @wt_state's rev) 2x/second: only a real change schedules a write.
+  // (and bumping @ttg_state's rev) 2x/second: only a real change schedules a write.
   //
   // That funnel ALSO runs during construction (addUnit -> focus -> _refreshToolbar),
   // before _restoreRecents has read anything. RecentsPersistence.persist is inert
@@ -4169,7 +4169,7 @@ export class SplitManager {
     for (const e of this.recentItems) this.captureCache?.forgetAccessed(e.id);
     this.recentItems = [];
     // Persisted by _persistRecents inside the refresh. The empty list is a real change,
-    // so the signature guard lets it through to @wt_state — and every other browser on
+    // so the signature guard lets it through to @ttg_state — and every other browser on
     // this tmux server clears with us, which is what a shared strip has to mean.
     this._refreshToolbar();
   }
@@ -4416,7 +4416,7 @@ export class SplitManager {
   requestFind() {
     const win = globalThis;
     if (!this.hosted || typeof win.dispatchEvent !== 'function' || typeof win.CustomEvent !== 'function') return false;
-    const ev = new win.CustomEvent('webtmux-host-find-request', { cancelable: true });
+    const ev = new win.CustomEvent('tmuxtogo-host-find-request', { cancelable: true });
     win.dispatchEvent(ev);
     return ev.defaultPrevented;
   }
@@ -4434,7 +4434,7 @@ export class SplitManager {
   requestSwipe(dir, where) {
     const win = globalThis;
     if (!this.swipeEnabled || typeof win.dispatchEvent !== 'function' || typeof win.CustomEvent !== 'function') return false;
-    const ev = new win.CustomEvent('webtmux-host-swipe', { cancelable: true, detail: { dir, where } });
+    const ev = new win.CustomEvent('tmuxtogo-host-swipe', { cancelable: true, detail: { dir, where } });
     win.dispatchEvent(ev);
     return ev.defaultPrevented;
   }
@@ -4443,7 +4443,7 @@ export class SplitManager {
   requestRaiseKeyboard() {
     const win = globalThis;
     if (typeof win.dispatchEvent !== 'function' || typeof win.CustomEvent !== 'function') return false;
-    const ev = new win.CustomEvent('webtmux-host-raise-keyboard', { cancelable: true });
+    const ev = new win.CustomEvent('tmuxtogo-host-raise-keyboard', { cancelable: true });
     win.dispatchEvent(ev);
     return ev.defaultPrevented;
   }
@@ -4456,7 +4456,7 @@ export class SplitManager {
     const win = globalThis;
     if (!this.cursorTapEnabled || typeof win.dispatchEvent !== 'function' || typeof win.CustomEvent !== 'function') return false;
     const sx = Number(win.scrollX) || 0, sy = Number(win.scrollY) || 0;
-    const ev = new win.CustomEvent('webtmux-host-cursor-tap', { cancelable: true,
+    const ev = new win.CustomEvent('tmuxtogo-host-cursor-tap', { cancelable: true,
       detail: { x: Math.round((x + sx) * 10) / 10, y: Math.round((y + sy) * 10) / 10 } });
     win.dispatchEvent(ev);
     return ev.defaultPrevented;
@@ -4625,7 +4625,7 @@ export class SplitManager {
   // Settings > Applications (desktop). True when the screen is up.
   openApplications(key = null) {
     if (!this.applications) {
-      this.applications = document.createElement('webtmux-applications');
+      this.applications = document.createElement('tmuxtogo-applications');
       this.applications.manager = this;
       this.container.appendChild(this.applications);
     }
@@ -4672,7 +4672,7 @@ export class SplitManager {
   swipeStepped(unit) {
     const win = globalThis;
     if (unit !== this.focusedUnit || typeof win.dispatchEvent !== 'function' || typeof win.CustomEvent !== 'function') return;
-    win.dispatchEvent(new win.CustomEvent('webtmux-host-swipe-step'));
+    win.dispatchEvent(new win.CustomEvent('tmuxtogo-host-swipe-step'));
   }
 
   // Is the touch on a panel: inside the host's panel region (the other half of a split), on
@@ -4723,7 +4723,7 @@ export class SplitManager {
   _hostFindChanged() {
     const win = globalThis;
     if (!this._hostFindWired || typeof win.dispatchEvent !== 'function' || typeof win.Event !== 'function') return;
-    win.dispatchEvent(new win.Event('webtmux-host-find'));
+    win.dispatchEvent(new win.Event('tmuxtogo-host-find'));
   }
 
   hostFindOpen() {
@@ -4850,7 +4850,7 @@ export class SplitManager {
     for (const v of this._allViews()) v.setLook?.(look);
     // Everything else that draws a terminal (the preview tiles) follows this, and so
     // does a host's theme (host-bridge.js maps this event to themeChanged).
-    window.dispatchEvent(new CustomEvent('webtmux-look'));
+    window.dispatchEvent(new CustomEvent('tmuxtogo-look'));
     if (this.toolbar) {
       this.toolbar.termTheme = loadTheme();
       this.toolbar.themeRev = (this.toolbar.themeRev || 0) + 1;
@@ -5005,7 +5005,7 @@ export class SplitManager {
     const token = (this._scrollbackToken = (this._scrollbackToken || 0) + 1);
     this._setSaveStatus({ state: 'saving', text: fetchingText(DEFAULT_SAVE_SCOPE) });
     if (!u.sendScrollbackRequest(id, token)) {
-      failWith('Not connected to webtmux — nothing to read.');
+      failWith('Not connected to tmuxtogo — nothing to read.');
       return;
     }
     // A deep history takes a tmux fork and a big frame; a request that never
@@ -5144,9 +5144,9 @@ export class SplitManager {
     u.sendSaveInfoRequest(id, this.saveDir());
   }
 
-  // The save directory the user named when webtmux had none of its own (a
+  // The save directory the user named when tmuxtogo had none of its own (a
   // container that shares no directory with the machine tmux runs on — see
-  // save-target.js). Kept in the COMMON blob (@wt_common_state, every view profile) rather than per browser: it is a
+  // save-target.js). Kept in the COMMON blob (@ttg_common_state, every view profile) rather than per browser: it is a
   // fact about this deployment ("/workspace is the mounted one"), true for every
   // client on this tmux server, and worth answering once rather than per browser.
   saveDir() {
@@ -5237,7 +5237,7 @@ export class SplitManager {
         { credentials: 'same-origin' });
       probe = await res.json();
     } catch (err) {
-      this._setSaveStatus({ state: 'err', text: `Could not reach webtmux: ${err}` });
+      this._setSaveStatus({ state: 'err', text: `Could not reach tmuxtogo: ${err}` });
       return;
     }
     const banner = probeBanner(probe);
@@ -5300,7 +5300,7 @@ export class SplitManager {
       if (banner.state === 'ok' && this.toolbar) this.toolbar.clearUploadPick();
     };
     xhr.onerror = () => {
-      this._setSaveStatus({ state: 'err', text: 'The upload could not reach webtmux.' });
+      this._setSaveStatus({ state: 'err', text: 'The upload could not reach tmuxtogo.' });
     };
     xhr.send(body);
   }
@@ -5472,14 +5472,14 @@ export class SplitManager {
         if (!liveById.has(w.id)) liveById.set(w.id, w);
       }
     }
-    // Global @wt_working for EVERY window id, regardless of which session each region
+    // Global @ttg_working for EVERY window id, regardless of which session each region
     // is attached to. Each region's `layout.windows` only lists ITS OWN session, so a
     // window in another session (an `editors` tab while this region views `services`)
     // had no status and its dot flipped blank/stale as focus roamed. `allWorking` is
     // the server's `list-windows -a` snapshot (same on every layout); merge across
     // regions so it's populated even before the focused region's first layout arrives.
     const workingById = new Map();
-    // Same merge, for the two "how long" readings that ride alongside @wt_working —
+    // Same merge, for the two "how long" readings that ride alongside @ttg_working —
     // see stoplight.js workTip(). Kept as separate maps (not folded into workingById)
     // so a server too old to send them just omits the keys and every reader's
     // `.get(id)` returns undefined, which workTip already treats as "don't show it".
@@ -5564,7 +5564,7 @@ export class SplitManager {
         // (sameItem). (not while the focused pane's feed has a window outlined: that one is pending)
         active: tabActive(focusedItem, e, { feedHolds }),
         elsewhere: occupied.has(e.id),
-        // Self-reported work status from @wt_working: "1" working (green), "0" stopped
+        // Self-reported work status from @ttg_working: "1" working (green), "0" stopped
         // (red), "" unset (unfilled dot). Prefer the global map (correct across sessions)
         // and fall back to the focused region's per-session copy only if absent.
         working: workingById.has(e.id) ? workingById.get(e.id) : (live?.working || ''),
@@ -6039,7 +6039,7 @@ export class SplitManager {
   // captureCache.all('recent') alone, which meant the chord did NOTHING for the first
   // few seconds after a browser reload with the sidebar collapsed: nothing was
   // requesting captures, so there were no candidates to rank (the recency map itself
-  // reloads fine — it rides @wt_state). The candidate set is now the server-wide
+  // reloads fine — it rides @ttg_state). The candidate set is now the server-wide
   // window directory, which arrives with every layout push whether or not anything is
   // capturing. See mru-order.js.
   //
@@ -6148,7 +6148,7 @@ export class SplitManager {
   // overlay, never in a plain browser.
   ensureLastUsedPanel() {
     if (!this.lastUsedPanel) {
-      const el = document.createElement('webtmux-last-used');
+      const el = document.createElement('tmuxtogo-last-used');
       el.cache = this.captureCache;
       el.manager = this;
       el.home = this.container;
@@ -6660,7 +6660,7 @@ export class SplitManager {
   // Recolor that same spinner when a region's socket drops or comes back.
   //
   // It goes on the SPINNER rather than in a banner because the spinner is already the
-  // one thing on screen that means "the tmux side is alive" — it ticks when webtmux
+  // one thing on screen that means "the tmux side is alive" — it ticks when tmuxtogo
   // talks to tmux, so a dead connection expresses itself as a spinner that simply
   // stops. That is indistinguishable from an idle one, which is the whole problem:
   // the panes keep showing their last painted screen, the window list keeps listing
@@ -7376,9 +7376,9 @@ export class SplitManager {
     }
     if (!this._otherPanel) {
       this._otherPanel = document.createElement('div');
-      this._otherPanel.id = 'wt-other-panel';
-      this._otherPanel.style.cssText = 'position:fixed;left:var(--wt-panel-x);top:var(--wt-panel-y);width:var(--wt-panel-w);'
-        + 'height:calc(var(--wt-panel-h) - var(--wt-panel-pad-bottom, 0px));z-index:21;display:flex;background:var(--term-bg);';
+      this._otherPanel.id = 'ttg-other-panel';
+      this._otherPanel.style.cssText = 'position:fixed;left:var(--ttg-panel-x);top:var(--ttg-panel-y);width:var(--ttg-panel-w);'
+        + 'height:calc(var(--ttg-panel-h) - var(--ttg-panel-pad-bottom, 0px));z-index:21;display:flex;background:var(--term-bg);';
       document.body.appendChild(this._otherPanel);
     }
     unit.region.style.flex = '1 1 0';
@@ -7408,7 +7408,7 @@ export class SplitManager {
 
   // The state the host sees changed (the installed bridge listens).
   _otherChanged() {
-    try { window.dispatchEvent(new CustomEvent('webtmux-other-terminal')); } catch { /* no DOM */ }
+    try { window.dispatchEvent(new CustomEvent('tmuxtogo-other-terminal')); } catch { /* no DOM */ }
   }
 
   // Two views at most: a saved or mirrored split restores only the main terminal's window.
@@ -7444,7 +7444,7 @@ export class SplitManager {
     while (el?.shadowRoot?.activeElement) { hosts.push(el.tagName); el = el.shadowRoot.activeElement; }
     if (!el || el === document.body) return false;
     if (el.classList?.contains('xterm-helper-textarea')) return false;
-    if (['WEBTMUX-SIDEBAR', 'WEBTMUX-COPY-SIDEBAR'].some((t) => t === el.tagName || hosts.includes(t))) return true;
+    if (['TMUXTOGO-SIDEBAR', 'TMUXTOGO-COPY-SIDEBAR'].some((t) => t === el.tagName || hosts.includes(t))) return true;
     return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable;
   }
 
@@ -7583,9 +7583,9 @@ export class SplitManager {
   _syncSplitClass() {
     this.container.classList.toggle('split-active', leaves(this.tree).length > 1);
     // Both terminals drawn with the other one OUTSIDE the tree (a book split's panel region,
-    // #wt-other-panel, a child of body): the focus frame shows there too (worklist item 216).
+    // #ttg-other-panel, a child of body): the focus frame shows there too (worklist item 216).
     // Only the frame: the views' heads, dividers and the rest of split-active stay as they are.
-    globalThis.document?.body?.classList.toggle('wt-two-drawn', !!this._otherPanel && !!this.tree && leaves(this.tree).length === 1);
+    globalThis.document?.body?.classList.toggle('ttg-two-drawn', !!this._otherPanel && !!this.tree && leaves(this.tree).length === 1);
   }
 
   // Draw the tree: one .split-node per split (a flex row or column), the .region
@@ -7787,7 +7787,7 @@ export class SplitManager {
     // Split-add has no unmodified tmux letter (tmux uses % / ", both need Shift), so
     // it keeps the intuitive Enter. Preview add ('i' = pIp, with ⇧ for a
     // floating corner box instead of the bar), preview hide/show ('h' = Hide) and
-    // remove-current-from-recents ('d' = Dismiss) are webtmux-only, so they keep their
+    // remove-current-from-recents ('d' = Dismiss) are tmuxtogo-only, so they keep their
     // own mnemonic letters.
     // stopPropagation keeps xterm from seeing them.
     window.addEventListener('keydown', (ev) => {

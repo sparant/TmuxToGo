@@ -25,12 +25,12 @@ function check(name, ok, detail = '') {
 // ---- reach-ins ---------------------------------------------------------------
 
 const unit = (fn, arg) => page.evaluate(([f, a]) => {
-  const u = window.splitManager?.focusedUnit || window.webtmux;
+  const u = window.splitManager?.focusedUnit || window.tmuxtogo;
   return eval(f)(u, a);
 }, [fn.toString(), arg]);
 
 const toolbar = (fn, arg) => page.evaluate(([f, a]) => {
-  const el = document.querySelector('webtmux-toolbar');
+  const el = document.querySelector('tmuxtogo-toolbar');
   return eval(f)(el, el.shadowRoot, a);
 }, [fn.toString(), arg]);
 
@@ -190,7 +190,7 @@ async function main() {
   // ---- 1. plain shell: nothing grabs the mouse, xterm selects natively --------
   // tmux's own `mouse on` reports the mouse even at a bare shell prompt, so what
   // counts as "nothing is grabbing it" depends on that option, not on the shell.
-  const TMUX_MOUSE = process.env.WT_TMUX_MOUSE === 'on';
+  const TMUX_MOUSE = process.env.TTG_TMUX_MOUSE === 'on';
   check('a bare shell tracks the mouse only if tmux itself does',
     (await tracking() === 'none') !== TMUX_MOUSE, `mouse=${TMUX_MOUSE ? 'on' : 'off'}, got ${await tracking()}`);
   await clearSel();
@@ -339,7 +339,7 @@ async function main() {
 
   // ---- 8. the choice is shared state, not a per-tab whim ---------------------
   // Checked the only way that proves it: reload and see whether the mode came back
-  // from tmux's @wt_state rather than resetting to the default.
+  // from tmux's @ttg_state rather than resetting to the default.
   await page.reload({ waitUntil: 'domcontentloaded' });
   await sleep(4000);
   check('the mode survives a reload (it rides the shared renderer pref)',

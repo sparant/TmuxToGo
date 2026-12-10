@@ -44,8 +44,8 @@ const PROFILE = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
   window.webkit = window.webkit || {};
-  window.webkit.messageHandlers = { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(m) } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit.messageHandlers = { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(m) } };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 // A finger made in the page.
 const fingerInit = () => {
@@ -190,7 +190,7 @@ async function run(name, type) {
     const home = (await until(page, any, { still: true })).cur;
     await page.evaluate(() => {
       const m = window.splitManager;
-      if (m.sidebar.collapsed) { if (window.webtmuxHost) window.webtmuxHost.command('toggleSidebar'); else m.sidebar.collapsed = false; }
+      if (m.sidebar.collapsed) { if (window.tmuxToGoHost) window.tmuxToGoHost.command('toggleSidebar'); else m.sidebar.collapsed = false; }
     });
     await until(page, (x) => !x.collapsed && x.list >= 0, { still: true });
     const sc = await sbScroller(page);
@@ -316,7 +316,7 @@ async function run(name, type) {
     }
 
     // ---- recents strip (horizontal) ----
-    await page.evaluate(() => { const m = window.splitManager; if (!m.sidebar.collapsed) { if (window.webtmuxHost) window.webtmuxHost.command('toggleSidebar'); else m.sidebar.collapsed = true; } });
+    await page.evaluate(() => { const m = window.splitManager; if (!m.sidebar.collapsed) { if (window.tmuxToGoHost) window.tmuxToGoHost.command('toggleSidebar'); else m.sidebar.collapsed = true; } });
     await until(page, (x) => x.collapsed, { still: true });
     const strip = await page.evaluate(() => {
       const t = window.splitManager.toolbar;

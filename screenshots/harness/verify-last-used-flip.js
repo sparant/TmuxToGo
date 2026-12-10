@@ -3,7 +3,7 @@
 // the timing kept by this driver as the app keeps it (taps 300 ms apart inside its
 // multi-tap window, a 600 ms pause, then the commit).
 //
-// A fake native host (window.webkit.messageHandlers.webtmuxHost, recording every
+// A fake native host (window.webkit.messageHandlers.tmuxToGoHost, recording every
 // message) and the closed phone's profile (recents only, all four controls hosted, no
 // region), 382×678 with touch. Four windows are visited first in a known order:
 // editor, build, server, tests (newest last).
@@ -58,10 +58,10 @@ const WINDOW = 600;
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push({ at: performance.now(), m: JSON.parse(JSON.stringify(m)) }),
   } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
 const msgs = (page) => page.evaluate(() => window.__hostMsgs || []);
 const lastState = async (page) => {
@@ -79,7 +79,7 @@ async function stateUntil(page, pred, ms = 4000) {
   }
   return s;
 }
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
 const step = (page, args) => cmd(page, 'lastUsedStep', args);
 
 async function main() {
@@ -373,7 +373,7 @@ async function main() {
 
   // 10. a panel region: no picker step; the flip works
   {
-    await page.evaluate(() => window.webtmuxHost.setProfile({ ...window.__webtmuxHostInit.profile, panelRegion: { x: 0, y: 400, width: 382, height: 278 } }));
+    await page.evaluate(() => window.tmuxToGoHost.setProfile({ ...window.__tmuxToGoHostInit.profile, panelRegion: { x: 0, y: 400, width: 382, height: 278 } }));
     await sleep(1200);
     const before = nameOf(await active());
     const ok1 = await step(page, { back: 1 });

@@ -13,7 +13,7 @@ package launch
 // So the launcher listens on the browser's port itself and passes each
 // connection, byte for byte, to the ssh forward on a private port of its own.
 // Nothing is rewritten: Host and Origin still name the browser's port, so
-// webtmux's DNS-rebinding and WebSocket origin checks, and the sign-in cookie,
+// tmuxtogo's DNS-rebinding and WebSocket origin checks, and the sign-in cookie,
 // see exactly what they saw before. A connection arriving is the signal:
 //   - mid-backoff, the wait is cut short and the tunnel reconnects now;
 //   - with the tunnel up, the forward is health-checked now, and a dead one is
@@ -36,7 +36,7 @@ package launch
 // no launcher socket (the app's launcher, adopt mode) nothing is routed here
 // and every connection is piped and knocks, as before.
 //
-// Local mode keeps its direct bind: webtmux is the listener there, there is
+// Local mode keeps its direct bind: tmuxtogo is the listener there, there is
 // no tunnel to go stale, and nothing to put in between.
 
 import (
@@ -49,7 +49,7 @@ import (
 	"sync"
 	"time"
 
-	"webtmux/pkg/launch/ladder"
+	"tmuxtogo/pkg/launch/ladder"
 )
 
 const (
@@ -199,8 +199,8 @@ func (s *supervisor) frontConn(ctx context.Context, c net.Conn) {
 		return
 	case routePipe:
 		// Request by request (front_http.go, item 106): /_launcher/ answered
-		// here on any request, the rest to webtmux; the first request for
-		// webtmux knocks.
+		// here on any request, the rest to tmuxtogo; the first request for
+		// tmuxtogo knocks.
 		s.serveBrowser(ctx, c, buf[:n])
 		return
 	}

@@ -27,8 +27,8 @@ const el = (tag) => (fn, arg) => page.evaluate(([t, f, a]) => {
   const n = document.querySelector(t);
   return eval(f)(n, n.shadowRoot, a);
 }, [tag, fn.toString(), arg]);
-const sidebar = el('webtmux-sidebar');
-const pip = el('webtmux-pip');
+const sidebar = el('tmuxtogo-sidebar');
+const pip = el('tmuxtogo-pip');
 const inPreview = () => pip((n) => n._wins.map((w) => w.windowId));
 
 // Every window row: id, whether its pin is drawn and "on", and boxes.

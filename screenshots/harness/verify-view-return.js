@@ -41,10 +41,10 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 59
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.__tmuxToGoHostInit = { v: 1, profile };
   // A visibility the driver can set (a hidden kept web view, then shown again).
   window.__vis = 'visible';
   Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: () => window.__vis });

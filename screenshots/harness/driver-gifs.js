@@ -28,7 +28,7 @@ const chord = (key) => page.keyboard.press(`Control+Alt+${key}`);
 
 async function exposeState() {
   return page.evaluate(() => {
-    const el = document.querySelector('webtmux-expose');
+    const el = document.querySelector('tmuxtogo-expose');
     if (!el) return { open: false, filtering: false };
     const rr = el.shadowRoot || el;
     return { open: el.hasAttribute('open'), filtering: !!rr.querySelector('.head .filter') };
@@ -58,7 +58,7 @@ async function goTo(name) {
   await sleep(900);
 }
 
-const tabOf = (n) => page.locator('webtmux-toolbar').getByText(n, { exact: true }).first();
+const tabOf = (n) => page.locator('tmuxtogo-toolbar').getByText(n, { exact: true }).first();
 
 // Switch to a window by its recents tab — or, when the strip has no room for it
 // (it fits only three or four at this width, and which ones depends on what the
@@ -160,7 +160,7 @@ async function scene(browser, name, fn, cleanup) {
     await sleep(2500);
     // a fresh client starts with the sidebar expanded in hover-overlay mode;
     // scenes that want it open pose it themselves
-    await p.evaluate(() => { document.querySelector('webtmux-sidebar').collapsed = true; });
+    await p.evaluate(() => { document.querySelector('tmuxtogo-sidebar').collapsed = true; });
     await sleep(700);
     page = p;
     await fn();
@@ -179,7 +179,7 @@ async function scene(browser, name, fn, cleanup) {
 
 const clearLights = () => {
   for (const w of ['dev:build', 'dev:tests', 'dev:server', 'ops:htop', 'ops:logs', 'scratch:panes']) {
-    try { tmux(`set -w -t ${w} -u @wt_working`); } catch {}
+    try { tmux(`set -w -t ${w} -u @ttg_working`); } catch {}
   }
 };
 
@@ -209,7 +209,7 @@ const clearLights = () => {
     await chord('f');
     await sleep(2000);
     const grid = async (label) => {
-      const b = page.locator('webtmux-expose').getByText(label, { exact: true });
+      const b = page.locator('tmuxtogo-expose').getByText(label, { exact: true });
       await b.hover(); await sleep(500); await b.click(); await sleep(1800);
     };
     await grid('2×2');
@@ -303,7 +303,7 @@ const clearLights = () => {
       const m = window.splitManager;
       const mine = m.focusedUnit.layout?.activeWindowId;
       const shown = new Set(m.units.map((u) => u.layout?.activeWindowId));
-      const tabs = [...document.querySelector('webtmux-toolbar').shadowRoot.querySelectorAll('.rtab:not(.spare)')];
+      const tabs = [...document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelectorAll('.rtab:not(.spare)')];
       const rec = m.toolbar.recent || [];
       let i = rec.findIndex((e) => e.id !== mine && shown.has(e.id));
       if (i < 0) i = rec.findIndex((e) => e.id !== mine);
@@ -353,13 +353,13 @@ const clearLights = () => {
   // ---- -> click a row to commit
   await scene(browser, 'sidebar', async () => {
     await page.evaluate(() => {
-      const sb = document.querySelector('webtmux-sidebar');
+      const sb = document.querySelector('tmuxtogo-sidebar');
       sb.collapsed = true; sb.overlay = false; // start hidden, side-by-side pose
     });
     await sleep(800);
     await chord('w'); // toggle it open
     await sleep(1500);
-    const row = (n) => page.locator('webtmux-sidebar .window-tab', { hasText: n }).first();
+    const row = (n) => page.locator('tmuxtogo-sidebar .window-tab', { hasText: n }).first();
     await row('build').hover();
     await sleep(2000);   // live preview of build
     await row('server').hover();
@@ -374,7 +374,7 @@ const clearLights = () => {
     await sleep(2200);
   }, async () => {
     await page.evaluate(() => {
-      const sb = document.querySelector('webtmux-sidebar');
+      const sb = document.querySelector('tmuxtogo-sidebar');
       sb.collapsed = true; sb.overlay = true;
     });
     await sleep(600);
@@ -438,11 +438,11 @@ const clearLights = () => {
     await page.keyboard.press('Control+c');     // a SECOND buffer — the first is kept
     await sleep(1800);
 
-    const rows = page.locator('webtmux-sidebar .clipboard .buf');
+    const rows = page.locator('tmuxtogo-sidebar .clipboard .buf');
     // Hold the peek open by pointing at the clipboard's HEADING. Resting on a row
     // instead pops that row's hover hint, which is a panel-wide box that covers
     // the list — exactly the two rows this beat exists to show.
-    await page.locator('webtmux-sidebar h3.clip-h').hover();
+    await page.locator('tmuxtogo-sidebar h3.clip-h').hover();
     await sleep(1600);
     // The header has no pin switch any more (worklist 123): pin through the Closing setting.
     await page.evaluate(async () => (await import('/js/settings-registry.js')).settings.set('sidebar.pinned', 'pin'));
@@ -466,7 +466,7 @@ const clearLights = () => {
   }, async () => {
     try { tmux(`send-keys -t scratch:shell C-u`); } catch {}
     await page.evaluate(async () => {
-      const cs = document.querySelector('webtmux-sidebar');
+      const cs = document.querySelector('tmuxtogo-sidebar');
       if (cs.pinned) (await import('/js/settings-registry.js')).settings.set('sidebar.pinned', 'auto');   // pinned is SHARED state — don't leak it
       cs.collapsed = true;
     });
@@ -478,10 +478,10 @@ const clearLights = () => {
   await scene(browser, 'save-file', async () => {
     await goTo('server');
     // ⤓ is one of the tools folded behind ⋯.
-    const fold = page.locator('webtmux-toolbar').locator('.tbtn.fold');
+    const fold = page.locator('tmuxtogo-toolbar').locator('.tbtn.fold');
     await fold.hover(); await sleep(500);
     await fold.click(); await sleep(900);
-    const btn = page.locator('webtmux-toolbar').getByText('⤓').first();
+    const btn = page.locator('tmuxtogo-toolbar').getByText('⤓').first();
     await btn.hover(); await sleep(800);
     await btn.click();
     await sleep(2200);
@@ -502,7 +502,7 @@ const clearLights = () => {
     await page.waitForSelector('.xterm', { timeout: 30000 });
     await page.mouse.move(640, 700);
     await sleep(1200);
-    await page.evaluate(() => { document.querySelector('webtmux-sidebar').collapsed = true; });
+    await page.evaluate(() => { document.querySelector('tmuxtogo-sidebar').collapsed = true; });
     await sleep(4000); // watch the split + recents strip re-assemble
     await chord('x');
     await sleep(1200);
@@ -518,23 +518,23 @@ const clearLights = () => {
   await scene(browser, 'stoplights', async () => {
     clearLights();
     await page.evaluate(() => {
-      const sb = document.querySelector('webtmux-sidebar');
+      const sb = document.querySelector('tmuxtogo-sidebar');
       sb.collapsed = false; sb.overlay = false;
     });
     await sleep(1800);
-    tmux('set -w -t dev:build @wt_working 1');   // build goes green
-    tmux('set -w -t ops:htop @wt_working 1');    // htop goes green
-    tmux('set -w -t dev:tests @wt_working 1');   // tests goes green (tabless)
+    tmux('set -w -t dev:build @ttg_working 1');   // build goes green
+    tmux('set -w -t ops:htop @ttg_working 1');    // htop goes green
+    tmux('set -w -t dev:tests @ttg_working 1');   // tests goes green (tabless)
     await sleep(2400);
-    tmux('set -w -t ops:htop @wt_working 2');    // htop prompts -> amber, flashes
+    tmux('set -w -t ops:htop @ttg_working 2');    // htop prompts -> amber, flashes
     await sleep(2600);
-    tmux('set -w -t dev:tests @wt_working 0');   // tests drops to red -> attention arrow
+    tmux('set -w -t dev:tests @ttg_working 0');   // tests drops to red -> attention arrow
     await sleep(3200);
     await clickTab('htop', { hover: 900 });       // viewing htop stops its flash
     await sleep(3000);
   }, async () => {
     await page.evaluate(() => {
-      const sb = document.querySelector('webtmux-sidebar');
+      const sb = document.querySelector('tmuxtogo-sidebar');
       sb.collapsed = true; sb.overlay = true;
     });
     await sleep(600);
@@ -569,15 +569,15 @@ const clearLights = () => {
   });
 
   // ---- connection-spinner.gif (cropped to the top-left corner): the spinner ticks
-  // ---- while webtmux drives tmux, goes amber when tmux stops answering, red when
+  // ---- while tmuxtogo drives tmux, goes amber when tmux stops answering, red when
   // ---- the link is gone, and heals by itself when tmux answers again
   await scene(browser, 'connection-spinner', async () => {
     const say = async (label) => {
-      const r = await rectOf(page, 'webtmux-toolbar', '.spin');
+      const r = await rectOf(page, 'tmuxtogo-toolbar', '.spin');
       await annotate(page, [{ rect: r, label, anchor: 'start' }], { band: { y: 44, height: 110 } });
     };
     const mute = (on) => page.evaluate((on) => {
-      for (const u of window.webtmux.manager.units) {
+      for (const u of window.tmuxtogo.manager.units) {
         if (on) {
           u._realSend = u.ws.send.bind(u.ws); u._realOnMessage = u.ws.onmessage;
           u.ws.send = () => {}; u.ws.onmessage = () => {};
@@ -590,13 +590,13 @@ const clearLights = () => {
     // Label a state only once the spinner is really showing it.
     const until = async (cls) => {
       for (let i = 0; i < 80; i++) {
-        const c = await page.evaluate(() => document.querySelector('webtmux-toolbar')
+        const c = await page.evaluate(() => document.querySelector('tmuxtogo-toolbar')
           .shadowRoot.querySelector('.spin').className.replace('spin', '').trim());
         if (c === cls) return;
         await sleep(150);
       }
     };
-    await say('connected: ticks each time webtmux drives tmux');
+    await say('connected: ticks each time tmuxtogo drives tmux');
     await sleep(800);
     for (let i = 0; i < 4; i++) { await chord('n'); await sleep(700); }
     await sleep(800);
@@ -620,7 +620,7 @@ const clearLights = () => {
   // ---- tiles bigger, drag it back down, double-click to reset
   await scene(browser, 'preview-bar-resize', async () => {
     const grip = () => page.evaluate(() => {
-      const g = document.querySelector('webtmux-pip').shadowRoot.querySelector('.bar .grip');
+      const g = document.querySelector('tmuxtogo-pip').shadowRoot.querySelector('.bar .grip');
       if (!g) return null;
       const b = g.getBoundingClientRect();
       return { x: b.x + b.width / 2, y: b.y + b.height / 2 };

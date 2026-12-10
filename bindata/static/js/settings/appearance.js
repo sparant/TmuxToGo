@@ -133,7 +133,7 @@ export const appearanceGroup = Object.freeze({
         label: 'Prose text',
         help: "Draws sentences, such as answers and messages, in an easier-to-read font; tables, boxes, columns and code stay monospace so they line up. This is the master switch. Off: everything is monospace, whatever an application says. On: each application can choose for itself. Under Applications, open an application and set its text to Follow the Prose text switch or Always monospace; an application's own choice wins for that application. Copying is unchanged.",
         // The desktop's: the iPhone app has its own switch (the profile's proseText).
-        present: () => !globalThis.webtmuxHost,
+        present: () => !globalThis.tmuxToGoHost,
         kind: 'toggle',
         scope: 'device',
         read: () => (env.proseMode ?? proseMode).get() === 'smart',

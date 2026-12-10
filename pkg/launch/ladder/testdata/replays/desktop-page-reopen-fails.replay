@@ -1,5 +1,5 @@
 name: desktop-page-reopen-fails
-source: plan-desktop-page-recovery-225.md (webtmux-ios) Lane B, task B.4; WORKLIST item 225
+source: plan-desktop-page-recovery-225.md (tmuxtogo-ios) Lane B, task B.4; WORKLIST item 225
 break: page-rebuild-no-backoff
 why: a page whose reopen keeps failing while 1–3 pass must back off on the ladder's one back-off (1, 2, 4 … s), never loop tightly
 rungs: listener ssh remote page-sockets

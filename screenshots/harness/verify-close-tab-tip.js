@@ -17,21 +17,21 @@ const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, 
 
 // Hover the × of the tab at index i (shown on hover of the tab) and read the hint.
 async function closeTip(i) {
-  const r = await page.evaluate((k) => document.querySelector('webtmux-toolbar').shadowRoot
+  const r = await page.evaluate((k) => document.querySelector('tmuxtogo-toolbar').shadowRoot
     .querySelectorAll('.tab')[k].getBoundingClientRect().toJSON(), i);
   await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2, { steps: 3 });
   await sleep(300);
-  const c = await page.evaluate((k) => document.querySelector('webtmux-toolbar').shadowRoot
+  const c = await page.evaluate((k) => document.querySelector('tmuxtogo-toolbar').shadowRoot
     .querySelectorAll('.tab')[k].querySelector('.close').getBoundingClientRect().toJSON(), i);
   await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2, { steps: 3 });
   await sleep(1500);
   return page.evaluate(() => {
-    const t = [...document.querySelector('webtmux-toolbar').shadowRoot.querySelectorAll('*')]
+    const t = [...document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelectorAll('*')]
       .find((el) => el.textContent.startsWith('Remove this tab from Recent'));
     return t ? t.textContent : '';
   });
 }
-const tabs = () => page.evaluate(() => [...document.querySelector('webtmux-toolbar').shadowRoot.querySelectorAll('.tab')]
+const tabs = () => page.evaluate(() => [...document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelectorAll('.tab')]
   .map((t) => ({ name: t.querySelector('.wname')?.textContent.trim(), active: t.classList.contains('active') })));
 
 async function main() {

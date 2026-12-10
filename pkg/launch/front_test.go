@@ -102,7 +102,7 @@ func browserGet(s *supervisor, timeout time.Duration) (int, error) {
 }
 
 // The launcher's port carries the browser's traffic untouched — Host still
-// names the browser's port, which webtmux's Host and Origin checks rely on —
+// names the browser's port, which tmuxtogo's Host and Origin checks rely on —
 // and a healthy tunnel is never restarted for being used.
 func TestFrontPortPassesTrafficThroughUnchanged(t *testing.T) {
 	f := &fakeTunnel{}
@@ -122,7 +122,7 @@ func TestFrontPortPassesTrafficThroughUnchanged(t *testing.T) {
 	want := fmt.Sprintf("127.0.0.1:%d", s.local)
 	for _, h := range f.hosts {
 		if h != want {
-			t.Fatalf("Host reached webtmux as %q, want the browser's %q", h, want)
+			t.Fatalf("Host reached tmuxtogo as %q, want the browser's %q", h, want)
 		}
 	}
 	if len(f.hosts) == 0 {

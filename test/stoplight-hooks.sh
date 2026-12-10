@@ -2,7 +2,7 @@
 # Does the bash stoplight installer paint the window it is RUNNING in?
 #
 # The hooks are only ever read while you look at them, which is exactly how they
-# hid a bug for months: a bare `tmux set -w @wt_working …` has no target, so tmux
+# hid a bug for months: a bare `tmux set -w @ttg_working …` has no target, so tmux
 # resolves one from the CURRENT window of the session — the window on screen. That
 # is the same window as the hook's own only while you are watching it. Switch away
 # and every write goes elsewhere: the command that finishes reddens the window you
@@ -17,7 +17,7 @@
 set -uo pipefail
 
 HOOKS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/install_stoplight_hooks_bash.sh"
-SOCKET="wt-stoplight-test-$$"
+SOCKET="ttg-stoplight-test-$$"
 T=(tmux -L "$SOCKET")
 
 pass=0; fail=0
@@ -64,7 +64,7 @@ cp "$HOOKS" "$TMPDIR_T/site/install_stoplight_hooks_bash.sh"
 mkdir -p "$TMPDIR_T/site/integrations/bash"
 cp -R "$(dirname "$HOOKS")/integrations/bash/files" "$TMPDIR_T/site/integrations/bash/files"
 cat > "$TMPDIR_T/site/scripts/stoplight-delegates.env.sh" <<'SITE'
-export WT_STOPLIGHT_DELEGATES='*agent-sim.sh*:fakeagent'
+export TTG_STOPLIGHT_DELEGATES='*agent-sim.sh*:fakeagent'
 SITE
 cat > "$TMPDIR_T/site/rc" <<RC
 PS1='\$ '
@@ -79,7 +79,7 @@ HOME="$TMPDIR_T" "${T[@]}" new-session -d -s s -n work bash
 HOME="$TMPDIR_T" "${T[@]}" new-window -t s: -n other bash
 sleep 1
 
-light() { "${T[@]}" show -w -t "s:$1" -v @wt_working 2>/dev/null; }
+light() { "${T[@]}" show -w -t "s:$1" -v @ttg_working 2>/dev/null; }
 current() { "${T[@]}" display -p -t s: '#{window_name}'; }
 
 # Wait up to N deciseconds for a window's light, so the suite is not a race against
@@ -114,7 +114,7 @@ echo "== the shell's window is NOT the current window =="
 # so "is it red?" cannot tell a stray write apart from the truth; a value neither
 # hook ever writes can. An idle shell writes nothing more, so any change to this is
 # a write that was meant for the OTHER window.
-"${T[@]}" set -w -t s:other @wt_working 2
+"${T[@]}" set -w -t s:other @ttg_working 2
 
 "${T[@]}" send-keys -t s:work "$TMPDIR_T/work.sh" Enter
 
@@ -140,7 +140,7 @@ echo "== the same window, now current (the case that always worked) =="
 if wait_light work 1 30 && wait_light work 0 60; then ok "green then red while watched"
 else no "green then red while watched (got '$(light work)')"; fi
 
-# WT_STOPLIGHT_DELEGATES decides which commands hand the window's light to
+# TTG_STOPLIGHT_DELEGATES decides which commands hand the window's light to
 # something else. Getting it wrong is invisible in the direction that matters: a
 # lost delegate pattern does not error, it just latches the window green for the
 # whole agent session and buries the state the agent itself is reporting. So both
@@ -151,19 +151,19 @@ echo "== with delegates configured =="
 # Through the SESSION environment, not the client's: a tmux server is started once
 # and every later pane inherits ITS environment, so `HOME=x tmux new-window` sets
 # nothing at all — the variable never reaches the pane.
-"${T[@]}" set-environment -t s WT_STOPLIGHT_DELEGATES '*agent-sim.sh*:fakeagent'
+"${T[@]}" set-environment -t s TTG_STOPLIGHT_DELEGATES '*agent-sim.sh*:fakeagent'
 "${T[@]}" new-window -d -t s: -n deleg bash
 sleep 1
 
 # Sentinel 4: a value no hook writes, so any change to it is a hook write. "Still
 # red" could not distinguish delegation from the idle shell's own precmd.
-"${T[@]}" set -w -t s:deleg @wt_working 4
+"${T[@]}" set -w -t s:deleg @ttg_working 4
 "${T[@]}" send-keys -t s:deleg "FOO=1 $TMPDIR_T/agent-sim.sh" Enter
 if stays_light deleg 4 15; then ok "a delegated launcher is not painted (env prefix and all)"
 else no "a delegated launcher is not painted (light became '$(light deleg)')"; fi
 "${T[@]}" send-keys -t s:deleg C-c; sleep 1
 
-"${T[@]}" set -w -t s:deleg @wt_working 4
+"${T[@]}" set -w -t s:deleg @ttg_working 4
 "${T[@]}" send-keys -t s:deleg "$TMPDIR_T/fakeagent" Enter
 if stays_light deleg 4 15; then ok "a slugless pattern matches the first word's basename"
 else no "a slugless pattern matches the first word's basename (became '$(light deleg)')"; fi
@@ -171,7 +171,7 @@ else no "a slugless pattern matches the first word's basename (became '$(light d
 
 # A pattern with no wildcards must not match as a substring, or naming `claude` a
 # delegate would silently stop painting every command that merely mentions it.
-"${T[@]}" set -w -t s:deleg @wt_working 4
+"${T[@]}" set -w -t s:deleg @ttg_working 4
 "${T[@]}" send-keys -t s:deleg "$TMPDIR_T/work.sh fakeagent" Enter
 if wait_light deleg 1 30; then ok "a non-delegate that merely mentions one is still painted"
 else no "a non-delegate that merely mentions one is still painted (got '$(light deleg)')"; fi
@@ -182,10 +182,10 @@ echo "== delegates from a site file beside the installer =="
 # Nothing in the environment now, so the installer has to find the list itself.
 # This is the path a fork's own machines ride on, and its failure is silent: the
 # window simply goes green for a whole agent session.
-"${T[@]}" set-environment -t s -u WT_STOPLIGHT_DELEGATES
+"${T[@]}" set-environment -t s -u TTG_STOPLIGHT_DELEGATES
 "${T[@]}" new-window -d -t s: -n site "bash --rcfile $TMPDIR_T/site/rc"
 sleep 1
-"${T[@]}" set -w -t s:site @wt_working 4
+"${T[@]}" set -w -t s:site @ttg_working 4
 "${T[@]}" send-keys -t s:site "$TMPDIR_T/agent-sim.sh" Enter
 if stays_light site 4 15; then ok "a site file's patterns are picked up with an empty environment"
 else no "a site file's patterns are picked up with an empty environment (became '$(light site)')"; fi
@@ -195,7 +195,7 @@ echo
 echo "== with no delegates (the stock default) =="
 # Set EXPLICITLY empty rather than left unset, so this says what it means instead
 # of depending on whether a site file happens to sit next to \$HOOKS.
-"${T[@]}" set-environment -t s WT_STOPLIGHT_DELEGATES ''
+"${T[@]}" set-environment -t s TTG_STOPLIGHT_DELEGATES ''
 "${T[@]}" new-window -d -t s: -n nodeleg bash
 sleep 1
 "${T[@]}" send-keys -t s:nodeleg "FOO=1 $TMPDIR_T/agent-sim.sh" Enter

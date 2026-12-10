@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"webtmux/webtty"
+	"tmuxtogo/webtty"
 )
 
 func TestNewFactory(t *testing.T) {

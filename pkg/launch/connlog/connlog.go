@@ -234,7 +234,7 @@ func Outcome(events []Event) string {
 // clock), a category and the details.
 func Format(s Story, outcome string, now time.Time) string {
 	var b strings.Builder
-	b.WriteString("webtmux connection log\n")
+	b.WriteString("tmuxtogo connection log\n")
 	fmt.Fprintf(&b, "outcome: %s\n", outcome)
 	fmt.Fprintf(&b, "written: %s\n", now.Format("2006-01-02T15:04:05.000Z07:00"))
 	for _, kv := range s.Header {

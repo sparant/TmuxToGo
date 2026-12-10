@@ -4,7 +4,7 @@ package launch
 // every place that gives it asks for its own Advice, the command line's
 // wording is exactly what the launcher always printed, and a front-end that
 // has no such options gets the facts without any of the command line's
-// advice — no webtmux-launch, no flag.
+// advice — no tmuxtogo-launch, no flag.
 
 import (
 	"bytes"
@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	"webtmux/pkg/launchauth"
+	"tmuxtogo/pkg/launchauth"
 )
 
 // adviceUI is a fakeUI that ends the run once a browser is signed in, and
@@ -107,7 +107,7 @@ func adviceCases() []adviceCase {
 	threeSessions := &probe{Sessions: []string{"a", "b", "c"}, SessionActivity: map[string]int64{"a": 3}}
 	binaryDir := func(t *testing.T) string {
 		dir := t.TempDir()
-		os.WriteFile(filepath.Join(dir, "webtmux-linux-amd64"), []byte("a webtmux"), 0o755)
+		os.WriteFile(filepath.Join(dir, "tmuxtogo-linux-amd64"), []byte("a tmuxtogo"), 0o755)
 		return dir
 	}
 	release := func(t *testing.T, status int) string {
@@ -116,7 +116,7 @@ func adviceCases() []adviceCase {
 		return srv.URL
 	}
 	get := func(t *testing.T, adv func(Advice, string) string, base string) (string, map[string]string) {
-		rs := &releaseSource{owner: "o", repo: "webtmux", version: "v1", cacheDir: t.TempDir(), client: http.DefaultClient, urlBase: base, advise: adv}
+		rs := &releaseSource{owner: "o", repo: "tmuxtogo", version: "v1", cacheDir: t.TempDir(), client: http.DefaultClient, urlBase: base, advise: adv}
 		_, err := rs.get(context.Background(), "SHA256SUMS")
 		if err == nil {
 			t.Fatal("the fetch should fail")
@@ -132,8 +132,8 @@ func adviceCases() []adviceCase {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case strings.HasSuffix(r.URL.Path, "/SHA256SUMS"):
-				fmt.Fprintf(w, "%s  webtmux-linux-amd64\n", hex.EncodeToString(newSum[:]))
-			case strings.HasSuffix(r.URL.Path, "/webtmux-linux-amd64"):
+				fmt.Fprintf(w, "%s  tmuxtogo-linux-amd64\n", hex.EncodeToString(newSum[:]))
+			case strings.HasSuffix(r.URL.Path, "/tmuxtogo-linux-amd64"):
 				w.Write(newBin)
 			default:
 				http.NotFound(w, r)
@@ -144,7 +144,7 @@ func adviceCases() []adviceCase {
 		env.ReleaseURL = srv.URL
 		dir := filepath.Join(env.CacheDir, "v9.9.9")
 		os.MkdirAll(dir, 0o755)
-		os.WriteFile(filepath.Join(dir, "SHA256SUMS"), []byte(hex.EncodeToString(oldSum[:])+"  webtmux-linux-amd64\n"), 0o644)
+		os.WriteFile(filepath.Join(dir, "SHA256SUMS"), []byte(hex.EncodeToString(oldSum[:])+"  tmuxtogo-linux-amd64\n"), 0o644)
 		return runAdvised(t, newFakeTarget(t, probeNothingRunning), adv, ui, env), map[string]string{"$DIR": dir}
 	}
 
@@ -152,9 +152,9 @@ func adviceCases() []adviceCase {
 		{
 			advice: AdviceSignInAgain,
 			run: func(t *testing.T, adv func(Advice, string) string) (string, map[string]string) {
-				return runAdvised(t, newFakeTarget(t, probeNothingRunning), adv, nil, adviceEnv(t), "--webtmux-source", binaryDir(t)), nil
+				return runAdvised(t, newFakeTarget(t, probeNothingRunning), adv, nil, adviceEnv(t), "--tmuxtogo-source", binaryDir(t)), nil
 			},
-			cli:  signInLine + "         Another browser, or later: webtmux-launch --login 'fakebox'\n",
+			cli:  signInLine + "         Another browser, or later: tmuxtogo-launch --login 'fakebox'\n",
 			none: signInLine,
 		},
 		{
@@ -168,7 +168,7 @@ func adviceCases() []adviceCase {
 				}
 				return err.Error(), map[string]string{"$CFG": configPath(env.ConfigDir, "fakebox")}
 			},
-			cli:  "no saved sign-in key for fakebox in $CFG — start it with webtmux-launch first",
+			cli:  "no saved sign-in key for fakebox in $CFG — start it with tmuxtogo-launch first",
 			none: "no saved sign-in key for fakebox in $CFG",
 		},
 		{
@@ -195,11 +195,11 @@ func adviceCases() []adviceCase {
 		{
 			advice: AdviceUnreadablePort,
 			run: func(t *testing.T, adv func(Advice, string) string) (string, map[string]string) {
-				noPort := probeNothingRunning + "WTL_PID=4242\nWTL_CMDLINE=4242 /usr/local/bin/webtmux -w --no-auth tmux\n"
+				noPort := probeNothingRunning + "TTGL_PID=4242\nTTGL_CMDLINE=4242 /usr/local/bin/tmuxtogo -w --no-auth tmux\n"
 				return runAdvised(t, newFakeTarget(t, noPort), adv, nil, adviceEnv(t)), nil
 			},
-			cli:  "error: could not read the running webtmux's port from /proc/4242/cmdline\n(use --fresh to start our own)",
-			none: "error: could not read the running webtmux's port from /proc/4242/cmdline",
+			cli:  "error: could not read the running tmuxtogo's port from /proc/4242/cmdline\n(use --fresh to start our own)",
+			none: "error: could not read the running tmuxtogo's port from /proc/4242/cmdline",
 		},
 		{
 			advice: AdviceUnreadablePassword,
@@ -207,21 +207,21 @@ func adviceCases() []adviceCase {
 				i := &instance{PID: 4242, Port: 8099, Address: "127.0.0.1"}
 				return strings.Join(i.report(false, adv), "\n") + "\n", nil
 			},
-			cli:  "         it was printed by the terminal that started that webtmux (or use --fresh)\n",
-			none: "         it was printed by the terminal that started that webtmux\n",
+			cli:  "         it was printed by the terminal that started that tmuxtogo (or use --fresh)\n",
+			none: "         it was printed by the terminal that started that tmuxtogo\n",
 		},
 		{
 			advice: AdviceOtherBuildRunning,
 			run: func(t *testing.T, adv func(Advice, string) string) (string, map[string]string) {
-				return strings.Join(versionMismatchNote("webtmux v0.3.0", "v0.2.0", &instance{}, "box", adv), "\n") + "\n", nil
+				return strings.Join(versionMismatchNote("tmuxtogo v0.3.0", "v0.2.0", &instance{}, "box", adv), "\n") + "\n", nil
 			},
-			cli:  "note: this launcher wanted webtmux v0.3.0, but v0.2.0 is running on box\n      connecting to it as is\n      (--fresh starts the launcher's own build alongside it instead)\n",
-			none: "note: this launcher wanted webtmux v0.3.0, but v0.2.0 is running on box\n      connecting to it as is\n",
+			cli:  "note: this launcher wanted tmuxtogo v0.3.0, but v0.2.0 is running on box\n      connecting to it as is\n      (--fresh starts the launcher's own build alongside it instead)\n",
+			none: "note: this launcher wanted tmuxtogo v0.3.0, but v0.2.0 is running on box\n      connecting to it as is\n",
 		},
 		{
 			advice: AdviceNoTmux,
 			run: func(t *testing.T, adv func(Advice, string) string) (string, map[string]string) {
-				noTmux := strings.Replace(strings.Replace(probeNothingRunning, "WTL_TMUX=/usr/bin/tmux\n", "", 1), "WTL_TMUXVER=tmux 3.4\n", "", 1)
+				noTmux := strings.Replace(strings.Replace(probeNothingRunning, "TTGL_TMUX=/usr/bin/tmux\n", "", 1), "TTGL_TMUXVER=tmux 3.4\n", "", 1)
 				return runAdvised(t, newFakeTarget(t, noTmux), adv, nil, adviceEnv(t)), nil
 			},
 			cli: "error: no tmux found on the target\n(searched $PATH for a non-interactive shell, the usual prefixes, and a login shell)\n" +
@@ -234,7 +234,7 @@ func adviceCases() []adviceCase {
 			run: func(t *testing.T, adv func(Advice, string) string) (string, map[string]string) {
 				return get(t, adv, release(t, http.StatusNotFound))
 			},
-			cli:  "404 at $URL\n(no such release asset — check --webtmux-version)",
+			cli:  "404 at $URL\n(no such release asset — check --tmuxtogo-version)",
 			none: "404 at $URL\n(no such release asset)",
 		},
 		{
@@ -253,23 +253,23 @@ func adviceCases() []adviceCase {
 				}
 				return text, vars
 			},
-			cli:  "cannot reach $URL: <cause>\n(no network? a warm ~/.cache/webtmux-launch works offline)",
+			cli:  "cannot reach $URL: <cause>\n(no network? a warm ~/.cache/tmuxtogo-launch works offline)",
 			none: "cannot reach $URL: <cause>",
 		},
 		{
-			advice: AdviceOldWebtmux,
+			advice: AdviceOldTmuxToGo,
 			run: func(t *testing.T, adv func(Advice, string) string) (string, map[string]string) {
 				f := newFakeTarget(t, probeNothingRunning)
 				f.onStart = func(n int, spec AttemptSpec, a *fakeAttempt) {
 					fmt.Fprintln(spec.Stderr, "flag provided but not defined: -launcher-auth")
 					a.end(errors.New("exit status 2"))
 				}
-				return runAdvised(t, f, adv, nil, adviceEnv(t), "--webtmux-source", binaryDir(t)), nil
+				return runAdvised(t, f, adv, nil, adviceEnv(t), "--tmuxtogo-source", binaryDir(t)), nil
 			},
-			cli: "error: the webtmux on the target predates launcher sign-in (it has no --launcher-auth);\n" +
-				"this launcher needs a webtmux from its own release — use --webtmux-version, --webtmux-source or --force-copy",
-			none: "error: the webtmux on the target predates launcher sign-in (it has no --launcher-auth);\n" +
-				"this launcher needs a webtmux from its own release",
+			cli: "error: the tmuxtogo on the target predates launcher sign-in (it has no --launcher-auth);\n" +
+				"this launcher needs a tmuxtogo from its own release — use --tmuxtogo-version, --tmuxtogo-source or --force-copy",
+			none: "error: the tmuxtogo on the target predates launcher sign-in (it has no --launcher-auth);\n" +
+				"this launcher needs a tmuxtogo from its own release",
 		},
 		{
 			advice: AdviceRepublishedNoTerminal,
@@ -342,22 +342,22 @@ func TestEachPlaceAsksForItsAdvice(t *testing.T) {
 			if !strings.Contains(text, "«"+string(c.advice)+"»") {
 				t.Errorf("the advice is not the front-end's: %q (asked %v)", text, asked)
 			}
-			if strings.Contains(text, "webtmux-launch") {
-				t.Errorf("names webtmux-launch: %q", text)
+			if strings.Contains(text, "tmuxtogo-launch") {
+				t.Errorf("names tmuxtogo-launch: %q", text)
 			}
 		})
 	}
 }
 
 // A front-end with none of the command line's options (an app): the facts
-// stay, the advice goes, and nothing names webtmux-launch or a flag.
+// stay, the advice goes, and nothing names tmuxtogo-launch or a flag.
 func TestAFrontEndWithoutFlagsGetsNoCommandLineAdvice(t *testing.T) {
 	flags := launcherFlags(t)
 	for _, c := range adviceCases() {
 		t.Run(string(c.advice), func(t *testing.T) {
 			text, vars := c.run(t, func(Advice, string) string { return "" })
-			if strings.Contains(text, "webtmux-launch") {
-				t.Errorf("names webtmux-launch:\n%s", text)
+			if strings.Contains(text, "tmuxtogo-launch") {
+				t.Errorf("names tmuxtogo-launch:\n%s", text)
 			}
 			if m := flags.FindString(text); m != "" {
 				t.Errorf("names the flag %q:\n%s", strings.TrimSpace(m), text)
@@ -376,7 +376,7 @@ func TestAFrontEndWithoutFlagsGetsNoCommandLineAdvice(t *testing.T) {
 var allAdvice = []Advice{
 	AdviceSignInAgain, AdviceStartFirst, AdviceOtherSession, AdviceChooseInstance,
 	AdviceUnreadablePort, AdviceUnreadablePassword, AdviceOtherBuildRunning, AdviceNoTmux,
-	AdviceNoSuchRelease, AdviceOldWebtmux, AdviceOffline, AdviceRepublishedNoTerminal,
+	AdviceNoSuchRelease, AdviceOldTmuxToGo, AdviceOffline, AdviceRepublishedNoTerminal,
 	AdviceRepublishedRefused,
 }
 

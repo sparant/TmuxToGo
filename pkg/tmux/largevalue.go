@@ -21,7 +21,7 @@ const (
 	// message with room for the command, its flags and the option name.
 	argPiece = 12000
 
-	scratchPrefix = "@wt_cas_"
+	scratchPrefix = "@ttg_cas_"
 )
 
 // lastArg keeps a value that ends in ';' from ending the command it is an argument of.

@@ -1,11 +1,11 @@
-# webtmux stoplight hooks (bash) — HOST side
+# tmuxtogo stoplight hooks (bash) — HOST side
 #
 # This is the code the `bash` integration ships (integrations/bash). The repo-root
 # install_stoplight_hooks_bash.sh sources it, so hand setups keep working.
-# The site file of delegate patterns is $WT_STOPLIGHT_SITE_FILE when set, else
+# The site file of delegate patterns is $TTG_STOPLIGHT_SITE_FILE when set, else
 # stoplight-delegates.env.sh beside this file.
 #
-# Sets a per-window tmux variable @wt_working:
+# Sets a per-window tmux variable @ttg_working:
 #   1 = a command is running   -> green
 #   0 = back at the prompt      -> red
 #
@@ -13,25 +13,25 @@
 # not executed. The DEBUG trap / PROMPT_COMMAND / functions have to be
 # installed into the live shell environment. In ~/.bashrc add:
 #
-#     [[ -f /path/to/webtmux/install_stoplight_hooks_bash.sh ]] && \
-#         source /path/to/webtmux/install_stoplight_hooks_bash.sh
+#     [[ -f /path/to/tmuxtogo/install_stoplight_hooks_bash.sh ]] && \
+#         source /path/to/tmuxtogo/install_stoplight_hooks_bash.sh
 #
 # The $TMUX guard means it only activates in shells started inside tmux;
 # the 2>/dev/null absorbs the rare case where tmux is set but unreachable.
 #
-# WT_STOPLIGHT_SUPPRESS=1 in the environment disables the hooks entirely —
+# TTG_STOPLIGHT_SUPPRESS=1 in the environment disables the hooks entirely —
 # export it when something else owns this window's stoplight.
 #
-# WT_STOPLIGHT_DELEGATES names the launchers that own the light themselves —
-# see the block below. Run `wt_stoplight_status` in any shell to see what this
+# TTG_STOPLIGHT_DELEGATES names the launchers that own the light themselves —
+# see the block below. Run `ttg_stoplight_status` in any shell to see what this
 # file actually installed.
 
-if [[ -n "$TMUX" && -z "$__wt_hooks_installed" && -z "$WT_STOPLIGHT_SUPPRESS" ]]; then
-  __wt_hooks_installed=1
+if [[ -n "$TMUX" && -z "$__ttg_hooks_installed" && -z "$TTG_STOPLIGHT_SUPPRESS" ]]; then
+  __ttg_hooks_installed=1
 
   # Some commands HAND this window's status to something else for their whole
   # lifetime, and must not be painted here:
-  #   - agent launches — the agent drives @wt_working from its own lifecycle
+  #   - agent launches — the agent drives @ttg_working from its own lifecycle
   #     hooks, possibly from inside a container;
   #   - entering a nested shell/container that installs these same hooks and
   #     reports its own commands.
@@ -39,8 +39,8 @@ if [[ -n "$TMUX" && -z "$__wt_hooks_installed" && -z "$WT_STOPLIGHT_SUPPRESS" ]]
   # would latch for the entire session (precmd cannot fire until it returns) and
   # mask the real state coming from inside.
   #
-  # WHICH commands those are is a property of your machine, not of webtmux, so
-  # the list is configuration: WT_STOPLIGHT_DELEGATES, colon-separated glob
+  # WHICH commands those are is a property of your machine, not of tmuxtogo, so
+  # the list is configuration: TTG_STOPLIGHT_DELEGATES, colon-separated glob
   # patterns, EMPTY by default (nothing delegates; every command paints). A
   # pattern is tried twice against each command:
   #
@@ -51,11 +51,11 @@ if [[ -n "$TMUX" && -z "$__wt_hooks_installed" && -z "$WT_STOPLIGHT_SUPPRESS" ]]
   #
   # Patterns cannot themselves contain `:`. The variable is read LIVE, so
   # exporting a new value mid-session takes effect on the next command.
-  __wt_delegates_status() {
-    [[ -n "${WT_STOPLIGHT_DELEGATES:-}" ]] || return 1
+  __ttg_delegates_status() {
+    [[ -n "${TTG_STOPLIGHT_DELEGATES:-}" ]] || return 1
     local cmd="$1" first pat
     local -a pats
-    IFS=: read -r -a pats <<< "$WT_STOPLIGHT_DELEGATES"
+    IFS=: read -r -a pats <<< "$TTG_STOPLIGHT_DELEGATES"
     first="${cmd%% *}"
     first="${first##*/}"
     for pat in "${pats[@]}"; do
@@ -67,60 +67,60 @@ if [[ -n "$TMUX" && -z "$__wt_hooks_installed" && -z "$WT_STOPLIGHT_SUPPRESS" ]]
   }
 
   # Where the patterns come from, in priority order. An explicit
-  # WT_STOPLIGHT_DELEGATES always wins — including an explicitly EMPTY one, which
+  # TTG_STOPLIGHT_DELEGATES always wins — including an explicitly EMPTY one, which
   # is how you say "nothing delegates here" and mean it. Otherwise a site file
   # shipped beside this script is sourced if present; that file is how a fork
   # carries its own machines' launchers without every user inheriting them, and
   # it is absent from a stock checkout, which is why the default is empty.
-  if [[ -z "${WT_STOPLIGHT_DELEGATES+set}" ]]; then
-    __wt_site="${WT_STOPLIGHT_SITE_FILE:-$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/stoplight-delegates.env.sh}"
-    if [[ -r "$__wt_site" ]]; then
+  if [[ -z "${TTG_STOPLIGHT_DELEGATES+set}" ]]; then
+    __ttg_site="${TTG_STOPLIGHT_SITE_FILE:-$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/stoplight-delegates.env.sh}"
+    if [[ -r "$__ttg_site" ]]; then
       # shellcheck disable=SC1090
-      source "$__wt_site"
-      __wt_delegates_origin="$__wt_site"
+      source "$__ttg_site"
+      __ttg_delegates_origin="$__ttg_site"
     else
-      __wt_delegates_origin="unset (no site file, no environment)"
+      __ttg_delegates_origin="unset (no site file, no environment)"
     fi
-    unset __wt_site
+    unset __ttg_site
   else
-    __wt_delegates_origin="environment"
+    __ttg_delegates_origin="environment"
   fi
-  export WT_STOPLIGHT_DELEGATES="${WT_STOPLIGHT_DELEGATES:-}"
+  export TTG_STOPLIGHT_DELEGATES="${TTG_STOPLIGHT_DELEGATES:-}"
 
   # Say out loud what got installed. An empty delegate list is BOTH the correct
   # stock configuration and the exact shape of a local setup that quietly lost
   # its patterns (an rc that stopped exporting them, a site file that moved) —
   # and the symptom, a window latched green for a whole agent session, points
   # nowhere near here. So there is one command that answers it.
-  # WT_STOPLIGHT_VERBOSE=1 prints the same line at every shell start.
-  wt_stoplight_status() {
-    printf 'webtmux stoplight hooks: installed (pane %s)\n' "${TMUX_PANE:-<no TMUX_PANE!>}"
-    if [[ -n "$WT_STOPLIGHT_DELEGATES" ]]; then
-      printf '  delegates from %s:\n' "$__wt_delegates_origin"
+  # TTG_STOPLIGHT_VERBOSE=1 prints the same line at every shell start.
+  ttg_stoplight_status() {
+    printf 'tmuxtogo stoplight hooks: installed (pane %s)\n' "${TMUX_PANE:-<no TMUX_PANE!>}"
+    if [[ -n "$TTG_STOPLIGHT_DELEGATES" ]]; then
+      printf '  delegates from %s:\n' "$__ttg_delegates_origin"
       local pat
       local -a pats
-      IFS=: read -r -a pats <<< "$WT_STOPLIGHT_DELEGATES"
+      IFS=: read -r -a pats <<< "$TTG_STOPLIGHT_DELEGATES"
       for pat in "${pats[@]}"; do [[ -n "$pat" ]] && printf '    %s\n' "$pat"; done
     else
       printf '  delegates: NONE (%s) — every command paints this window green.\n' \
-        "$__wt_delegates_origin"
-      printf '  If a launcher here drives @wt_working itself, export\n'
-      printf '  WT_STOPLIGHT_DELEGATES (colon-separated globs) or it will fight these hooks.\n'
+        "$__ttg_delegates_origin"
+      printf '  If a launcher here drives @ttg_working itself, export\n'
+      printf '  TTG_STOPLIGHT_DELEGATES (colon-separated globs) or it will fight these hooks.\n'
     fi
   }
-  if [[ -n "${WT_STOPLIGHT_VERBOSE:-}" ]]; then wt_stoplight_status; fi
+  if [[ -n "${TTG_STOPLIGHT_VERBOSE:-}" ]]; then ttg_stoplight_status; fi
 
   # Leaving the shell is not work, and green for `exit` is the last thing the
   # shell ever does — no prompt follows to clear it, so walking away from a
   # window would leave it green.
-  __wt_is_exit() {
+  __ttg_is_exit() {
     case "${1%% *}" in
       exit|logout) return 0 ;;
     esac
     return 1
   }
 
-  # EVERY write names the pane it came from. A bare `tmux set -w @wt_working …`
+  # EVERY write names the pane it came from. A bare `tmux set -w @ttg_working …`
   # does NOT mean "the window I am running in": with no -t, tmux resolves the
   # target from the CURRENT window of the session it picks for this command
   # client — i.e. the window being LOOKED at, not the window this shell lives in.
@@ -140,28 +140,28 @@ if [[ -n "$TMUX" && -z "$__wt_hooks_installed" && -z "$WT_STOPLIGHT_SUPPRESS" ]]
   #
   # No fallback when it is somehow unset: a write that cannot say which window it
   # is about is not a weaker signal, it is a false one about some other window.
-  __wt_set() {
+  __ttg_set() {
     [[ -n "$TMUX_PANE" ]] || return
-    tmux set -w -t "$TMUX_PANE" @wt_working "$1" 2>/dev/null
+    tmux set -w -t "$TMUX_PANE" @ttg_working "$1" 2>/dev/null
   }
 
-  __wt_preexec() {
+  __ttg_preexec() {
     [[ -n "$COMP_LINE" ]] && return                 # skip during completion
     [[ "$BASH_COMMAND" == "$PROMPT_COMMAND" ]] && return
-    [[ -n "$__wt_running" ]] && return              # already green
-    __wt_delegates_status "$BASH_COMMAND" && return # something else owns it now
-    __wt_is_exit "$BASH_COMMAND" && return          # leaving is not work
-    __wt_running=1
-    __wt_set 1                                      # start work -> green
+    [[ -n "$__ttg_running" ]] && return              # already green
+    __ttg_delegates_status "$BASH_COMMAND" && return # something else owns it now
+    __ttg_is_exit "$BASH_COMMAND" && return          # leaving is not work
+    __ttg_running=1
+    __ttg_set 1                                      # start work -> green
   }
-  __wt_precmd() {
-    __wt_set 0                                      # stop work -> red
-    __wt_running=
+  __ttg_precmd() {
+    __ttg_set 0                                      # stop work -> red
+    __ttg_running=
   }
   # However the shell ends — exit, EOF, or a signal — hand the window back red
   # rather than stranding it in whatever colour it happened to be.
-  __wt_on_exit() { __wt_set 0; }
-  trap '__wt_preexec' DEBUG
-  trap '__wt_on_exit' EXIT
-  PROMPT_COMMAND="__wt_precmd${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
+  __ttg_on_exit() { __ttg_set 0; }
+  trap '__ttg_preexec' DEBUG
+  trap '__ttg_on_exit' EXIT
+  PROMPT_COMMAND="__ttg_precmd${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
 fi

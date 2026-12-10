@@ -1,8 +1,8 @@
 // Verification driver for remote services on the page (item 106, phase 3:
 // resources/js/services.js, service-frames.js, components/services-group.js).
 //
-// Offline: the real page against a real plain webtmux. The LAUNCHER's HTTP endpoint is
-// faked with page.route: /_launcher/services answers from the tmux option @wt_services as
+// Offline: the real page against a real plain tmuxtogo. The LAUNCHER's HTTP endpoint is
+// faked with page.route: /_launcher/services answers from the tmux option @ttg_services as
 // the page's own edits wrote it (through the real server action, TmuxSetServices 'n'), so
 // add / edit / remove are a real round trip through tmux. Two stub services run in this
 // process: one that may be framed (port 18181) and one that refuses framing (18182,
@@ -13,7 +13,7 @@
 //   1. no launcher: no Services group, no service items in Exposé / the walk, a stored
 //      service recents entry draws no tab (and is not forgotten)
 //   2. with a launcher: the group lists the services; queries carry ?t=<token>
-//   3. add, edit, remove write @wt_services; Detect lists the remote's ports, + Add prefills
+//   3. add, edit, remove write @ttg_services; Detect lists the remote's ports, + Add prefills
 //   4. a frameable service opens as an iframe over the focused pane; it is a visit: a recents
 //      tab, an Exposé tile, a stop on the last-used walk and in Last used
 //   5. × closes the tab and the service keeps running; a window picked there closes it too
@@ -48,7 +48,7 @@ const tmux = (...a) => execFileSync('tmux', ['-u', '-S', '/tmp/wt.sock', ...a], 
 const { stateOption } = require('./state-option.js');
 const STATE = stateOption({ hosted: false });
 const pipWins = () => { try { return (JSON.parse(tmux('show-options', '-gqv', STATE) || '{}').pip?.wins || []).map((w) => w.windowId); } catch (e) { return []; } };
-const option = () => { try { return tmux('show-options', '-gqv', '@wt_services'); } catch (e) { return ''; } };
+const option = () => { try { return tmux('show-options', '-gqv', '@ttg_services'); } catch (e) { return ''; } };
 
 function stub(port, headers) {
   const hits = { n: 0 };
@@ -66,7 +66,7 @@ const ping = (port) => new Promise((resolve) => {
 });
 
 (async () => {
-  try { tmux('set-option', '-gu', '@wt_services'); } catch (e) { /* unset already */ }
+  try { tmux('set-option', '-gu', '@ttg_services'); } catch (e) { /* unset already */ }
   const s1 = stub(18181, {});
   s1.srv.on('request', (req) => { if (req.headers['sec-fetch-dest'] === 'iframe') locations.nb = req.url; });
   const s2 = stub(18182, { 'X-Frame-Options': 'DENY' });
@@ -78,7 +78,7 @@ const ping = (port) => new Promise((resolve) => {
   page.on('pageerror', (e) => console.log('pageerror:', e.message));
   await page.route('**/config.js', async (route) => {
     const res = await route.fetch();
-    const body = (await res.text()).replace(/var webtmux_launch_token = '[^']*';/, `var webtmux_launch_token = '${TOKEN}';`);
+    const body = (await res.text()).replace(/var tmuxtogo_launch_token = '[^']*';/, `var tmuxtogo_launch_token = '${TOKEN}';`);
     await route.fulfill({ response: res, body });
   });
   // The fake launcher: off until `launcher.on`.
@@ -115,24 +115,24 @@ const ping = (port) => new Promise((resolve) => {
   });
 
   await page.goto(URL);
-  await page.waitForFunction(() => window.webtmux?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
+  await page.waitForFunction(() => window.tmuxtogo?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
   await sleep(800);
   const ev = (fn, arg) => page.evaluate(fn, arg);
-  const mgr = 'window.webtmux.manager';
+  const mgr = 'window.tmuxtogo.manager';
   const group = () => ev(() => {
-    const sb = document.querySelector('webtmux-sidebar');
+    const sb = document.querySelector('tmuxtogo-sidebar');
     const g = sb?.shadowRoot?.querySelector('.services-group');
     return g ? [...g.querySelectorAll('.svc-row[data-service]:not(.svc-inst-row)')].map((r) => r.dataset.service) : null;
   });
   // Item 292 step 2: the live instances listed above the registered services, in order.
   const instRows = () => ev(() => {
-    const g = document.querySelector('webtmux-sidebar')?.shadowRoot?.querySelector('.services-group');
+    const g = document.querySelector('tmuxtogo-sidebar')?.shadowRoot?.querySelector('.services-group');
     return g ? [...g.querySelectorAll('.svc-inst-row')].map((r) => ({ id: r.dataset.instance, service: r.dataset.service,
       name: r.dataset.name, active: r.classList.contains('active') })) : null;
   });
-  const instIds = (name) => ev((n) => window.webtmux.manager.services.instances.byService(n).map((i) => i.id), name);
+  const instIds = (name) => ev((n) => window.tmuxtogo.manager.services.instances.byService(n).map((i) => i.id), name);
   const sbClick = (sel) => ev(async (sel) => {
-    const sb = document.querySelector('webtmux-sidebar');
+    const sb = document.querySelector('tmuxtogo-sidebar');
     await sb.updateComplete;
     const el = sb.shadowRoot.querySelector(sel);
     if (!el) return false;
@@ -141,7 +141,7 @@ const ping = (port) => new Promise((resolve) => {
     return true;
   }, sel);
   const sbFill = (vals) => ev(async (vals) => {
-    const sb = document.querySelector('webtmux-sidebar');
+    const sb = document.querySelector('tmuxtogo-sidebar');
     await sb.updateComplete;
     for (const [sel, v] of Object.entries(vals)) {
       const el = sb.shadowRoot.querySelector(sel);
@@ -152,7 +152,7 @@ const ping = (port) => new Promise((resolve) => {
     return true;
   }, vals);
   const openSidebar = () => ev(async () => {
-    const sb = document.querySelector('webtmux-sidebar');
+    const sb = document.querySelector('tmuxtogo-sidebar');
     if (typeof sb.show === 'function') sb.show();
     else if ('open' in sb) sb.open = true;
     sb.requestUpdate();
@@ -161,31 +161,31 @@ const ping = (port) => new Promise((resolve) => {
 
   // ---- 1. no launcher ------------------------------------------------------------------
   await openSidebar();
-  await ev(() => window.webtmux.manager.services.model.refresh());
-  check('no launcher: services stay off (the query got a 404)', (await ev(() => window.webtmux.manager.services.launcher)) === false
+  await ev(() => window.tmuxtogo.manager.services.model.refresh());
+  check('no launcher: services stay off (the query got a 404)', (await ev(() => window.tmuxtogo.manager.services.launcher)) === false
     && launcher.urls.length > 0);
   check('no launcher: no Services group in the Windows sidebar', (await group()) === null);
   // A service entry another browser left in the shared recents: kept, but no tab.
   await ev(() => {
-    const m = window.webtmux.manager;
+    const m = window.tmuxtogo.manager;
     m.recentItems = [...m.recentItems, { kind: 'service', id: 'service:nb', session: '', index: '◍', name: 'nb' }];
     m._refreshToolbar();
   });
   check('no launcher: a stored service recents entry draws no tab and is kept',
     await ev(() => {
-      const m = window.webtmux.manager;
+      const m = window.tmuxtogo.manager;
       return !m.visibleRecents().some((e) => e.id === 'service:nb') && m.recentItems.some((e) => e.id === 'service:nb');
     }));
   check('no launcher: no service in the Exposé or on the last-used walk',
     await ev(() => {
-      const m = window.webtmux.manager;
+      const m = window.tmuxtogo.manager;
       return !m.exposeItems().some((e) => /^(service|svcinst)$/.test(e.item.kind)) && !m.mruWalkOrder().order.some((e) => /^(service|svcinst)$/.test(e.kind));
     }));
 
   // ---- 2. a launcher answers -----------------------------------------------------------
   launcher.on = true;
   launcher.urls = [];
-  await ev(() => window.webtmux.manager.services.model.refresh());
+  await ev(() => window.tmuxtogo.manager.services.model.refresh());
   await sleep(200);
   check('with a launcher: the Services group shows (empty)', JSON.stringify(await group()) === '[]', JSON.stringify(await group()));
   check('launcher queries carry the page socket token (?t=)', launcher.urls.length > 0 && launcher.urls.every((u) => u.includes(`t=${TOKEN}`)), launcher.urls.join(' '));
@@ -195,25 +195,25 @@ const ping = (port) => new Promise((resolve) => {
   await sbFill({ '.svc-in-name': 'nb', '.svc-in-port': '18181', '.svc-in-path': '' });
   await sbClick('.svc-save');
   const added = await waitFor(() => /"nb"/.test(option()), 5000);
-  check('Add writes @wt_services through the server action', added !== null, option());
-  await ev(() => window.webtmux.manager.services.model.refresh());
+  check('Add writes @ttg_services through the server action', added !== null, option());
+  await ev(() => window.tmuxtogo.manager.services.model.refresh());
   await waitFor(async () => JSON.stringify(await group()) === '["nb"]', 4000);
   check('…and the new service is listed', JSON.stringify(await group()) === '["nb"]', JSON.stringify(await group()));
   // Item 292: the stored service:nb entry (kept while no launcher answered) becomes one instance of nb.
-  await ev(() => { const m = window.webtmux.manager;
+  await ev(() => { const m = window.tmuxtogo.manager;
     m.recentItems = [...m.recentItems, { kind: 'service', id: 'service:nb', session: '', index: '◍', name: 'nb' }];
     m.services.model._emit(); });
   const migrated = await waitFor(async () => (await instIds('nb')).length === 1, 5000);
   check('292: a stored service:nb recents entry became one instance of nb at first start with a launcher', migrated !== null
-    && await ev(() => { const m = window.webtmux.manager; const i = m.services.instances.all()[0];
+    && await ev(() => { const m = window.tmuxtogo.manager; const i = m.services.instances.all()[0];
       return m.recentItems.some((e) => e.id === `svcinst:${i.id}` && e.kind === 'svcinst') && !m.recentItems.some((e) => e.id === 'service:nb'); }));
-  await ev(() => window.webtmux.manager.services.closeInstancesOf('nb'));
+  await ev(() => window.tmuxtogo.manager.services.closeInstancesOf('nb'));
 
   await sbClick('.svc-add');
   await sbFill({ '.svc-in-name': 'web', '.svc-in-port': '18183', '.svc-in-path': 'app' });
   await sbClick('.svc-save');
   await waitFor(() => /"web"/.test(option()), 5000);
-  await ev(() => window.webtmux.manager.services.model.refresh());
+  await ev(() => window.tmuxtogo.manager.services.model.refresh());
   await waitFor(async () => (await group())?.length === 2, 4000);
   await sbClick('.svc-row[data-service="web"] .svc-edit');
   await sbFill({ '.svc-in-port': '18182', '.svc-in-path': '' });
@@ -224,14 +224,14 @@ const ping = (port) => new Promise((resolve) => {
   check('a new service is private: no public flag stored', (() => { try { return JSON.parse(option()).every((s) => !('public' in s)); } catch (e) { return false; } })(), option());
   // The form edits what the launcher last reported: wait for the edit above to come back.
   const fresh = (want) => waitFor(async () => {
-    await ev(() => window.webtmux.manager.services.model.refresh());
-    return ev((w) => { const s = window.webtmux.manager.services.model.byName('web');
+    await ev(() => window.tmuxtogo.manager.services.model.refresh());
+    return ev((w) => { const s = window.tmuxtogo.manager.services.model.byName('web');
       return !!s && s.port === 18182 && !s.path && (s.public === true) === w; }, want);
   }, 5000);
   await fresh(false);
   await sbClick('.svc-row[data-service="web"] .svc-edit');
   const reach = () => ev(() => {
-    const r = document.querySelector('webtmux-sidebar').shadowRoot;
+    const r = document.querySelector('tmuxtogo-sidebar').shadowRoot;
     return [r.querySelector('.svc-in-private')?.checked, r.querySelector('.svc-in-public')?.checked,
       r.querySelector('.svc-reach')?.textContent.replace(/\s+/g, ' ').trim()];
   });
@@ -243,7 +243,7 @@ const ping = (port) => new Promise((resolve) => {
   const pub = await waitFor(() => { try { return JSON.parse(option()).some((s) => s.name === 'web' && s.public === true); } catch (e) { return false; } }, 5000);
   check('Public is stored with the service (public: true)', pub !== null, option());
   await fresh(true);
-  const rowText = () => ev(() => document.querySelector('webtmux-sidebar').shadowRoot
+  const rowText = () => ev(() => document.querySelector('tmuxtogo-sidebar').shadowRoot
     .querySelector('.svc-row[data-service="web"] .svc-public')?.textContent.trim() || '');
   await waitFor(async () => (await rowText()) !== '', 4000);
   const row = await rowText();
@@ -254,47 +254,47 @@ const ping = (port) => new Promise((resolve) => {
   await sbClick('.svc-in-private');
   await sbClick('.svc-save');
   const priv = await waitFor(() => { try { return JSON.parse(option()).some((s) => s.name === 'web' && !('public' in s)); } catch (e) { return false; } }, 5000);
-  check('back to Private: the flag is gone from @wt_services', priv !== null, option());
+  check('back to Private: the flag is gone from @ttg_services', priv !== null, option());
   await fresh(false);
-  check('…and the row no longer shows a public port', await waitFor(() => ev(() => !document.querySelector('webtmux-sidebar').shadowRoot
+  check('…and the row no longer shows a public port', await waitFor(() => ev(() => !document.querySelector('tmuxtogo-sidebar').shadowRoot
     .querySelector('.svc-row[data-service="web"] .svc-public')), 4000) !== null);
   // A bad entry is refused in the form, nothing written.
   await sbClick('.svc-add');
   await sbFill({ '.svc-in-name': 'bad name', '.svc-in-port': '1' });
   await sbClick('.svc-save');
   check('a bad entry is refused with its reason, nothing written',
-    await ev(() => !!document.querySelector('webtmux-sidebar').shadowRoot.querySelector('.svc-err')) && !/bad name/.test(option()));
+    await ev(() => !!document.querySelector('tmuxtogo-sidebar').shadowRoot.querySelector('.svc-err')) && !/bad name/.test(option()));
   await sbClick('.svc-cancel');
 
-  await ev(() => window.webtmux.manager.services.model.refresh());
+  await ev(() => window.tmuxtogo.manager.services.model.refresh());
   await sbClick('.svc-detect');
-  await waitFor(() => ev(() => !!document.querySelector('webtmux-sidebar').shadowRoot.querySelector('.svc-detected')), 4000);
-  const ports = await ev(() => [...document.querySelector('webtmux-sidebar').shadowRoot.querySelectorAll('.svc-detected [data-port]')].map((e) => Number(e.dataset.port)));
+  await waitFor(() => ev(() => !!document.querySelector('tmuxtogo-sidebar').shadowRoot.querySelector('.svc-detected')), 4000);
+  const ports = await ev(() => [...document.querySelector('tmuxtogo-sidebar').shadowRoot.querySelectorAll('.svc-detected [data-port]')].map((e) => Number(e.dataset.port)));
   check('Detect lists the listening ports not configured yet', JSON.stringify(ports) === '[5432]',
-    JSON.stringify(ports) + ' ' + JSON.stringify(await ev(() => window.webtmux.manager.services.model.detected)) + ' ' + launcher.urls.slice(-3).join(' '));
+    JSON.stringify(ports) + ' ' + JSON.stringify(await ev(() => window.tmuxtogo.manager.services.model.detected)) + ' ' + launcher.urls.slice(-3).join(' '));
   await sbClick('.svc-detected [data-port="5432"] .svc-use');
   const pre = await ev(() => {
-    const r = document.querySelector('webtmux-sidebar').shadowRoot;
+    const r = document.querySelector('tmuxtogo-sidebar').shadowRoot;
     return [r.querySelector('.svc-in-name')?.value, r.querySelector('.svc-in-port')?.value];
   });
   check('Detect\'s + Add prefills the form with the port', pre[1] === '5432' && pre[0] === 'port-5432', JSON.stringify(pre));
   await sbFill({ '.svc-in-name': 'pg' });
   await sbClick('.svc-save');
   await waitFor(() => /"pg"/.test(option()), 5000);
-  await ev(() => window.webtmux.manager.services.model.refresh());
+  await ev(() => window.tmuxtogo.manager.services.model.refresh());
   await waitFor(async () => (await group())?.includes('pg'), 4000);
   await sbClick('.svc-row[data-service="pg"] .svc-remove');
   const removed = await waitFor(() => !/"pg"/.test(option()) && /"nb"/.test(option()), 5000);
   check('Remove drops only that entry', removed !== null, option());
-  await ev(() => window.webtmux.manager.services.model.refresh());
+  await ev(() => window.tmuxtogo.manager.services.model.refresh());
   await waitFor(async () => JSON.stringify(await group()) === '["nb","web"]', 4000);
   check('the group lists what the launcher reports', JSON.stringify(await group()) === '["nb","web"]', JSON.stringify(await group()));
 
   // ---- 4. a frameable service: iframe over the focused pane, a visit ----------------------
   await sbClick('.svc-row[data-service="nb"]:not(.svc-inst-row) .svc-pick');
-  const cov = await waitFor(() => ev(() => !!window.webtmux.manager.focusedUnit.region.querySelector('.service-cover iframe')), 4000);
+  const cov = await waitFor(() => ev(() => !!window.tmuxtogo.manager.focusedUnit.region.querySelector('.service-cover iframe')), 4000);
   check('a frameable service opens as an iframe over the focused pane', cov !== null);
-  const src = await ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover iframe')?.src);
+  const src = await ev(() => window.tmuxtogo.manager.focusedUnit.region.querySelector('.service-cover iframe')?.src);
   check('…at its local address', src === 'http://127.0.0.1:18181/', src);
   const framed = await waitFor(async () => {
     const f = page.frames().find((fr) => fr.url().startsWith('http://127.0.0.1:18181'));
@@ -303,7 +303,7 @@ const ping = (port) => new Promise((resolve) => {
   check('…and the service draws in it', framed !== null);
   // ---- 4b. the bar's address field (item 289) -------------------------------------------------
   const bar = () => ev(() => {
-    const c = window.webtmux.manager.focusedUnit.region.querySelector('.service-cover');
+    const c = window.tmuxtogo.manager.focusedUnit.region.querySelector('.service-cover');
     const a = c?.querySelector('.svc-addr');
     const m = c?.querySelector('.svc-msg');
     return c && { name: c.querySelector('.svc-name').textContent, addr: a.value, title: a.title, msg: m.hidden ? '' : m.textContent,
@@ -332,9 +332,9 @@ const ping = (port) => new Promise((resolve) => {
   await fr().evaluate(() => { location.href = '/book/chapter-2.html?x=1'; });
   await waitFor(async () => (await bar())?.addr === '/book/chapter-2.html?x=1', 5000);
   // Back / forward: the bar's own list (the frame's history is out of reach).
-  const nav = () => ev(() => { const h = window.webtmux.manager.focusedUnit.region.querySelector('.service-cover .svc-head');
+  const nav = () => ev(() => { const h = window.tmuxtogo.manager.focusedUnit.region.querySelector('.service-cover .svc-head');
     return { back: !h.querySelector('.svc-back').disabled, fwd: !h.querySelector('.svc-forward').disabled }; });
-  const click = (cls) => ev((c) => window.webtmux.manager.focusedUnit.region.querySelector(`.service-cover ${c}`).click(), cls);
+  const click = (cls) => ev((c) => window.tmuxtogo.manager.focusedUnit.region.querySelector(`.service-cover ${c}`).click(), cls);
   await fr().evaluate(() => { location.href = '/hist/second.html'; });
   await waitFor(async () => (await bar())?.addr === '/hist/second.html', 5000);
   let nv = await nav();
@@ -360,7 +360,7 @@ const ping = (port) => new Promise((resolve) => {
 
   // Typing a path and Enter navigates the frame.
   const typeIn = async (text, key = 'Enter') => {
-    await ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover .svc-addr').focus());
+    await ev(() => window.tmuxtogo.manager.focusedUnit.region.querySelector('.service-cover .svc-addr').focus());
     await page.keyboard.press('Control+A');
     await page.keyboard.type(text);
     if (key) await page.keyboard.press(key);
@@ -380,10 +380,10 @@ const ping = (port) => new Promise((resolve) => {
   check('325: …and it is still there once the load\'s answer has been handled', (await bar())?.title === '/frag/page.html#sec-2', JSON.stringify(await bar()));
   await typeIn('/full/addr.html');
   await waitFor(async () => (await framePath()) === '/full/addr.html', 5000);
-  await ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover .svc-back').click());
+  await ev(() => window.tmuxtogo.manager.focusedUnit.region.querySelector('.service-cover .svc-back').click());
   await sleep(800);
   check('325: ◀ back to it shows the #fragment again', (await bar())?.title === '/frag/page.html#sec-2', JSON.stringify(await bar()));
-  await ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover .svc-forward').click());
+  await ev(() => window.tmuxtogo.manager.focusedUnit.region.querySelector('.service-cover .svc-forward').click());
   await waitFor(async () => (await framePath()) === '/full/addr.html' && (await bar())?.title === '/full/addr.html', 5000);
   // Off-origin: refused with a short message, the frame stays.
   const before = await framePath();
@@ -398,13 +398,13 @@ const ping = (port) => new Promise((resolve) => {
   await page.keyboard.press('Escape');
   check('Escape after typing restores', await waitFor(async () => (await bar()).addr === '/full/addr.html', 3000) !== null, JSON.stringify(await bar()));
   // The open button opens the current address, not the root.
-  await ev(() => { window.__opened.length = 0; window.webtmux.manager.focusedUnit.region.querySelector('.service-cover .svc-open').click(); });
+  await ev(() => { window.__opened.length = 0; window.tmuxtogo.manager.focusedUnit.region.querySelector('.service-cover .svc-open').click(); });
   const op = await ev(() => window.__opened.slice());
   check('the open button opens the current address, not the service root', op.length === 1 && /\/full\/addr\.html$/.test(new globalThis.URL(op[0].u).searchParams.get('to') || op[0].u), JSON.stringify(op));
   // The root says color-scheme: dark (scrollbars); WebKit hands that to a frame as its prefers-color-scheme
   // (a service drew its dark theme under the cream terminal theme). The frame element must say 'light dark'.
   // Headless Chromium does not show the symptom, so the element's computed value is checked as well.
-  const frameScheme = await ev(() => getComputedStyle(window.webtmux.manager.focusedUnit.region.querySelector('.service-cover iframe')).colorScheme);
+  const frameScheme = await ev(() => getComputedStyle(window.tmuxtogo.manager.focusedUnit.region.querySelector('.service-cover iframe')).colorScheme);
   check('the service frame element has color-scheme: light dark (the root\'s dark must not reach the service)', frameScheme === 'light dark', frameScheme);
   // Color scheme (user report): the service sees the system preference, light and dark.
   for (const scheme of ['light', 'dark']) {
@@ -418,63 +418,63 @@ const ping = (port) => new Promise((resolve) => {
 
   const NB = `svcinst:${(await instIds('nb'))[0]}`;
   check('Open made one instance, listed above the registered services', (await instIds('nb')).length === 1 && JSON.stringify((await instRows()).map((r) => r.service)) === '["nb"]'
-    && await ev(() => { const g = document.querySelector('webtmux-sidebar').shadowRoot.querySelector('.services-group');
+    && await ev(() => { const g = document.querySelector('tmuxtogo-sidebar').shadowRoot.querySelector('.services-group');
       return g.querySelector('.svc-inst-row').compareDocumentPosition(g.querySelector('.svc-row:not(.svc-inst-row)')) & Node.DOCUMENT_POSITION_FOLLOWING; }));
-  check('it is a visit: a recents tab', await ev((id) => window.webtmux.manager.toolbar.recent.some((t) => t.id === id && t.kind === 'svcinst'), NB));
-  check('…the focused item is the instance', await ev((id) => window.webtmux.manager.focusedItem()?.id === id, NB));
+  check('it is a visit: a recents tab', await ev((id) => window.tmuxtogo.manager.toolbar.recent.some((t) => t.id === id && t.kind === 'svcinst'), NB));
+  check('…the focused item is the instance', await ev((id) => window.tmuxtogo.manager.focusedItem()?.id === id, NB));
   // Item 290: one active item — with a service focused only its tab is active, not the window under it.
   check('…only the service tab is active (no window tab)', await waitFor(() => ev((id) => {
-    const m = window.webtmux.manager; m._refreshToolbar();
+    const m = window.tmuxtogo.manager; m._refreshToolbar();
     const act = m.toolbar.recent.filter((t) => t.active).map((t) => t.id);
     return act.length === 1 && act[0] === id;
   }, NB), 3000) !== null);
-  check('…an Exposé tile', await ev((id) => window.webtmux.manager.exposeItems().some((e) => e.item.id === id && e.lines.join(' ').includes('127.0.0.1:18181')), NB));
-  check('…a stop on the last-used walk', await ev((id) => window.webtmux.manager.mruWalkOrder().order.some((e) => e.id === id), NB));
-  check('…and in Last used', await ev((id) => window.webtmux.manager.lastUsedWindows().some((e) => e.id === id && e.kind === 'svcinst'), NB));
+  check('…an Exposé tile', await ev((id) => window.tmuxtogo.manager.exposeItems().some((e) => e.item.id === id && e.lines.join(' ').includes('127.0.0.1:18181')), NB));
+  check('…a stop on the last-used walk', await ev((id) => window.tmuxtogo.manager.mruWalkOrder().order.some((e) => e.id === id), NB));
+  check('…and in Last used', await ev((id) => window.tmuxtogo.manager.lastUsedWindows().some((e) => e.id === id && e.kind === 'svcinst'), NB));
   const stored = await waitFor(() => tmux('show-options', '-g').includes(NB), 5000);
   check('the recents tab is stored as its item ref (svcinst:<id>) in the shared state', stored !== null);
 
   // ---- 5. × keeps the service; a window picked there closes the tab ------------------------
-  await ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover .svc-close').click());
-  check('bar ×: the pane leaves the service (next view)', await ev(() => !window.webtmux.manager.focusedUnit.serviceCover));
-  check('…the instance stays: open, listed in Last used and in Exposé', await ev((id) => { const m = window.webtmux.manager; return m.services.instances.all().some((i) => `svcinst:${i.id}` === id) && m.lastUsedWindows().some((e) => e.id === id) && m.exposeItems().some((e) => e.item.id === id); }, NB));
+  await ev(() => window.tmuxtogo.manager.focusedUnit.region.querySelector('.service-cover .svc-close').click());
+  check('bar ×: the pane leaves the service (next view)', await ev(() => !window.tmuxtogo.manager.focusedUnit.serviceCover));
+  check('…the instance stays: open, listed in Last used and in Exposé', await ev((id) => { const m = window.tmuxtogo.manager; return m.services.instances.all().some((i) => `svcinst:${i.id}` === id) && m.lastUsedWindows().some((e) => e.id === id) && m.exposeItems().some((e) => e.item.id === id); }, NB));
   check('…and the service keeps running', await ping(18181));
-  await ev(() => window.webtmux.manager.services.openNew('nb'));
-  await waitFor(() => ev(() => !!window.webtmux.manager.focusedUnit.region.querySelector('.service-cover')), 3000);
+  await ev(() => window.tmuxtogo.manager.services.openNew('nb'));
+  await waitFor(() => ev(() => !!window.tmuxtogo.manager.focusedUnit.region.querySelector('.service-cover')), 3000);
   await ev(() => {
-    const m = window.webtmux.manager;
+    const m = window.tmuxtogo.manager;
     const u = m.focusedUnit;
     const other = (u.layout.windows || []).find((w) => w.id !== u.layout.activeWindowId) || u.layout.windows[0];
     m.goToWindowIn(u, other.id, m.logicalSession(u));
   });
-  check('a window picked in that pane hides the service (it stays open, item 292)', await waitFor(() => ev(() => !window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service-name="nb"]')?.dataset.shown?.startsWith('1') && !!window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service-name="nb"]')), 3000) !== null);
-  await ev(() => window.webtmux.manager.services.closeInstancesOf('nb'));
+  check('a window picked in that pane hides the service (it stays open, item 292)', await waitFor(() => ev(() => !window.tmuxtogo.manager.focusedUnit.region.querySelector('.service-cover[data-service-name="nb"]')?.dataset.shown?.startsWith('1') && !!window.tmuxtogo.manager.focusedUnit.region.querySelector('.service-cover[data-service-name="nb"]')), 3000) !== null);
+  await ev(() => window.tmuxtogo.manager.services.closeInstancesOf('nb'));
 
   // ---- 5b. item 292: an opened service stays resident until closed ---------------------------
-  tmux('set-option', '-g', '@wt_services', JSON.stringify([...JSON.parse(option() || '[]'), { name: 'nc', port: 18183 }]));
-  await ev(() => window.webtmux.manager.services.model.refresh());
-  await waitFor(() => ev(() => !!window.webtmux.manager.services.model.byName('nc')), 4000);
-  const pick = (n) => ev((n) => { const m = window.webtmux.manager; m.pickItem(m.services.ensureItem(n)); }, n);
-  const shownCover = (n) => ev((n) => { const c = window.webtmux.manager.focusedUnit.region.querySelector(`.service-cover[data-service-name="${n}"]`); return !!c && c.dataset.shown !== '0'; }, n);
-  const barOf = (n) => ev((n) => { const c = window.webtmux.manager.focusedUnit.region.querySelector(`.service-cover[data-service-name="${n}"]`);
+  tmux('set-option', '-g', '@ttg_services', JSON.stringify([...JSON.parse(option() || '[]'), { name: 'nc', port: 18183 }]));
+  await ev(() => window.tmuxtogo.manager.services.model.refresh());
+  await waitFor(() => ev(() => !!window.tmuxtogo.manager.services.model.byName('nc')), 4000);
+  const pick = (n) => ev((n) => { const m = window.tmuxtogo.manager; m.pickItem(m.services.ensureItem(n)); }, n);
+  const shownCover = (n) => ev((n) => { const c = window.tmuxtogo.manager.focusedUnit.region.querySelector(`.service-cover[data-service-name="${n}"]`); return !!c && c.dataset.shown !== '0'; }, n);
+  const barOf = (n) => ev((n) => { const c = window.tmuxtogo.manager.focusedUnit.region.querySelector(`.service-cover[data-service-name="${n}"]`);
     return c && { addr: c.querySelector('.svc-addr').value, back: !c.querySelector('.svc-back').disabled }; }, n);
   const pathOf = (port) => { const f = page.frames().find((x) => x.url().startsWith(`http://127.0.0.1:${port}`)); return f ? new globalThis.URL(f.url()).pathname : null; };
   await pick('nb');
   await waitFor(async () => (await barOf('nb'))?.addr === '/', 5000);
-  await ev(() => { const f = window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service-name="nb"] iframe');
+  await ev(() => { const f = window.tmuxtogo.manager.focusedUnit.region.querySelector('.service-cover[data-service-name="nb"] iframe');
     f.__mark = 'first'; f.__loads = 0; f.addEventListener('load', () => { f.__loads++; }); });
   await page.frames().find((f) => f.url().startsWith('http://127.0.0.1:18181')).evaluate(() => { location.href = '/res/two.html'; });
   check('292: navigating inside the service moves the bar', await waitFor(async () => (await barOf('nb'))?.addr === '/res/two.html', 5000) !== null, JSON.stringify(await barOf('nb')));
-  const snap = () => ev(() => { const f = window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service-name="nb"] iframe'); return { mark: f.__mark, loads: f.__loads, src: f.getAttribute('src') }; });
+  const snap = () => ev(() => { const f = window.tmuxtogo.manager.focusedUnit.region.querySelector('.service-cover[data-service-name="nb"] iframe'); return { mark: f.__mark, loads: f.__loads, src: f.getAttribute('src') }; });
   const before292 = await snap();
   await pick('nc');
   await waitFor(async () => (await barOf('nc'))?.addr === '/', 5000);
   check('292: picking another service shows it', await shownCover('nc'));
-  const hid = await ev(() => { const c = window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service-name="nb"]');
+  const hid = await ev(() => { const c = window.tmuxtogo.manager.focusedUnit.region.querySelector('.service-cover[data-service-name="nb"]');
     return c && { vis: getComputedStyle(c).visibility, pe: getComputedStyle(c).pointerEvents, inert: c.inert, aria: c.getAttribute('aria-hidden'), shown: c.dataset.shown }; });
   check('292: …and the first stays open, hidden (invisible, no pointer, inert, out of the accessibility tree)', hid && hid.vis === 'hidden' && hid.pe === 'none' && hid.inert === true && hid.aria === 'true', JSON.stringify(hid));
   await ev(() => {
-    const m = window.webtmux.manager; const u = m.focusedUnit;
+    const m = window.tmuxtogo.manager; const u = m.focusedUnit;
     const other = (u.layout.windows || []).find((w) => w.id !== u.layout.activeWindowId) || u.layout.windows[0];
     m.goToWindowIn(u, other.id, m.logicalSession(u));
   });
@@ -488,28 +488,28 @@ const ping = (port) => new Promise((resolve) => {
   check('292: …no reload (no new load event, src unchanged)', after292.loads === before292.loads && after292.src === before292.src, JSON.stringify({ before292, after292 }));
   check('292: …at the same address (frame and bar)', (await pathOf(18181)) === '/res/two.html' && (await barOf('nb'))?.addr === '/res/two.html', `${await pathOf(18181)} ${JSON.stringify(await barOf('nb'))}`);
   check('292: …and ◀ is still there', (await barOf('nb'))?.back === true);
-  await ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service-name="nb"] .svc-back').click());
+  await ev(() => window.tmuxtogo.manager.focusedUnit.region.querySelector('.service-cover[data-service-name="nb"] .svc-back').click());
   check('292: ◀ returns to the first page', await waitFor(async () => (await pathOf(18181)) === '/' && (await barOf('nb'))?.addr === '/', 5000) !== null, `${await pathOf(18181)} ${JSON.stringify(await barOf('nb'))}`);
-  await ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service-name="nb"] .svc-close').click());
-  check('292: bar × hides the frame, it stays open (no longer removed)', await ev(() => { const c = document.querySelector('.service-cover[data-service-name="nb"]'); return !!c && c.dataset.shown === '0' && !window.webtmux.manager.focusedUnit.serviceCover; }));
+  await ev(() => window.tmuxtogo.manager.focusedUnit.region.querySelector('.service-cover[data-service-name="nb"] .svc-close').click());
+  check('292: bar × hides the frame, it stays open (no longer removed)', await ev(() => { const c = document.querySelector('.service-cover[data-service-name="nb"]'); return !!c && c.dataset.shown === '0' && !window.tmuxtogo.manager.focusedUnit.serviceCover; }));
   await pick('nb');
   await waitFor(() => shownCover('nb'), 3000);
   check('292: reopening after bar × shows the same frame, history kept', await ev(() => !!document.querySelector('.service-cover[data-service-name="nb"] iframe').__mark));
   // Only a kill (the sidebar row's ×, closeInstance) removes the frame.
-  await ev(() => { const s = window.webtmux.manager.services; for (const i of s.instances.byService('nb')) s.closeInstance(i.id); });
+  await ev(() => { const s = window.tmuxtogo.manager.services; for (const i of s.instances.byService('nb')) s.closeInstance(i.id); });
   check('292: kill removes the frame', await ev(() => !document.querySelector('.service-cover[data-service-name="nb"]')));
   await pick('nb');
   await waitFor(() => shownCover('nb'), 3000);
   await waitFor(async () => (await barOf('nb'))?.addr === '/', 5000);
-  const reopened = await ev(() => { const f = window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service-name="nb"] iframe'); return { mark: f.__mark || null }; });
+  const reopened = await ev(() => { const f = window.tmuxtogo.manager.focusedUnit.region.querySelector('.service-cover[data-service-name="nb"] iframe'); return { mark: f.__mark || null }; });
   check('292: reopening after a kill starts fresh at the root with no history', reopened.mark === null && (await pathOf(18181)) === '/' && (await barOf('nb'))?.back === false, JSON.stringify({ reopened, back: await barOf('nb') }));
-  await ev(() => { window.webtmux.manager.services.closeInstancesOf('nb'); });
-  tmux('set-option', '-g', '@wt_services', JSON.stringify(JSON.parse(option()).filter((x) => x.name !== 'nc')));
-  await ev(() => window.webtmux.manager.services.model.refresh());
-  check('292: a service removed from the configuration closes its frame', await waitFor(() => ev(() => !document.querySelector('.service-cover[data-service-name="nc"]') && window.webtmux.manager.services.instances.byService('nc').length === 0), 4000) !== null);
+  await ev(() => { window.tmuxtogo.manager.services.closeInstancesOf('nb'); });
+  tmux('set-option', '-g', '@ttg_services', JSON.stringify(JSON.parse(option()).filter((x) => x.name !== 'nc')));
+  await ev(() => window.tmuxtogo.manager.services.model.refresh());
+  check('292: a service removed from the configuration closes its frame', await waitFor(() => ev(() => !document.querySelector('.service-cover[data-service-name="nc"]') && window.tmuxtogo.manager.services.instances.byService('nc').length === 0), 4000) !== null);
 
   // ---- 5c. item 292 step 2: instances ------------------------------------------------------------
-  await ev(() => window.webtmux.manager.services.closeInstancesOf('nb'));
+  await ev(() => window.tmuxtogo.manager.services.closeInstancesOf('nb'));
   const regOpen = (n) => sbClick(`.svc-row[data-service="${n}"]:not(.svc-inst-row) .svc-pick`);
   const coverOf = (id) => `.service-cover[data-service="${id}"]`;
   const frameOf = async (id) => { const h = await page.$(coverOf(id) + ' iframe'); return h ? h.contentFrame() : null; };
@@ -524,76 +524,76 @@ const ping = (port) => new Promise((resolve) => {
   check('292b: opening the same service twice lists two instances above the registered services', rows0.length === 2 && rows0.every((r) => r.service === 'nb')
     && rows0.map((r) => r.name).join('|') === 'nb|nb 2', JSON.stringify(rows0));
   check('292b: …and the registered row stays (never highlighted, no pin)', await ev(() => {
-    const r = document.querySelector('webtmux-sidebar').shadowRoot.querySelector('.svc-row[data-service="nb"]:not(.svc-inst-row)');
+    const r = document.querySelector('tmuxtogo-sidebar').shadowRoot.querySelector('.svc-row[data-service="nb"]:not(.svc-inst-row)');
     return !!r && !r.classList.contains('active') && !r.querySelector('.svc-pin');
   }));
   check('292b: the second instance is the one shown and highlighted', (await instRows()).find((r) => r.active)?.id === A2
-    && await ev((id) => window.webtmux.manager.focusedItem()?.id === `svcinst:${id}`, A2));
+    && await ev((id) => window.tmuxtogo.manager.focusedItem()?.id === `svcinst:${id}`, A2));
   await waitFor(async () => (await pathIn(A2)) === '/' && (await pathIn(A1)) === '/', 5000);
   // Navigate the second; the first keeps its address.
   await (await frameOf(A2)).evaluate(() => { location.href = '/inst/two.html'; });
   check('292b: navigating one instance moves its own address', await waitFor(async () => (await barAddr(A2)) === '/inst/two.html', 5000) !== null, String(await barAddr(A2)));
   check('292b: …the other keeps its address (frame and bar)', (await pathIn(A1)) === '/' && (await barAddr(A1)) === '/', `${await pathIn(A1)} ${await barAddr(A1)}`);
-  check('292b: …and the instance\'s saved path follows', await ev((id) => window.webtmux.manager.services.instances.get(id).path, A2) === '/inst/two.html');
+  check('292b: …and the instance\'s saved path follows', await ev((id) => window.tmuxtogo.manager.services.instances.get(id).path, A2) === '/inst/two.html');
   // Rename one (this instance only).
-  await ev(async (id) => { const sb = document.querySelector('webtmux-sidebar'); const b = sb.shadowRoot.querySelector(`.svc-inst-row[data-instance="${id}"] .svc-pick`);
+  await ev(async (id) => { const sb = document.querySelector('tmuxtogo-sidebar'); const b = sb.shadowRoot.querySelector(`.svc-inst-row[data-instance="${id}"] .svc-pick`);
     b.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); await sb.updateComplete; }, A2);
-  await waitFor(() => ev(() => !!document.querySelector('webtmux-sidebar').shadowRoot.querySelector('.svc-rename')), 3000);
-  await page.locator('webtmux-sidebar .svc-rename').fill('Reading list');
+  await waitFor(() => ev(() => !!document.querySelector('tmuxtogo-sidebar').shadowRoot.querySelector('.svc-rename')), 3000);
+  await page.locator('tmuxtogo-sidebar .svc-rename').fill('Reading list');
   await page.keyboard.press('Enter');
   await waitFor(async () => (await instRows()).some((r) => /Reading list/.test(r.name)), 3000);
   const rows1 = await instRows();
   check('292b: rename changes only that instance (double-click, type, Enter)', rows1.find((r) => r.id === A2)?.name === 'Reading list' && rows1.find((r) => r.id === A1)?.name === 'nb', JSON.stringify(rows1));
   check('292b: …its bar and recents tab carry the new name', await waitFor(() => ev((id) => {
-    const m = window.webtmux.manager; const c = document.querySelector(`.service-cover[data-service="${id}"] .svc-name`);
+    const m = window.tmuxtogo.manager; const c = document.querySelector(`.service-cover[data-service="${id}"] .svc-name`);
     return /Reading list/.test(c?.textContent || '') && m.recentItems.some((e) => e.id === `svcinst:${id}` && e.name === 'Reading list'); }, A2), 3000) !== null);
   // Escape cancels a rename.
-  await ev(async (id) => { const sb = document.querySelector('webtmux-sidebar'); sb.shadowRoot.querySelector(`.svc-inst-row[data-instance="${id}"] .svc-pick`)
+  await ev(async (id) => { const sb = document.querySelector('tmuxtogo-sidebar'); sb.shadowRoot.querySelector(`.svc-inst-row[data-instance="${id}"] .svc-pick`)
     .dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); await sb.updateComplete; }, A1);
-  await waitFor(() => ev(() => !!document.querySelector('webtmux-sidebar').shadowRoot.querySelector('.svc-rename')), 3000);
-  await page.locator('webtmux-sidebar .svc-rename').fill('zzz');
+  await waitFor(() => ev(() => !!document.querySelector('tmuxtogo-sidebar').shadowRoot.querySelector('.svc-rename')), 3000);
+  await page.locator('tmuxtogo-sidebar .svc-rename').fill('zzz');
   await page.keyboard.press('Escape');
   await sleep(200);
   check('292b: Escape cancels a rename', (await instRows()).find((r) => r.id === A1)?.name === 'nb');
   // Reorder: drag the second above the first.
-  const rowSel = (id) => `webtmux-sidebar .svc-inst-row[data-instance="${id}"]`;
+  const rowSel = (id) => `tmuxtogo-sidebar .svc-inst-row[data-instance="${id}"]`;
   await page.locator(rowSel(A2)).dragTo(page.locator(rowSel(A1)), { targetPosition: { x: 20, y: 2 } });
   const reordered = await waitFor(async () => (await instRows()).map((r) => r.id).join() === [A2, A1].join(), 3000);
   check('292b: dragging a row reorders the instances', reordered !== null, JSON.stringify((await instRows()).map((r) => r.id)));
-  check('292b: …the order is the saved one', await ev(() => window.webtmux.manager.services.instances.all().map((i) => i.id).join()) === [A2, A1].join());
+  check('292b: …the order is the saved one', await ev(() => window.tmuxtogo.manager.services.instances.all().map((i) => i.id).join()) === [A2, A1].join());
   // Pick from recents highlights the right instance row.
-  await ev(() => { const m = window.webtmux.manager; const u = m.focusedUnit; const other = (u.layout.windows || []).find((w) => w.id !== u.layout.activeWindowId) || u.layout.windows[0];
+  await ev(() => { const m = window.tmuxtogo.manager; const u = m.focusedUnit; const other = (u.layout.windows || []).find((w) => w.id !== u.layout.activeWindowId) || u.layout.windows[0];
     m.goToWindowIn(u, other.id, m.logicalSession(u)); });
   await waitFor(async () => !(await instRows()).some((r) => r.active), 3000);
-  await ev((id) => { const m = window.webtmux.manager; m.pickItem(m.recentItems.find((e) => e.id === `svcinst:${id}`)); }, A1);
+  await ev((id) => { const m = window.tmuxtogo.manager; m.pickItem(m.recentItems.find((e) => e.id === `svcinst:${id}`)); }, A1);
   await waitFor(async () => (await instRows()).find((r) => r.active)?.id === A1, 3000);
   const rows2 = await instRows();
   check('292b: a pick from recents shows that instance and highlights its row only', rows2.filter((r) => r.active).map((r) => r.id).join() === A1
     && await ev((id) => { const c = document.querySelector(`.service-cover[data-service="${id}"]`); return !!c && c.dataset.shown === '1'; }, A1)
     && await ev((id) => document.querySelector(`.service-cover[data-service="${id}"]`).dataset.shown === '0', A2), JSON.stringify(rows2));
-  check('292b: …the tab strip has one active tab, that instance\'s', await ev((id) => { const m = window.webtmux.manager; m._refreshToolbar();
+  check('292b: …the tab strip has one active tab, that instance\'s', await ev((id) => { const m = window.tmuxtogo.manager; m._refreshToolbar();
     const a = m.toolbar.recent.filter((t) => t.active).map((t) => t.id); return a.length === 1 && a[0] === `svcinst:${id}`; }, A1));
   // Two instances hold the same service but are two items everywhere: Exposé and the walk.
   check('292b: both instances are Exposé tiles and stops on the walk, the registered service neither', await ev(([a, b]) => {
-    const m = window.webtmux.manager; const ex = m.exposeItems().map((e) => e.item.id); const walk = m.mruWalkOrder().order.map((e) => e.id);
+    const m = window.tmuxtogo.manager; const ex = m.exposeItems().map((e) => e.item.id); const walk = m.mruWalkOrder().order.map((e) => e.id);
     return [a, b].every((i) => ex.includes(`svcinst:${i}`) && walk.includes(`svcinst:${i}`)) && !ex.includes('service:nb') && !walk.includes('service:nb'); }, [A1, A2]));
   // Navigate the first, then reload: both come back at their paths, in order, with their names.
   await (await frameOf(A1)).evaluate(() => { location.href = '/inst/one.html'; });
   await waitFor(async () => (await barAddr(A1)) === '/inst/one.html', 5000);
-  await waitFor(() => ev((ids) => { const i = window.webtmux.manager.services.instances; return ids[0] && i.get(ids[0]).path === '/inst/one.html'; }, [A1]), 4000);
+  await waitFor(() => ev((ids) => { const i = window.tmuxtogo.manager.services.instances; return ids[0] && i.get(ids[0]).path === '/inst/one.html'; }, [A1]), 4000);
   await waitFor(() => tmux('show-options', '-g').includes('/inst/one.html'), 6000);
   await sleep(600);
   await page.reload();
-  await page.waitForFunction(() => window.webtmux?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
-  await ev(() => window.webtmux.manager.services.model.refresh());
+  await page.waitForFunction(() => window.tmuxtogo?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
+  await ev(() => window.tmuxtogo.manager.services.model.refresh());
   await openSidebar();
   const back = await waitFor(async () => (await instRows())?.length === 2, 8000);
   const rows3 = await instRows();
   check('292b: a reload brings both instances back, in order, with their names', back !== null && rows3.map((r) => r.id).join() === [A2, A1].join()
     && rows3[0].name.includes('Reading list'), JSON.stringify(rows3));
-  await ev((id) => { const m = window.webtmux.manager; m.pickItem(m.services.items().find((e) => e.id === `svcinst:${id}`)); }, A1);
+  await ev((id) => { const m = window.tmuxtogo.manager; m.pickItem(m.services.items().find((e) => e.id === `svcinst:${id}`)); }, A1);
   const p1 = await waitFor(async () => (await pathIn(A1)) === '/inst/one.html', 6000);
-  await ev((id) => { const m = window.webtmux.manager; m.pickItem(m.services.items().find((e) => e.id === `svcinst:${id}`)); }, A2);
+  await ev((id) => { const m = window.tmuxtogo.manager; m.pickItem(m.services.items().find((e) => e.id === `svcinst:${id}`)); }, A2);
   const p2r = await waitFor(async () => (await pathIn(A2)) === '/inst/two.html', 6000);
   check('292b: …each frame is re-created at its saved path', p1 !== null && p2r !== null, `${await pathIn(A1)} ${await pathIn(A2)}`);
   // × closes one instance only.
@@ -602,38 +602,38 @@ const ping = (port) => new Promise((resolve) => {
   check('292b: × on an instance row closes that instance only; the other stays, its frame untouched',
     (await instRows()).map((r) => r.id).join() === A2 && !(await page.$(coverOf(A1))) && !!(await page.$(coverOf(A2))) && (await pathIn(A2)) === '/inst/two.html');
   check('292b: …the service keeps running and stays registered', await ping(18181) && JSON.stringify(await group()) === '["nb","web"]');
-  check('292b: …its recents tab went with it', await ev((id) => !window.webtmux.manager.recentItems.some((e) => e.id === `svcinst:${id}`), A1));
-  await ev(() => window.webtmux.manager.services.closeInstancesOf('nb'));
+  check('292b: …its recents tab went with it', await ev((id) => !window.tmuxtogo.manager.recentItems.some((e) => e.id === `svcinst:${id}`), A1));
+  await ev(() => window.tmuxtogo.manager.services.closeInstancesOf('nb'));
   // Deleting a registered service closes its instances, after a question when any are open.
-  tmux('set-option', '-g', '@wt_services', JSON.stringify([...JSON.parse(option() || '[]'), { name: 'nc', port: 18183 }]));
-  await ev(() => window.webtmux.manager.services.model.refresh());
-  await waitFor(() => ev(() => !!window.webtmux.manager.services.model.byName('nc')), 4000);
+  tmux('set-option', '-g', '@ttg_services', JSON.stringify([...JSON.parse(option() || '[]'), { name: 'nc', port: 18183 }]));
+  await ev(() => window.tmuxtogo.manager.services.model.refresh());
+  await waitFor(() => ev(() => !!window.tmuxtogo.manager.services.model.byName('nc')), 4000);
   await waitFor(async () => (await group())?.includes('nc'), 4000);
   await regOpen('nc');
   await waitFor(async () => (await instIds('nc')).length === 1, 4000);
   await sbClick('.svc-row[data-service="nc"]:not(.svc-inst-row) .svc-remove');
-  const asked = await waitFor(() => ev(() => document.querySelector('webtmux-sidebar').shadowRoot.querySelector('.wt-confirm.show')), 3000);
-  check('292b: removing a service with an open instance asks first, nothing removed yet', asked !== null && /open view/.test(await ev(() => document.querySelector('webtmux-sidebar').shadowRoot.querySelector('.wt-confirm').textContent))
+  const asked = await waitFor(() => ev(() => document.querySelector('tmuxtogo-sidebar').shadowRoot.querySelector('.ttg-confirm.show')), 3000);
+  check('292b: removing a service with an open instance asks first, nothing removed yet', asked !== null && /open view/.test(await ev(() => document.querySelector('tmuxtogo-sidebar').shadowRoot.querySelector('.ttg-confirm').textContent))
     && /"nc"/.test(option()) && (await instIds('nc')).length === 1);
-  await ev(() => { [...document.querySelector('webtmux-sidebar').shadowRoot.querySelectorAll('.wt-confirm button')].find((b) => /Remove/.test(b.textContent))?.click(); });
+  await ev(() => { [...document.querySelector('tmuxtogo-sidebar').shadowRoot.querySelectorAll('.ttg-confirm button')].find((b) => /Remove/.test(b.textContent))?.click(); });
   const gone = await waitFor(() => !/"nc"/.test(option()), 5000);
-  await ev(() => window.webtmux.manager.services.model.refresh());
+  await ev(() => window.tmuxtogo.manager.services.model.refresh());
   check('292b: confirming removes the service and closes its instance', gone !== null && await waitFor(async () => (await instIds('nc')).length === 0 && (await instRows()).length === 0, 4000) !== null);
-  await ev(() => window.webtmux.manager.services.closeInstancesOf('nb'));
+  await ev(() => window.tmuxtogo.manager.services.closeInstancesOf('nb'));
 
   // ---- 5b. (item 298) ports: same port shows nothing, a taken one shows the mismatch line ----
-  const notes = () => ev(() => [...document.querySelector('webtmux-sidebar').shadowRoot.querySelectorAll('.services-group .svc-mismatch')]
+  const notes = () => ev(() => [...document.querySelector('tmuxtogo-sidebar').shadowRoot.querySelectorAll('.services-group .svc-mismatch')]
     .map((n) => ({ s: n.dataset.service, t: n.textContent.trim() })));
-  await ev(() => window.webtmux.manager.services.model.refresh());
+  await ev(() => window.tmuxtogo.manager.services.model.refresh());
   check('298: services on their remote port show no port line', (await notes()).length === 0, JSON.stringify(await notes()));
   taken.add(18182);   // the fake launcher: 18182 is occupied here, so "web" sits elsewhere
-  await ev(() => window.webtmux.manager.services.model.refresh());
+  await ev(() => window.tmuxtogo.manager.services.model.refresh());
   const n1 = await waitFor(async () => (await notes()).length === 1, 4000);
   const nn = await notes();
   check('298: a taken port shows "Port differs: links to <R> won\'t open" on that row only',
     n1 !== null && nn[0].s === 'web' && nn[0].t === "Port differs: links to 18182 won't open", JSON.stringify(nn));
   taken.delete(18182);
-  await ev(() => window.webtmux.manager.services.model.refresh());
+  await ev(() => window.tmuxtogo.manager.services.model.refresh());
   check('298: the line goes when the ports match again', await waitFor(async () => (await notes()).length === 0, 4000) !== null);
 
   // ---- 6. not frameable: a new browser tab ---------------------------------------------------
@@ -642,94 +642,94 @@ const ping = (port) => new Promise((resolve) => {
   await sleep(300);
   const opened = await ev(() => window.__opened.slice());
   check('a service that cannot be framed opens in a new browser tab', opened.length === 1 && opened[0].u === 'http://127.0.0.1:18182/' && opened[0].t === '_blank',
-    JSON.stringify(opened) + ' ' + JSON.stringify(await ev(() => window.webtmux.manager.services.model.services)) + ' ' + option());
+    JSON.stringify(opened) + ' ' + JSON.stringify(await ev(() => window.tmuxtogo.manager.services.model.services)) + ' ' + option());
   check('…with no iframe', await ev(() => !document.querySelector('.service-cover')));
-  check('…and it makes no instance (nothing to hold) and no recents tab', await ev(() => window.webtmux.manager.services.instances.byService('web').length === 0 && !window.webtmux.manager.toolbar.recent.some((t) => t.title === 'web' || t.name === 'web')));
+  check('…and it makes no instance (nothing to hold) and no recents tab', await ev(() => window.tmuxtogo.manager.services.instances.byService('web').length === 0 && !window.tmuxtogo.manager.toolbar.recent.some((t) => t.title === 'web' || t.name === 'web')));
 
   // ---- 7. Pinned ---------------------------------------------------------------------------
   const pipTile = (id) => ev((id) => {
-    const t = window.webtmux.manager.pip.shadowRoot?.querySelector(`.ptile[data-window="${id}"]`);
+    const t = window.tmuxtogo.manager.pip.shadowRoot?.querySelector(`.ptile[data-window="${id}"]`);
     return t ? { name: t.querySelector('.plabel .name')?.textContent || '', svc: t.classList.contains('svc'),
       text: [...t.querySelectorAll('.xterm-rows > div')].map((r) => r.textContent).join('\n') } : null;
   }, id);
-  await ev(() => window.webtmux.manager.services.openNew('nb'));
+  await ev(() => window.tmuxtogo.manager.services.openNew('nb'));
   const BARE = (await instIds('nb'))[0];
   const NB7 = `svcinst:${BARE}`;
   await sbClick(`.svc-inst-row[data-instance="${BARE}"] .svc-pin`);
-  check('a service row\'s pin pins it', await waitFor(() => ev((id) => window.webtmux.manager.pip.hasWindow(id), NB7), 3000) !== null);
-  check('…the row\'s pin shows it is pinned', await waitFor(() => ev((bare) => document.querySelector('webtmux-sidebar').shadowRoot
+  check('a service row\'s pin pins it', await waitFor(() => ev((id) => window.tmuxtogo.manager.pip.hasWindow(id), NB7), 3000) !== null);
+  check('…the row\'s pin shows it is pinned', await waitFor(() => ev((bare) => document.querySelector('tmuxtogo-sidebar').shadowRoot
     .querySelector(`.svc-inst-row[data-instance="${bare}"] .svc-pin`)?.getAttribute('aria-pressed') === 'true', BARE), 3000) !== null);
-  await ev(() => { const p = window.webtmux.manager.pip; if (p.hidden) p.setHidden(false); });
+  await ev(() => { const p = window.tmuxtogo.manager.pip; if (p.hidden) p.setHidden(false); });
   const tileOk = await waitFor(async () => { const t = await pipTile(NB7); return t && t.svc && t.name.includes('nb') && t.text.includes('127.0.0.1:18181'); }, 4000);
   check('…a tile in the pinned bar with its name and address', tileOk !== null, JSON.stringify(await pipTile(NB7)));
   // Item 354: the tile is a designed card until the service gives a picture, then the picture.
-  const artOf = (id) => ev((id) => { const a = window.webtmux.manager.pip.shadowRoot?.querySelector(`.ptile[data-window="${id}"] .svc-art`);
+  const artOf = (id) => ev((id) => { const a = window.tmuxtogo.manager.pip.shadowRoot?.querySelector(`.ptile[data-window="${id}"] .svc-art`);
     return a ? { kind: a.dataset.kind, img: a.querySelector('img')?.getAttribute('src') || '', text: a.textContent } : null; }, id);
   const card7 = await waitFor(async () => { const a = await artOf(NB7); return a && a.kind === 'card' && a.text.includes('127.0.0.1:18181'); }, 3000);
   check('354: nothing captured: the tile is a designed card with the name and address', card7 !== null, JSON.stringify(await artOf(NB7)));
   const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
-  await ev((m) => window.postMessage({ webtmux: 'snapshot', image: m }, '*'), PNG);
+  await ev((m) => window.postMessage({ tmuxtogo: 'snapshot', image: m }, '*'), PNG);
   await sleep(300);
   check('354: a snapshot message from the page itself (not the service frame) is refused', (await artOf(NB7)).kind === 'card');
-  await ev(([b, img]) => window.webtmux.manager.services.shots.put(b, img), [BARE, PNG]);
+  await ev(([b, img]) => window.tmuxtogo.manager.services.shots.put(b, img), [BARE, PNG]);
   const img7 = await waitFor(async () => { const a = await artOf(NB7); return a && a.kind === 'image' && a.img === PNG; }, 3000);
   check('354: a stored picture replaces the card in the pinned tile', img7 !== null, JSON.stringify(await artOf(NB7)));
-  check('354: …and in the Exposé tile', await ev((id) => window.webtmux.manager.exposeItems().some((e) => e.item.id === id && e.image.startsWith('data:image/png')), NB7));
-  check('354: …kept in the page storage', await ev(() => (localStorage.getItem('wt-service-shots') || '').includes('data:image/png')));
+  check('354: …and in the Exposé tile', await ev((id) => window.tmuxtogo.manager.exposeItems().some((e) => e.item.id === id && e.image.startsWith('data:image/png')), NB7));
+  check('354: …kept in the page storage', await ev(() => (localStorage.getItem('ttg-service-shots') || '').includes('data:image/png')));
   check('…stored as its item ref in the shared pinned set', await waitFor(() => pipWins().includes(NB7), 4000) !== null, JSON.stringify(pipWins()));
   check('…and not asked of the capture cache (a service has no screen)',
-    await ev((id) => !window.webtmux.manager.captureCache.get?.(id), NB7));
-  await ev((id) => window.webtmux.manager.pip._activate(id), NB7);
+    await ev((id) => !window.tmuxtogo.manager.captureCache.get?.(id), NB7));
+  await ev((id) => window.tmuxtogo.manager.pip._activate(id), NB7);
   check('a tap on the pinned tile shows the service (iframe over the focused pane)',
-    await waitFor(() => ev((bare) => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover')?.dataset.service === bare, BARE), 3000) !== null);
-  check('…and the pin button says the shown service is pinned', await ev(() => window.webtmux.manager.toolbar.previewHasFocused === true));
-  await ev(() => window.webtmux.manager.toggleFocusedInPreview());
-  check('⌃⌥I over the shown service unpins it', await waitFor(() => ev((id) => !window.webtmux.manager.pip.hasWindow(id), NB7), 3000) !== null);
+    await waitFor(() => ev((bare) => window.tmuxtogo.manager.focusedUnit.region.querySelector('.service-cover')?.dataset.service === bare, BARE), 3000) !== null);
+  check('…and the pin button says the shown service is pinned', await ev(() => window.tmuxtogo.manager.toolbar.previewHasFocused === true));
+  await ev(() => window.tmuxtogo.manager.toggleFocusedInPreview());
+  check('⌃⌥I over the shown service unpins it', await waitFor(() => ev((id) => !window.tmuxtogo.manager.pip.hasWindow(id), NB7), 3000) !== null);
   check('…and it leaves the shared pinned set', await waitFor(() => !pipWins().includes(NB7), 4000) !== null, JSON.stringify(pipWins()));
-  await ev(() => window.webtmux.manager.toggleFocusedInPreview());
-  check('⌃⌥I over the shown service pins it again', await waitFor(() => ev((id) => window.webtmux.manager.pip.hasWindow(id), NB7), 3000) !== null);
-  await ev(() => window.webtmux.manager.services.hide(window.webtmux.manager.focusedUnit));
+  await ev(() => window.tmuxtogo.manager.toggleFocusedInPreview());
+  check('⌃⌥I over the shown service pins it again', await waitFor(() => ev((id) => window.tmuxtogo.manager.pip.hasWindow(id), NB7), 3000) !== null);
+  await ev(() => window.tmuxtogo.manager.services.hide(window.tmuxtogo.manager.focusedUnit));
 
   // ---- 8. the launcher goes away -------------------------------------------------------------
   launcher.on = false;
-  await ev(() => window.webtmux.manager.services.model.refresh());
+  await ev(() => window.tmuxtogo.manager.services.model.refresh());
   // One failed ask keeps the list (item: a poll that fails once is not "no launcher"); the second in a row is.
   check('launcher gone: one failed ask keeps the group', (await group()) !== null);
-  await ev(() => window.webtmux.manager.services.model.refresh());
-  await ev(() => window.webtmux.manager._refreshToolbar());
+  await ev(() => window.tmuxtogo.manager.services.model.refresh());
+  await ev(() => window.tmuxtogo.manager._refreshToolbar());
   await sleep(200);
   check('launcher gone: the Services group hides', (await group()) === null);
   check('launcher gone: service tabs hide, entries kept for its return',
     await ev((id) => {
-      const m = window.webtmux.manager;
+      const m = window.tmuxtogo.manager;
       return !m.toolbar.recent.some((t) => t.kind === 'svcinst') && m.recentItems.some((e) => e.id === id);
     }, NB7));
   check('launcher gone: no service tiles or stops',
-    await ev(() => !window.webtmux.manager.exposeItems().some((e) => /^(service|svcinst)$/.test(e.item.kind))
-      && !window.webtmux.manager.mruWalkOrder().order.some((e) => /^(service|svcinst)$/.test(e.kind))));
+    await ev(() => !window.tmuxtogo.manager.exposeItems().some((e) => /^(service|svcinst)$/.test(e.item.kind))
+      && !window.tmuxtogo.manager.mruWalkOrder().order.some((e) => /^(service|svcinst)$/.test(e.kind))));
   check('launcher gone: the pinned service\'s tile goes', await waitFor(async () => !(await pipTile(NB7))
-    && !(await ev((id) => window.webtmux.manager.pip.hasWindow(id), NB7)), 3000) !== null);
+    && !(await ev((id) => window.tmuxtogo.manager.pip.hasWindow(id), NB7)), 3000) !== null);
   // Any pin edit now writes the set again: the service entry must ride along untouched.
-  await ev(() => { const m = window.webtmux.manager; m.pip.addWindow(m.focusedUnit.layout.activeWindowId, {}); });
+  await ev(() => { const m = window.tmuxtogo.manager; m.pip.addWindow(m.focusedUnit.layout.activeWindowId, {}); });
   await sleep(1200);
   check('…its stored entry is kept for the launcher\'s return (carried through a pin edit)', pipWins().includes(NB7), JSON.stringify(pipWins()));
   launcher.on = true;
-  await ev(() => window.webtmux.manager.services.model.refresh());
+  await ev(() => window.tmuxtogo.manager.services.model.refresh());
   check('launcher back: the instance is still listed (it was never closed)', (await instIds('nb')).length === 1);
   check('launcher back: the pinned service\'s tile returns',
     await waitFor(async () => { const t = await pipTile(NB7); return t && t.text.includes('127.0.0.1:18181'); }, 4000) !== null);
-  await ev(() => { const m = window.webtmux.manager; for (const id of [...m.pip.allWindowIds()]) m.pip.removeWindow(id); m.services.closeInstancesOf('nb'); });
+  await ev(() => { const m = window.tmuxtogo.manager; for (const id of [...m.pip.allWindowIds()]) m.pip.removeWindow(id); m.services.closeInstancesOf('nb'); });
 
-  // ---- 9. item 287b: an adopted webtmux's token survives a reload; a stale one says so ---------
+  // ---- 9. item 287b: an adopted tmuxtogo's token survives a reload; a stale one says so ---------
   {
-    const KEY = 'wt-launch-token';
+    const KEY = 'ttg-launch-token';
     const LONG = 'T'.repeat(43);
     const p2 = await ctx.newPage();
     p2.on('pageerror', (e) => console.log('pageerror:', e.message));
     const seen = [];
     await p2.route('**/config.js', async (route) => {
       const res = await route.fetch();
-      const body = (await res.text()).replace(/var webtmux_launch_token = '[^']*';/, "var webtmux_launch_token = '';");
+      const body = (await res.text()).replace(/var tmuxtogo_launch_token = '[^']*';/, "var tmuxtogo_launch_token = '';");
       await route.fulfill({ response: res, body });
     });
     await p2.route(/\/_launcher\/services(\?|$)/, async (route) => {
@@ -740,15 +740,15 @@ const ping = (port) => new Promise((resolve) => {
         { name: 'adopted', port: 18181, path: '', url: 'http://127.0.0.1:18181/', frameable: true, alive: true }]) });
     });
     const names = () => p2.evaluate(async () => {
-      const sb = document.querySelector('webtmux-sidebar');
+      const sb = document.querySelector('tmuxtogo-sidebar');
       if (typeof sb.show === 'function') sb.show(); else if ('open' in sb) sb.open = true;
       sb.requestUpdate(); await sb.updateComplete;
       const g = sb.shadowRoot.querySelector('.services-group');
       return g ? { rows: [...g.querySelectorAll('.svc-row[data-service]:not(.svc-inst-row)')].map((r) => r.dataset.service), stale: g.dataset.stale === '1', text: g.textContent } : null;
     });
     const ready = async () => {
-      await p2.waitForFunction(() => window.webtmux?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
-      await p2.evaluate(() => window.webtmux.manager.services.model.refresh());
+      await p2.waitForFunction(() => window.tmuxtogo?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
+      await p2.evaluate(() => window.tmuxtogo.manager.services.model.refresh());
     };
     await p2.goto(`${URL}#wlt=${LONG}`);
     await ready();
@@ -778,7 +778,7 @@ const ping = (port) => new Promise((resolve) => {
     const p3 = await ctx.newPage();
     p3.on('pageerror', (e) => console.log('pageerror:', e.message));
     // The host's own token, injected before config.js and not replaceable (the iPhone app's way).
-    await p3.addInitScript((t) => { Object.defineProperty(window, 'webtmux_launch_token', { get: () => t, set: () => {}, enumerable: true, configurable: false }); }, TOK);
+    await p3.addInitScript((t) => { Object.defineProperty(window, 'tmuxtogo_launch_token', { get: () => t, set: () => {}, enumerable: true, configurable: false }); }, TOK);
     let answer = 'ok';
     await p3.route(/\/_launcher\/services(\?|$)/, async (route) => {
       if (answer === 'ok') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([
@@ -786,11 +786,11 @@ const ping = (port) => new Promise((resolve) => {
       if (answer === 'net') return route.abort();
       return route.fulfill({ status: Number(answer), body: 'x' });
     });
-    const st = () => p3.evaluate(() => { const m = window.webtmux.manager.services.model; return { launcher: m.launcher, n: m.services.length, poll: m.lastPoll, stale: m.stale,
-      bridge: window.webtmux.manager.services.launcher ? 1 : 0 }; });
-    const ask = async (a) => { answer = a; await p3.evaluate(() => window.webtmux.manager.services.model.refresh()); return st(); };
+    const st = () => p3.evaluate(() => { const m = window.tmuxtogo.manager.services.model; return { launcher: m.launcher, n: m.services.length, poll: m.lastPoll, stale: m.stale,
+      bridge: window.tmuxtogo.manager.services.launcher ? 1 : 0 }; });
+    const ask = async (a) => { answer = a; await p3.evaluate(() => window.tmuxtogo.manager.services.model.refresh()); return st(); };
     await p3.goto(URL);
-    await p3.waitForFunction(() => window.webtmux?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
+    await p3.waitForFunction(() => window.tmuxtogo?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
     let r = await ask('ok');
     check('poll: the list arrives', r.launcher && r.n === 1 && r.poll === 'ok', JSON.stringify(r));
     r = await ask('502');
@@ -818,26 +818,26 @@ const ping = (port) => new Promise((resolve) => {
     const answer = () => { try { return JSON.parse(option() || '[]').find((s) => s.name === 'fx')?.fixLinks; } catch (e) { return undefined; } };
     let loads = 0; let path = ''; let scriptAsked = 0;
     const front = http.createServer((req, res) => {
-      if (req.url === '/__webtmux/fix-links.js') {
+      if (req.url === '/__tmuxtogo/fix-links.js') {
         scriptAsked++;
         res.writeHead(200, { 'Content-Type': 'text/javascript' });
-        return res.end(SCRIPT.replace('})(__WEBTMUX_FIX_CONFIG__);', `})(${JSON.stringify({ links: answer() === true, parents: ['http://localhost:8090'], services: [{ r: R, l: L, self: true }] })});`));
+        return res.end(SCRIPT.replace('})(__TMUXTOGO_FIX_CONFIG__);', `})(${JSON.stringify({ links: answer() === true, parents: ['http://localhost:8090'], services: [{ r: R, l: L, self: true }] })});`));
       }
       if (req.headers['sec-fetch-dest'] === 'iframe') { loads++; path = req.url; }
       res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
-      res.end(`<!doctype html><head><script src="/__webtmux/fix-links.js"></script><title>fx</title></head><body>
+      res.end(`<!doctype html><head><script src="/__tmuxtogo/fix-links.js"></script><title>fx</title></head><body>
         <h1 id="at">${req.url}</h1><a id="jump" href="#install">jump</a> <h2 id="install" style="margin-top:900px">install</h2><a id="remote" href="http://localhost:${R}/next">remote port link</a> <a id="off" href="https://example.invalid/doc">elsewhere</a>
         <button id="push" onclick="history.pushState(null,'','/spa/two')">push</button></body>`);
     });
     front.listen(L, '0.0.0.0');
     const away = stub(18192, {});
-    tmux('set-option', '-g', '@wt_services', JSON.stringify([{ name: 'fx', port: R }]));
+    tmux('set-option', '-g', '@ttg_services', JSON.stringify([{ name: 'fx', port: R }]));
     const p4 = await ctx.newPage();
     p4.on('pageerror', (e) => console.log('pageerror:', e.message));
     await p4.addInitScript(() => { window.__opened = []; window.open = (u, t, f) => { window.__opened.push({ u, t, f }); return null; }; });
     await p4.route('**/config.js', async (route) => {
       const res = await route.fetch();
-      await route.fulfill({ response: res, body: (await res.text()).replace(/var webtmux_launch_token = '[^']*';/, `var webtmux_launch_token = '${TOKEN}';`) });
+      await route.fulfill({ response: res, body: (await res.text()).replace(/var tmuxtogo_launch_token = '[^']*';/, `var tmuxtogo_launch_token = '${TOKEN}';`) });
     });
     await p4.route(/\/_launcher\/services(\/location)?(\?|$)/, (route) => {
       const u = new globalThis.URL(route.request().url());
@@ -849,35 +849,35 @@ const ping = (port) => new Promise((resolve) => {
         remotePort: R, localPort: L, mismatch: true, canFixLinks: true, ...(typeof s.fixLinks === 'boolean' ? { fixLinks: s.fixLinks } : {}) })));
     });
     await p4.goto(URL);
-    await p4.waitForFunction(() => window.webtmux?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
+    await p4.waitForFunction(() => window.tmuxtogo?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
     const side = (sel, click = false) => p4.evaluate(async ([sel, click]) => {
-      const sb = document.querySelector('webtmux-sidebar');
+      const sb = document.querySelector('tmuxtogo-sidebar');
       if (typeof sb.show === 'function') sb.show(); else if ('open' in sb) sb.open = true;
       sb.requestUpdate(); await sb.updateComplete;
       const el = sb.shadowRoot.querySelector(`.services-group ${sel}`);
       if (el && click) { el.click(); await sb.updateComplete; }
       return el ? el.textContent.replace(/\s+/g, ' ').trim() : null;
     }, [sel, click]);
-    await p4.evaluate(() => window.webtmux.manager.services.model.refresh());
+    await p4.evaluate(() => window.tmuxtogo.manager.services.model.refresh());
     await waitFor(async () => (await side('.svc-fix')) !== null, 5000);
     const dlg = await side('.svc-fix');
     check('298: a mismatch shows the dialogue under the service, with its name and ports',
       !!dlg && dlg.startsWith('fx is on a different port here. On the remote machine fx uses port 18190. Here it\'s on 18191')
-      && /Each time a fx screen loads, webtmux adds a small script to it\./.test(dlg) && /Fix links Not now You can change this anytime in fx's settings\.$/.test(dlg), String(dlg));
-    await p4.evaluate(() => window.webtmux.manager.services.openNew('fx'));
+      && /Each time a fx screen loads, tmuxtogo adds a small script to it\./.test(dlg) && /Fix links Not now You can change this anytime in fx's settings\.$/.test(dlg), String(dlg));
+    await p4.evaluate(() => window.tmuxtogo.manager.services.openNew('fx'));
     const frameOf = () => p4.frames().find((f) => /^http:\/\/127\.0\.0\.1:1819[12]/.test(f.url()));
     const at = () => { const f = frameOf(); return f ? f.url() : ''; };
-    const fx = () => p4.evaluate(() => { const c = window.webtmux.manager.focusedUnit.region.querySelector('.service-cover');
+    const fx = () => p4.evaluate(() => { const c = window.tmuxtogo.manager.focusedUnit.region.querySelector('.service-cover');
       return c && { addr: c.querySelector('.svc-addr').title, left: c.querySelector('.svc-left').hidden ? '' : c.querySelector('.svc-left').textContent.replace(/\s+/g, ' ').trim(),
         back: !c.querySelector('.svc-back').disabled }; });
-    const cover = (sel) => p4.evaluate((s) => window.webtmux.manager.focusedUnit.region.querySelector(`.service-cover ${s}`).click(), sel);
+    const cover = (sel) => p4.evaluate((s) => window.tmuxtogo.manager.focusedUnit.region.querySelector(`.service-cover ${s}`).click(), sel);
     const drawn = () => waitFor(async () => !!(await frameOf()?.$('#remote')), 6000);
     await drawn();
-    const tags = () => frameOf().evaluate(() => document.querySelectorAll('script[src="/__webtmux/fix-links.js"]').length);
+    const tags = () => frameOf().evaluate(() => document.querySelectorAll('script[src="/__tmuxtogo/fix-links.js"]').length);
     // Location only (Fix links off, the default): the script is there but handles no link; it just reports the address.
     check('location-only: off by default the screen carries the one script (location only)', (await tags()) === 1 && scriptAsked > 0 && answer() === undefined, `${await tags()} ${scriptAsked}`);
     // The click comes once the script has reported this document's load (the bar has heard from it).
-    await waitFor(() => p4.evaluate(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover')?.spoke === true), 6000);
+    await waitFor(() => p4.evaluate(() => window.tmuxtogo.manager.focusedUnit.region.querySelector('.service-cover')?.spoke === true), 6000);
     await sleep(400);
     await frameOf().click('#jump');
     check('location-only: a clicked in-page anchor shows its #fragment in the bar, as a real browser does',
@@ -888,7 +888,7 @@ const ping = (port) => new Promise((resolve) => {
     check('location-only: …no link is rewritten or blocked', (await frameOf().evaluate(() => document.getElementById('remote').href)) === `http://localhost:${R}/next`);
     await side('.svc-fix-no', true);
     check('298: Not now is stored with the service', await waitFor(() => answer() === false, 5000) !== null, option());
-    await p4.evaluate(() => window.webtmux.manager.services.model.refresh());
+    await p4.evaluate(() => window.tmuxtogo.manager.services.model.refresh());
     check('298: …the dialogue goes, the row keeps its note and a Fix links button',
       await waitFor(async () => (await side('.svc-fix')) === null && /Port differs: links to 18190 won't open ?Fix links/.test(await side('.svc-mismatch') || ''), 5000) !== null, String(await side('.svc-mismatch')));
     await side('.svc-fix-on', true);
@@ -917,7 +917,7 @@ const ping = (port) => new Promise((resolve) => {
     // load arrives, and an answer overtaken by a newer load is dropped. So go away only once the note
     // equals the count: a fixed pause here made this check fail whenever the answer was late.
     check('298: the bar has noted the stub\'s load count before the screen goes away',
-      await waitFor(() => p4.evaluate((n) => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover').loads === n, loads), 6000) !== null, `${loads}`);
+      await waitFor(() => p4.evaluate((n) => window.tmuxtogo.manager.focusedUnit.region.querySelector('.service-cover').loads === n, loads), 6000) !== null, `${loads}`);
     await frameOf().evaluate(() => { location.href = 'http://127.0.0.1:18192/away'; });
     check('298: a screen the launcher never saw: "This link left the service" in the bar, with Open in browser and Back',
       await waitFor(async () => /This link left the service ?Open in browser ?Back/.test((await fx()).left), 6000) !== null, JSON.stringify(await fx()));
@@ -933,7 +933,7 @@ const ping = (port) => new Promise((resolve) => {
     check('298: Turn off is stored', await waitFor(() => answer() === false, 5000) !== null, option());
     check('298: …and the screen loads again with the script in location-only mode (no link rewriting)', await waitFor(async () => (await drawn()) !== null && (await tags()) === 1, 8000) !== null
       && (await frameOf().evaluate(() => document.getElementById('remote').href)) === `http://localhost:${R}/next`);
-    await p4.evaluate(() => window.webtmux.manager.services.closeInstancesOf('fx'));
+    await p4.evaluate(() => window.tmuxtogo.manager.services.closeInstancesOf('fx'));
     await p4.close();
     front.close(); away.srv.close();
   }
@@ -941,7 +941,7 @@ const ping = (port) => new Promise((resolve) => {
   void mgr; void s1; void s2;
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
-  try { tmux('set-option', '-gu', '@wt_services'); } catch (e) { /* fine */ }
+  try { tmux('set-option', '-gu', '@ttg_services'); } catch (e) { /* fine */ }
   await browser.close();
   s1.srv.close(); s2.srv.close(); s3.srv.close();
   process.exit(failed.length ? 1 : 0);

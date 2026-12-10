@@ -2,21 +2,21 @@ package launch
 
 // The attach script the launcher ships alongside the binary.
 //
-// The launcher CANNOT just run `tmux` as webtmux's command. Split-view depends
-// on a wrapper: server/handlers.go injects a Webtmux-Session header per
-// connection, localcommand turns it into HTTP_WEBTMUX_SESSION in the pty's
+// The launcher CANNOT just run `tmux` as tmuxtogo's command. Split-view depends
+// on a wrapper: server/handlers.go injects a TmuxToGo-Session header per
+// connection, localcommand turns it into HTTP_TMUXTOGO_SESSION in the pty's
 // environment, and mode 1 below reads that to join a GROUPED session — sharing
 // the base's window list while keeping an independent current window and size.
 // With a bare `tmux new-session -A -s main` as the command, every browser
 // region would attach the same session and all splits would mirror each other:
 // the split-view feature would be silently broken.
 //
-// Adapted from scripts/webtmux-docker/attach-web.sh, dropping the
+// Adapted from scripts/tmuxtogo-docker/attach-web.sh, dropping the
 // container-specific socket default (a native install wants tmux's own default
-// socket) and the legacy WEBTMUX_GROUPED mode. Modes 1 and 2 are otherwise
+// socket) and the legacy TMUXTOGO_GROUPED mode. Modes 1 and 2 are otherwise
 // verbatim.
 
-// attachScript is pushed to ~/.cache/webtmux/attach-<sha12>.sh, content
+// attachScript is pushed to ~/.cache/tmuxtogo/attach-<sha12>.sh, content
 // addressed on its OWN sha rather than the binary's.
 //
 // Deviation from the plan, deliberate: the plan named it attach-<binary sha>.sh.
@@ -26,17 +26,17 @@ package launch
 // content-addressing exists to prevent.
 const attachScript = `#!/usr/bin/env bash
 # attach-web.sh — attach each web connection to its tmux session.
-# Deployed by webtmux-launch. Do not edit here; edit the launcher.
+# Deployed by tmuxtogo-launch. Do not edit here; edit the launcher.
 #
-# webtmux runs this once per websocket connection, with a fresh pty — it is
-# webtmux's "command".
+# tmuxtogo runs this once per websocket connection, with a fresh pty — it is
+# tmuxtogo's "command".
 #
 #   1. Named grouped region (split-view). The server injects
-#      HTTP_WEBTMUX_SESSION=<name> for every non-primary region; we join a
+#      HTTP_TMUXTOGO_SESSION=<name> for every non-primary region; we join a
 #      GROUPED session of that name (new-session -t <base> -s <name>): it shares
 #      the base's window LIST but keeps an independent current window and size,
 #      and is reaped on disconnect (destroy-unattached on). A new split names
-#      the window it starts on (HTTP_WEBTMUX_WINDOW), selected as it is created.
+#      the window it starts on (HTTP_TMUXTOGO_WINDOW), selected as it is created.
 #   2. Shared base (default / primary region). No injected name => attach the
 #      SHARED base session (new-session -A), so the sidebar's controller drives
 #      this client's view and the browser stays in sync with the ssh console.
@@ -55,15 +55,15 @@ set -euo pipefail
 export LANG="${LANG:-C.UTF-8}"
 export LC_ALL="${LC_ALL:-C.UTF-8}"
 
-# Unset WEBTMUX_SOCKET means tmux's default socket, which is what a native
+# Unset TMUXTOGO_SOCKET means tmux's default socket, which is what a native
 # install wants (empty -S would be wrong, so build the argument conditionally).
 # Expanded as ${SOCKARGS[@]+"${SOCKARGS[@]}"}, never plain "${SOCKARGS[@]}":
 # macOS ships bash 3.2, where set -u calls an EMPTY array unbound and the
 # script dies on its first tmux call.
 SOCKARGS=()
-if [ -n "${WEBTMUX_SOCKET:-}" ]; then SOCKARGS=(-S "$WEBTMUX_SOCKET"); fi
-BASE="${WEBTMUX_SESSION:-main}"
-NAME="${HTTP_WEBTMUX_SESSION:-}"
+if [ -n "${TMUXTOGO_SOCKET:-}" ]; then SOCKARGS=(-S "$TMUXTOGO_SOCKET"); fi
+BASE="${TMUXTOGO_SESSION:-main}"
+NAME="${HTTP_TMUXTOGO_SESSION:-}"
 
 ensure_base() {
   tmux ${SOCKARGS[@]+"${SOCKARGS[@]}"} has-session -t "=$BASE" 2>/dev/null \
@@ -74,8 +74,8 @@ ensure_base() {
 #    primary/shared path, handled below.
 if [ -n "$NAME" ] && [ "$NAME" != "$BASE" ]; then
   ensure_base
-  # The window a new split starts on (HTTP_WEBTMUX_WINDOW: a window id, or "new"),
-  # through the session it was picked in (HTTP_WEBTMUX_WINDOW_SESSION, which the
+  # The window a new split starts on (HTTP_TMUXTOGO_WINDOW: a window id, or "new"),
+  # through the session it was picked in (HTTP_TMUXTOGO_WINDOW_SESSION, which the
   # group then shares). A window or session that is gone falls back to the
   # group's current window.
   #
@@ -88,8 +88,8 @@ if [ -n "$NAME" ] && [ "$NAME" != "$BASE" ]; then
   # grouped session outlives its connection. So destroy-unattached is armed by
   # name once the client is attached (armed before, the new session would be
   # reaped at once); set-option takes no "=name" form.
-  WIN="${HTTP_WEBTMUX_WINDOW:-}"
-  GROUP="${HTTP_WEBTMUX_WINDOW_SESSION:-}"
+  WIN="${HTTP_TMUXTOGO_WINDOW:-}"
+  GROUP="${HTTP_TMUXTOGO_WINDOW_SESSION:-}"
   if [ -z "$GROUP" ] || ! tmux ${SOCKARGS[@]+"${SOCKARGS[@]}"} has-session -t "=$GROUP" 2>/dev/null; then GROUP="$BASE"; fi
   # (display-message exits 0 for a window that is not there: compare the id.)
   case "$WIN" in
@@ -111,7 +111,7 @@ fi
 
 # 2. Shared (default): attach-or-create the base session. -A is atomic
 #    attach-or-create, so there is no check-then-create race with the launcher's
-#    own session creation. Trailing arguments (webtmux-launch <target> -- cmd…)
+#    own session creation. Trailing arguments (tmuxtogo-launch <target> -- cmd…)
 #    become the command of a session that does not exist yet.
 ensure_base
 if [ "$#" -gt 0 ]; then

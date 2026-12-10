@@ -11,7 +11,7 @@ import (
 )
 
 // Dir is where logs go on the host, under the home directory.
-const Dir = ".local/state/webtmux/client-logs"
+const Dir = ".local/state/tmuxtogo/client-logs"
 
 // Keep is how many logs the host keeps; the exec that writes one deletes older ones.
 const Keep = 50

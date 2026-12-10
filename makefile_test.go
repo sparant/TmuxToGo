@@ -52,7 +52,7 @@ func TestBuildTimeComesFromTheCommit(t *testing.T) {
 func TestBuildFlagsPinTheEnvironmentOut(t *testing.T) {
 	for _, f := range []struct{ path, sym string }{
 		{"Makefile", "BUILD_OPTIONS"},
-		{"webtmux-launch/Makefile", "BUILD_FLAGS"},
+		{"tmuxtogo-launch/Makefile", "BUILD_FLAGS"},
 	} {
 		src := read(t, f.path)
 		var opts string
@@ -79,7 +79,7 @@ func TestPinnedGoVersionAgrees(t *testing.T) {
 	arg := regexp.MustCompile(`(?m)^ARG GO_VERSION=(\S+)`)
 
 	root := pin.FindStringSubmatch(read(t, "Makefile"))
-	launcher := pin.FindStringSubmatch(read(t, "webtmux-launch/Makefile"))
+	launcher := pin.FindStringSubmatch(read(t, "tmuxtogo-launch/Makefile"))
 	docker := arg.FindStringSubmatch(read(t, "Dockerfile"))
 	if root == nil || launcher == nil || docker == nil {
 		t.Fatalf("GO_VERSION pin missing: Makefile=%v launcher=%v Dockerfile=%v",

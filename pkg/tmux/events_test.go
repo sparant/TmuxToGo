@@ -33,7 +33,7 @@ func TestNoteParserMapsNotificationsToRefreshes(t *testing.T) {
 		{"%client-detached /dev/pts/3", NoteRefresh},
 		{"%paste-buffer-changed buffer0", NoteRefresh},
 		{"%paste-buffer-deleted buffer0", NoteRefresh},
-		{"%subscription-changed wt-panes $1 - - - : %1.42.vim;", NoteRefresh},
+		{"%subscription-changed ttg-panes $1 - - - : %1.42.vim;", NoteRefresh},
 		// Not layout: pane bytes, flow control, messages, unknown future lines.
 		{"%output %1 hello", NoteIgnore},
 		{"%extended-output %1 10 : hello", NoteIgnore},
@@ -82,7 +82,7 @@ func TestSubscriptionsAreQuotedAndCoverTheUnannounced(t *testing.T) {
 	c.SetStateProfile("phone", "")
 	subs := c.subscriptions()
 	all := strings.Join(subs, "\n")
-	for _, want := range []string{"pane_current_command", "pane_pid", "@wt_working", "@wt_state_phone",
+	for _, want := range []string{"pane_current_command", "pane_pid", "@ttg_working", "@ttg_state_phone",
 		CommonStateOption, MarksOption, AppRulesOption} {
 		if !strings.Contains(all, want) {
 			t.Errorf("subscriptions miss %s:\n%s", want, all)

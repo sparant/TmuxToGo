@@ -18,8 +18,8 @@
 
 import { lookStorage } from './look-storage.js';
 
-export const BOTTOM_BAR_KEY = 'webtmux-bottom-bar';
-export const BOTTOM_BAR_EVENT = 'webtmux-bottom-bar';
+export const BOTTOM_BAR_KEY = 'tmuxtogo-bottom-bar';
+export const BOTTOM_BAR_EVENT = 'tmuxtogo-bottom-bar';
 
 // Whether this browser picked the bottom bar. `storage` is injectable for tests.
 export function loadBottomBar(storage = lookStorage) {

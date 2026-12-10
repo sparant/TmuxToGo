@@ -1,4 +1,4 @@
-// <webtmux-expose> — a full-screen mosaic of every deduped window across every
+// <tmuxtogo-expose> — a full-screen mosaic of every deduped window across every
 // (grouped) session, each tile a faithful colored thumbnail of that window's
 // active-pane capture — and of every other view item that has a tile (view-item.js):
 // the scrollback readers' captures and the marks, drawn from the readers' copies
@@ -29,7 +29,7 @@ import { WORK_QUEUE_GROUPS, normalizeQueueShown, groupQueue, queueEntries } from
 import { sessionSections, sectionEntries, isItemEntry, CAPTURES_SECTION } from '../expose-sections.js';
 import { xtermTheme, loadTheme } from '../term-theme.js';
 // The preview tiles are terminals: they draw in the terminal's own stack (an xterm option, so
-// a literal stack, not the --wt-code-font variable a stylesheet can name).
+// a literal stack, not the --ttg-code-font variable a stylesheet can name).
 import { FALLBACK_STACK } from '../font-family.js';
 import { keyboardUp } from '../keyboard-follow.js';
 import { GRID_SIZES, DEFAULT_GRID, normalizeGrid, gridLabel, gridShape, keyboardCover } from '../expose-density.js';
@@ -64,7 +64,7 @@ const SLIDERS = html`<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" str
 </svg>`;
 const XTERM_CSS = new URL('../../vendor/xterm.css', import.meta.url).href;
 
-class WebtmuxExpose extends LitElement {
+class TmuxToGoExpose extends LitElement {
   static properties = {
     open: { type: Boolean, reflect: true },
     // In a native host's panel region (panel-host.js): drawn in the region rather than
@@ -131,35 +131,35 @@ class WebtmuxExpose extends LitElement {
       position: fixed;
       inset: 0;
       z-index: 200;
-      background: rgba(var(--wt-c-0a0c18-rgb, 10, 12, 24), 0.82);
+      background: rgba(var(--ttg-c-0a0c18-rgb, 10, 12, 24), 0.82);
       backdrop-filter: blur(3px);
       display: flex;
       flex-direction: column;
       /* 24px, or more to keep inside a host's terminal area while it has blocked
-         rectangles (js/panel-region.js; the --wt-blk-* variables exist only then). */
+         rectangles (js/panel-region.js; the --ttg-blk-* variables exist only then). */
       /* …and clear of the host's blocked rectangles and insets as the PROFILE gives them
-         (--wt-ex-clear-*, _placeClear: full-panels.js fullBox, the full-screen Windows
+         (--ttg-ex-clear-*, _placeClear: full-panels.js fullBox, the full-screen Windows
          and Pinned panels' rule): the terminal-area variables let a header start beside
          a camera housing (the side bar swiped away), where nothing can be seen or tapped. */
-      padding: max(24px, var(--wt-blk-top, 0px), var(--wt-ex-clear-top, 0px)) max(24px, var(--wt-blk-right, 0px), var(--wt-ex-clear-right, 0px))
-        calc(max(24px, var(--wt-blk-floor, 0px), var(--wt-ex-clear-bottom, 0px)) + var(--wt-ex-kbd, 0px)) max(24px, var(--wt-blk-left, 0px), var(--wt-ex-clear-left, 0px));
+      padding: max(24px, var(--ttg-blk-top, 0px), var(--ttg-ex-clear-top, 0px)) max(24px, var(--ttg-blk-right, 0px), var(--ttg-ex-clear-right, 0px))
+        calc(max(24px, var(--ttg-blk-floor, 0px), var(--ttg-ex-clear-bottom, 0px)) + var(--ttg-ex-kbd, 0px)) max(24px, var(--ttg-blk-left, 0px), var(--ttg-ex-clear-left, 0px));
       box-sizing: border-box;
     }
     /* The panel region: the region's rectangle, opaque (the terminals beside it stay
        readable), with tighter spacing and rows that share the region's height. */
     :host([region]) .backdrop {
       inset: auto;
-      left: var(--wt-panel-x, 0px); top: var(--wt-panel-y, 0px);
-      width: var(--wt-panel-w, 100vw); height: var(--wt-panel-h, 100vh);
+      left: var(--ttg-panel-x, 0px); top: var(--ttg-panel-y, 0px);
+      width: var(--ttg-panel-w, 100vw); height: var(--ttg-panel-h, 100vh);
       z-index: 42;
-      background: var(--wt-c-10142a, #10142a);
+      background: var(--ttg-c-10142a, #10142a);
       backdrop-filter: none;
-      padding: 10px 10px calc(10px + var(--wt-panel-pad-bottom, 0px) + var(--wt-ex-kbd, 0px));
+      padding: 10px 10px calc(10px + var(--ttg-panel-pad-bottom, 0px) + var(--ttg-ex-kbd, 0px));
     }
     :host([region]) .head { margin-bottom: 8px; gap: 10px; }
     .head {
-      color: var(--wt-c-cfd8ff, #cfd8ff);
-      font: 13px/1.4 var(--wt-ui-font);
+      color: var(--ttg-c-cfd8ff, #cfd8ff);
+      font: 13px/1.4 var(--ttg-ui-font);
       margin-bottom: 14px;
       display: flex;
       gap: 16px;
@@ -176,15 +176,15 @@ class WebtmuxExpose extends LitElement {
     .head .title {
       font-size: 15px;
       font-weight: 600;
-      color: var(--wt-c-eaf0ff, #eaf0ff);
+      color: var(--ttg-c-eaf0ff, #eaf0ff);
     }
     .head kbd {
-      background: var(--wt-c-1a1a2e, #1a1a2e);
-      border: 1px solid var(--wt-c-0f3460, #0f3460);
+      background: var(--ttg-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--ttg-c-0f3460, #0f3460);
       border-radius: 4px;
       padding: 1px 6px;
-      color: var(--wt-c-4a9eff, #4a9eff);
-      font-family: var(--wt-code-font);
+      color: var(--ttg-c-4a9eff, #4a9eff);
+      font-family: var(--ttg-code-font);
       font-size: 12px;
     }
     .head .spacer {
@@ -192,24 +192,24 @@ class WebtmuxExpose extends LitElement {
     }
     /* Live type-ahead filter phrase shown at the top as you type. */
     .head .filter {
-      color: var(--wt-c-cfd8ff, #cfd8ff);
-      background: var(--wt-c-1a1a2e, #1a1a2e);
-      border: 1px solid var(--wt-c-4a9eff, #4a9eff);
+      color: var(--ttg-c-cfd8ff, #cfd8ff);
+      background: var(--ttg-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--ttg-c-4a9eff, #4a9eff);
       border-radius: 4px;
       padding: 2px 8px;
     }
     .head .filter b {
-      color: var(--wt-c-eaf0ff, #eaf0ff);
+      color: var(--ttg-c-eaf0ff, #eaf0ff);
       font-weight: 600;
     }
     /* Blinking caret after the filter text so it reads as an active input. */
     .head .filter .cur {
-      color: var(--wt-c-4a9eff, #4a9eff);
-      animation: wt-blink 1.1s step-end infinite;
+      color: var(--ttg-c-4a9eff, #4a9eff);
+      animation: ttg-blink 1.1s step-end infinite;
     }
-    @keyframes wt-blink { 50% { opacity: 0; } }
+    @keyframes ttg-blink { 50% { opacity: 0; } }
     .head .typehint {
-      color: var(--wt-c-5b6690, #5b6690);
+      color: var(--ttg-c-5b6690, #5b6690);
       font-style: italic;
     }
     .sort {
@@ -218,28 +218,28 @@ class WebtmuxExpose extends LitElement {
       gap: 8px;
     }
     .sort .lbl {
-      color: var(--wt-c-7f8bb5, #7f8bb5);
+      color: var(--ttg-c-7f8bb5, #7f8bb5);
     }
     .sort .seg {
       display: inline-flex;
-      border: 1px solid var(--wt-c-0f3460, #0f3460);
+      border: 1px solid var(--ttg-c-0f3460, #0f3460);
       border-radius: 6px;
       overflow: hidden;
     }
     .sort button {
-      background: var(--wt-c-1a1a2e, #1a1a2e);
-      color: var(--wt-c-9fb0d8, #9fb0d8);
+      background: var(--ttg-c-1a1a2e, #1a1a2e);
+      color: var(--ttg-c-9fb0d8, #9fb0d8);
       border: none;
       padding: 4px 12px;
-      font: 12px var(--wt-ui-font);
+      font: 12px var(--ttg-ui-font);
       cursor: pointer;
     }
     .sort button:not(:last-child) {
-      border-right: 1px solid var(--wt-c-0f3460, #0f3460);
+      border-right: 1px solid var(--ttg-c-0f3460, #0f3460);
     }
     .sort button.active {
-      background: var(--wt-c-0f3460, #0f3460);
-      color: var(--wt-c-eaf0ff, #eaf0ff);
+      background: var(--ttg-c-0f3460, #0f3460);
+      color: var(--ttg-c-eaf0ff, #eaf0ff);
     }
     /* The tiles: the shared tile grid (tile-grid-view.js) on .tgrid, which Lit never
        fills. Fixed pages of the density's N×N block (3x2 / 2x3 in half the window)
@@ -267,7 +267,7 @@ class WebtmuxExpose extends LitElement {
       cursor: pointer;
       border: 2px solid transparent;
       border-radius: 8px;
-      background: var(--wt-c-12131f, #12131f);
+      background: var(--ttg-c-12131f, #12131f);
       overflow: hidden;
       /* Fill the fixed row: frame grows, label stays its natural height. */
       display: flex;
@@ -285,12 +285,12 @@ class WebtmuxExpose extends LitElement {
        never each show their own blue box — the last input to act owns the single
        selector. */
     .tile.cursor {
-      border-color: var(--wt-c-4a9eff, #4a9eff);
+      border-color: var(--ttg-c-4a9eff, #4a9eff);
       box-shadow: 0 6px 22px rgba(0, 0, 0, 0.5);
       transform: translateY(-2px) scale(1.02);
     }
     .tile.current {
-      border-color: var(--wt-c-37d17a, #37d17a);
+      border-color: var(--ttg-c-37d17a, #37d17a);
     }
     /* Shown in another view (an independent view, view-identity.js): the dotted
        "elsewhere" look the sidebar and the recents strip use. */
@@ -329,8 +329,8 @@ class WebtmuxExpose extends LitElement {
       flex: 1 1 auto;
       min-height: 0;
       overflow: hidden;
-      background: var(--wt-c-1a1a2e, #1a1a2e);
-      border-bottom: 1px solid var(--wt-c-0f3460, #0f3460);
+      background: var(--ttg-c-1a1a2e, #1a1a2e);
+      border-bottom: 1px solid var(--ttg-c-0f3460, #0f3460);
     }
     .tile-screen {
       position: absolute;
@@ -341,8 +341,8 @@ class WebtmuxExpose extends LitElement {
     .tile-pre {
       margin: 0;
       padding: 6px;
-      font: 7px/1.1 var(--wt-code-font);
-      color: var(--wt-c-b8c0d8, #b8c0d8);
+      font: 7px/1.1 var(--ttg-code-font);
+      color: var(--ttg-c-b8c0d8, #b8c0d8);
       white-space: pre;
       overflow: hidden;
       width: 100%;
@@ -368,35 +368,35 @@ class WebtmuxExpose extends LitElement {
     .tile-label {
       flex: 0 0 auto;
       padding: 6px 10px;
-      color: var(--wt-c-d6ddf5, #d6ddf5);
-      font: 12px/1.3 var(--wt-ui-font);
+      color: var(--ttg-c-d6ddf5, #d6ddf5);
+      font: 12px/1.3 var(--ttg-ui-font);
       display: flex;
       justify-content: space-between;
       gap: 8px;
     }
     .tile-label .sess {
-      color: var(--wt-c-7f8bb5, #7f8bb5);
+      color: var(--ttg-c-7f8bb5, #7f8bb5);
     }
     .tile.current .tile-label .idx {
-      color: var(--wt-c-37d17a, #37d17a);
+      color: var(--ttg-c-37d17a, #37d17a);
     }
     /* A reader's or a mark's tile (view-item.js): its glyph in the mark colour. */
     .tile.item .tile-label .idx {
-      color: var(--wt-c-f0a742, #f0a742);
+      color: var(--ttg-c-f0a742, #f0a742);
     }
     /* Compact (expose-compact.js: the panel region, a small box, a finger, or a host
        that draws the settings): ONE row, the filter field and the options button; the
        option rows are in the sheet behind the button, and the pages take the height
        left under the header. */
     :host(:not([region])) .backdrop.compact {
-      padding: max(10px, var(--wt-blk-top, 0px), var(--wt-ex-clear-top, 0px)) max(10px, var(--wt-blk-right, 0px), var(--wt-ex-clear-right, 0px))
-        calc(max(10px, var(--wt-blk-floor, 0px), var(--wt-ex-clear-bottom, 0px)) + var(--wt-ex-kbd, 0px)) max(10px, var(--wt-blk-left, 0px), var(--wt-ex-clear-left, 0px));
+      padding: max(10px, var(--ttg-blk-top, 0px), var(--ttg-ex-clear-top, 0px)) max(10px, var(--ttg-blk-right, 0px), var(--ttg-ex-clear-right, 0px))
+        calc(max(10px, var(--ttg-blk-floor, 0px), var(--ttg-ex-clear-bottom, 0px)) + var(--ttg-ex-kbd, 0px)) max(10px, var(--ttg-blk-left, 0px), var(--ttg-ex-clear-left, 0px));
     }
     /* A section's header band (the Work Queue's group, Exposé's session): a .tg-head of
        the tile grid, drawn again at the top of every page the section reaches. */
     .tg-head.qhead {
       display: flex; align-items: center; gap: 8px; padding: 0 2px;
-      color: var(--wt-c-cfd8ff, #cfd8ff); font: 600 13px/1.4 var(--wt-ui-font);
+      color: var(--ttg-c-cfd8ff, #cfd8ff); font: 600 13px/1.4 var(--ttg-ui-font);
     }
     .qhead .qn { font-weight: 400; opacity: 0.7; }
     .qdot { width: 10px; height: 10px; border-radius: 50%; box-sizing: border-box; flex: none; }
@@ -408,11 +408,11 @@ class WebtmuxExpose extends LitElement {
     .qchips { display: flex; flex-wrap: wrap; gap: 6px; }
     .qchip {
       display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
-      font: 12px/1 var(--wt-ui-font); color: var(--wt-c-cfd8ff, #cfd8ff);
-      background: transparent; border: 1px solid var(--wt-c-0f3460, #0f3460); border-radius: 999px; padding: 6px 10px;
+      font: 12px/1 var(--ttg-ui-font); color: var(--ttg-c-cfd8ff, #cfd8ff);
+      background: transparent; border: 1px solid var(--ttg-c-0f3460, #0f3460); border-radius: 999px; padding: 6px 10px;
     }
     .qchip b { font-weight: 600; }
-    .qchip[aria-pressed='true'] { background: var(--wt-c-0f3460, #0f3460); }
+    .qchip[aria-pressed='true'] { background: var(--ttg-c-0f3460, #0f3460); }
     .qchip[aria-pressed='false'] { opacity: 0.5; }
     .head.compact,
     :host([region]) .head.compact {
@@ -428,10 +428,10 @@ class WebtmuxExpose extends LitElement {
       width: 100%;
       height: 28px;
       box-sizing: border-box;
-      font: 13px/1.3 var(--wt-ui-font);
-      color: var(--wt-c-eaf0ff, #eaf0ff);
-      background: var(--wt-c-1a1a2e, #1a1a2e);
-      border: 1px solid var(--wt-c-0f3460, #0f3460);
+      font: 13px/1.3 var(--ttg-ui-font);
+      color: var(--ttg-c-eaf0ff, #eaf0ff);
+      background: var(--ttg-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--ttg-c-0f3460, #0f3460);
       border-radius: 6px;
       padding: 3px 8px;
       outline: none;
@@ -441,14 +441,14 @@ class WebtmuxExpose extends LitElement {
     .head.compact .filter-ask {
       flex: 1 1 auto;
       min-width: 0;
-      font: 13px/1.3 var(--wt-ui-font);
-      color: var(--wt-c-eaf0ff, #eaf0ff);
+      font: 13px/1.3 var(--ttg-ui-font);
+      color: var(--ttg-c-eaf0ff, #eaf0ff);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
       padding: 3px 4px;
     }
-    .head.compact .filter-ask.empty { color: var(--wt-c-5b6690, #5b6690); font-style: italic; }
+    .head.compact .filter-ask.empty { color: var(--ttg-c-5b6690, #5b6690); font-style: italic; }
     /* The head row (item 249): the filter field and the page's session name share the
        room the field had alone, each about half; the name ellipsizes, its count stays. */
     .head.compact.headrow .filter-field,
@@ -456,15 +456,15 @@ class WebtmuxExpose extends LitElement {
     .head.compact .page-head {
       flex: 1 1 0; min-width: 0; overflow: hidden;
       display: flex; align-items: center; gap: 8px; padding: 0 2px;
-      color: var(--wt-c-cfd8ff, #cfd8ff); font: 600 13px/1.4 var(--wt-ui-font);
+      color: var(--ttg-c-cfd8ff, #cfd8ff); font: 600 13px/1.4 var(--ttg-ui-font);
     }
     .head.compact .page-head .qname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .head.compact .page-head .qn { flex: none; }
     .head.compact .page-head.tg-cont .qname::after { content: ' (cont.)'; opacity: 0.6; }
-    .head.compact .filter-field:focus { border-color: var(--wt-c-4a9eff, #4a9eff); }
+    .head.compact .filter-field:focus { border-color: var(--ttg-c-4a9eff, #4a9eff); }
     .head.compact .count {
       flex: 0 0 auto;
-      color: var(--wt-c-9aa6d6, #9aa6d6);
+      color: var(--ttg-c-9aa6d6, #9aa6d6);
       font-size: 11px;
     }
     .opts {
@@ -477,9 +477,9 @@ class WebtmuxExpose extends LitElement {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      color: var(--wt-c-9fb0d8, #9fb0d8);
-      background: var(--wt-c-1a1a2e, #1a1a2e);
-      border: 1px solid var(--wt-c-0f3460, #0f3460);
+      color: var(--ttg-c-9fb0d8, #9fb0d8);
+      background: var(--ttg-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--ttg-c-0f3460, #0f3460);
       border-radius: 6px;
       cursor: pointer;
     }
@@ -492,14 +492,14 @@ class WebtmuxExpose extends LitElement {
       flex: 0 0 auto; position: relative;
       width: 32px; height: 28px; padding: 0;
       display: inline-flex; align-items: center; justify-content: center;
-      color: var(--wt-c-cfd8ff, #cfd8ff); background: transparent;
+      color: var(--ttg-c-cfd8ff, #cfd8ff); background: transparent;
       border: none; border-radius: 6px; font-size: 24px; line-height: 1; cursor: pointer;
     }
     .ex-close::before { content: ''; position: absolute; left: -6px; right: -6px; top: -8px; bottom: -8px; } /* EX_CLOSE_SLOP */
-    .ex-close:active { background: var(--wt-c-0f3460, #0f3460); }
+    .ex-close:active { background: var(--ttg-c-0f3460, #0f3460); }
     .opts[aria-expanded='true'] {
-      color: var(--wt-c-eaf0ff, #eaf0ff);
-      border-color: var(--wt-c-4a9eff, #4a9eff);
+      color: var(--ttg-c-eaf0ff, #eaf0ff);
+      border-color: var(--ttg-c-4a9eff, #4a9eff);
     }
     .opts svg { width: 16px; height: 16px; display: block; }
     /* An option is not at its default (expose-compact.js EXPOSE_DEFAULTS): a Show
@@ -511,8 +511,8 @@ class WebtmuxExpose extends LitElement {
       width: 9px;
       height: 9px;
       border-radius: 50%;
-      background: var(--wt-c-f0a742, #f0a742);
-      border: 1px solid var(--wt-c-10142a, #10142a);
+      background: var(--ttg-c-f0a742, #f0a742);
+      border: 1px solid var(--ttg-c-10142a, #10142a);
     }
     /* The options sheet: over the tiles, inside Exposé's own box, under the header
        (top set from the header's measured bottom), as wide as fits. */
@@ -529,10 +529,10 @@ class WebtmuxExpose extends LitElement {
       flex-direction: column;
       gap: 10px;
       padding: 8px 10px 12px;
-      color: var(--wt-c-cfd8ff, #cfd8ff);
-      font: 12px/1.4 var(--wt-ui-font);
-      background: var(--wt-c-12131f, #12131f);
-      border: 1px solid var(--wt-c-0f3460, #0f3460);
+      color: var(--ttg-c-cfd8ff, #cfd8ff);
+      font: 12px/1.4 var(--ttg-ui-font);
+      background: var(--ttg-c-12131f, #12131f);
+      border: 1px solid var(--ttg-c-0f3460, #0f3460);
       border-radius: 8px;
       box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
     }
@@ -544,13 +544,13 @@ class WebtmuxExpose extends LitElement {
     .sheet-head .sheet-title {
       flex: 1 1 auto;
       font-weight: 600;
-      color: var(--wt-c-eaf0ff, #eaf0ff);
+      color: var(--ttg-c-eaf0ff, #eaf0ff);
     }
     .sheet-head button {
-      font: 12px var(--wt-ui-font);
-      color: var(--wt-c-9fb0d8, #9fb0d8);
-      background: var(--wt-c-1a1a2e, #1a1a2e);
-      border: 1px solid var(--wt-c-0f3460, #0f3460);
+      font: 12px var(--ttg-ui-font);
+      color: var(--ttg-c-9fb0d8, #9fb0d8);
+      background: var(--ttg-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--ttg-c-0f3460, #0f3460);
       border-radius: 6px;
       padding: 4px 10px;
       cursor: pointer;
@@ -568,32 +568,32 @@ class WebtmuxExpose extends LitElement {
        corner and the lifted cursor are the full view's. */
     :host([compact-tiles]) .tile {
       position: relative;
-      border: 1px solid var(--wt-c-0f3460, #0f3460);
+      border: 1px solid var(--ttg-c-0f3460, #0f3460);
       border-radius: 6px;
       box-sizing: border-box;
       transition: none;
       -webkit-touch-callout: none;
     }
     :host([compact-tiles]) .tile.cursor {
-      border-color: var(--wt-c-4a9eff, #4a9eff);
+      border-color: var(--ttg-c-4a9eff, #4a9eff);
       box-shadow: none;
       transform: none;
     }
-    :host([compact-tiles]) .tile.current { border-color: var(--wt-c-37d17a, #37d17a); }
+    :host([compact-tiles]) .tile.current { border-color: var(--ttg-c-37d17a, #37d17a); }
     :host([compact-tiles]) .tile-label,
     :host([compact-tiles]) .tile-work { display: none; }
     :host(:not([compact-tiles])) .plabel { display: none; }
     :host([compact-tiles]) .plabel { font-family: ${unsafeCSS(TILE_FONT)}; font-variant-numeric: tabular-nums; }
-    .tile.item .plabel .idx { color: var(--wt-c-f0a742, #f0a742); }
+    .tile.item .plabel .idx { color: var(--ttg-c-f0a742, #f0a742); }
     /* The tile under a scrubbing finger (the grid's .tg-over): the Pinned tiles' ring. */
     .tg-over > .tile::after {
       content: ''; position: absolute; inset: 0; z-index: 4; pointer-events: none;
-      border: 2px solid var(--wt-c-4a9eff, #4a9eff); border-radius: inherit;
-      box-shadow: inset 0 0 12px rgba(var(--wt-c-4a9eff-rgb, 74, 158, 255), 0.45);
+      border: 2px solid var(--ttg-c-4a9eff, #4a9eff); border-radius: inherit;
+      box-shadow: inset 0 0 12px rgba(var(--ttg-c-4a9eff-rgb, 74, 158, 255), 0.45);
     }
     .empty {
-      color: var(--wt-c-7f8bb5, #7f8bb5);
-      font: 14px var(--wt-ui-font);
+      color: var(--ttg-c-7f8bb5, #7f8bb5);
+      font: 14px var(--ttg-ui-font);
       margin: auto;
     }
   `, TILE_LABEL_CSS, STOPLIGHT_CSS, TIP_CSS, TILE_GRID_CSS];
@@ -659,7 +659,7 @@ class WebtmuxExpose extends LitElement {
     this.cache = null; // shared CaptureCache — set by SplitManager
     this.manager = null; // SplitManager — set by SplitManager
     this._recs = new Map(); // placement key -> tile record (its .tile, its xterm), for disposal
-    this._working = new Map(); // window id -> @wt_working, pushed by the SplitManager
+    this._working = new Map(); // window id -> @ttg_working, pushed by the SplitManager
     this._tip = new Tip(this); // shared hover hint — see tooltip.js
     // Cursor + render tracking are keyed by PLACEMENT ("session windowId"), not
     // window id, so a window linked into two sessions has a distinct, individually
@@ -735,7 +735,7 @@ class WebtmuxExpose extends LitElement {
         </div>
       </div>
       <!-- The shared hover hint (position:fixed, so it can sit last here). -->
-      <div class="wt-tip"></div>
+      <div class="ttg-tip"></div>
     `;
   }
 
@@ -964,7 +964,7 @@ class WebtmuxExpose extends LitElement {
 
   _askHostSettings() {
     try {
-      const ev = new CustomEvent('webtmux-open-settings', { detail: { group: 'expose' }, cancelable: true });
+      const ev = new CustomEvent('tmuxtogo-open-settings', { detail: { group: 'expose' }, cancelable: true });
       window.dispatchEvent(ev);
       return ev.defaultPrevented;
     } catch (err) { return false; }
@@ -1041,7 +1041,7 @@ class WebtmuxExpose extends LitElement {
     if (covered === this._kbd && extra === this._kbdPad) return;
     this._kbd = covered;
     this._kbdPad = extra;
-    backdrop?.style.setProperty('--wt-ex-kbd', `${extra}px`);
+    backdrop?.style.setProperty('--ttg-ex-kbd', `${extra}px`);
     // The keyboard-up shape (fewer rows) and the padded box: lay the pages out again.
     requestAnimationFrame(() => { this._view?.layout(); for (const rec of this._tiles) this._rescale(rec); });
   }
@@ -1075,7 +1075,7 @@ class WebtmuxExpose extends LitElement {
     this._placeClear();
     this._onClear ??= () => this._placeClear();
     window.addEventListener('resize', this._onClear);
-    window.addEventListener('webtmux-full-layout', this._onClear);
+    window.addEventListener('tmuxtogo-full-layout', this._onClear);
     this._onKbd ??= () => this._measureKbd();
     globalThis.visualViewport?.addEventListener?.('resize', this._onKbd);
     this._measureKbd();
@@ -1121,10 +1121,10 @@ class WebtmuxExpose extends LitElement {
     globalThis.visualViewport?.removeEventListener?.('resize', this._onKbd);
     this._kbd = 0;
     this._kbdPad = 0;
-    this.renderRoot?.querySelector?.('.backdrop')?.style.removeProperty('--wt-ex-kbd');
+    this.renderRoot?.querySelector?.('.backdrop')?.style.removeProperty('--ttg-ex-kbd');
     if (this._onClear) {
       window.removeEventListener('resize', this._onClear);
-      window.removeEventListener('webtmux-full-layout', this._onClear);
+      window.removeEventListener('tmuxtogo-full-layout', this._onClear);
     }
     this._announce();
     if (this._pollTimer) {
@@ -1138,7 +1138,7 @@ class WebtmuxExpose extends LitElement {
   // Over the whole screen: the box clear of the host's blocked rectangles (a camera
   // housing) and insets, as the profile gives them (host-bridge.js sets hostProfile),
   // by the full-screen panels' rule (full-panels.js fullBox: cut back from the nearer of
-  // top and bottom). Padding beyond it (--wt-ex-clear-*); none in a panel region (the
+  // top and bottom). Padding beyond it (--ttg-ex-clear-*); none in a panel region (the
   // region is the host's own clear rectangle) or without a host.
   _placeClear() {
     const st = this.style;
@@ -1148,7 +1148,7 @@ class WebtmuxExpose extends LitElement {
     const root = document.documentElement;
     const W = root?.clientWidth || 0, H = root?.clientHeight || 0;
     if (this.region || !p || !W || !H) {
-      for (const s of ['top', 'right', 'bottom', 'left']) st.removeProperty(`--wt-ex-clear-${s}`);
+      for (const s of ['top', 'right', 'bottom', 'left']) st.removeProperty(`--ttg-ex-clear-${s}`);
       return;
     }
     const b = fullBox({ width: W, height: H, insets: p.insets || {}, blocked });
@@ -1157,17 +1157,17 @@ class WebtmuxExpose extends LitElement {
     // control, drawn or tappable, under the housing.
     const insTop = Math.max(0, Number(p.insets?.top) || 0);
     const top = b.y > insTop ? b.y + EX_CLOSE_SLOP : b.y;
-    st.setProperty('--wt-ex-clear-top', `${top}px`);
-    st.setProperty('--wt-ex-clear-left', `${b.x}px`);
-    st.setProperty('--wt-ex-clear-right', `${Math.max(0, W - b.x - b.width)}px`);
-    st.setProperty('--wt-ex-clear-bottom', `${Math.max(0, H - b.y - b.height)}px`);
+    st.setProperty('--ttg-ex-clear-top', `${top}px`);
+    st.setProperty('--ttg-ex-clear-left', `${b.x}px`);
+    st.setProperty('--ttg-ex-clear-right', `${Math.max(0, W - b.x - b.width)}px`);
+    st.setProperty('--ttg-ex-clear-bottom', `${Math.max(0, H - b.y - b.height)}px`);
   }
 
   // Tell the panel region (panel-host.js) that Exposé opened or closed.
   _announce() {
     this._hostFilterChanged();
     try {
-      window.dispatchEvent(new CustomEvent('webtmux-expose-open', { detail: { open: this.open, mode: this.mode } }));
+      window.dispatchEvent(new CustomEvent('tmuxtogo-expose-open', { detail: { open: this.open, mode: this.mode } }));
     } catch (e) { /* no window */ }
   }
 
@@ -1729,7 +1729,7 @@ class WebtmuxExpose extends LitElement {
 
   // ---- working stoplight -------------------------------------------------------
 
-  // Per-window @wt_working, pushed from the SplitManager on every layout refresh —
+  // Per-window @ttg_working, pushed from the SplitManager on every layout refresh —
   // the same map the recents dots and the preview tiles read, so one window's light
   // says the same thing on every surface. Arrives whether or not the overlay is
   // open; a closed overlay has no tiles to paint, and _buildTile paints from the
@@ -2087,7 +2087,7 @@ class WebtmuxExpose extends LitElement {
   // took it (the window event was cancelled).
   _askHostFilter() {
     if (!this.hostFilter) return false;
-    const ev = new CustomEvent('webtmux-host-expose-filter-request', { cancelable: true });
+    const ev = new CustomEvent('tmuxtogo-host-expose-filter-request', { cancelable: true });
     window.dispatchEvent(ev);
     return ev.defaultPrevented;
   }
@@ -2097,7 +2097,7 @@ class WebtmuxExpose extends LitElement {
   // unrelated poke flushed it — the tile count arriving with the captures went out only on
   // the next view the app sent, "the same view" included (item 271).
   _hostFilterChanged() {
-    try { window.dispatchEvent(new Event('webtmux-host-expose-filter')); } catch { /* no DOM */ }
+    try { window.dispatchEvent(new Event('tmuxtogo-host-expose-filter')); } catch { /* no DOM */ }
   }
 
   // Open Exposé for the host's filter, starting on `query`; with no query the filter
@@ -2280,4 +2280,4 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
 
-customElements.define('webtmux-expose', WebtmuxExpose);
+customElements.define('tmuxtogo-expose', TmuxToGoExpose);

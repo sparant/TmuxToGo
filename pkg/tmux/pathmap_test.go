@@ -33,12 +33,12 @@ func TestPanePathMapLevels(t *testing.T) {
 		}
 	}
 	check("")
-	tm("set-option", "-g", "@wt_path_map", "g=1")
+	tm("set-option", "-g", "@ttg_path_map", "g=1")
 	check("g=1")
-	tm("set-option", "-t", "t", "@wt_path_map", "s=1")
+	tm("set-option", "-t", "t", "@ttg_path_map", "s=1")
 	check("s=1")
-	tm("set-option", "-w", "-t", win, "@wt_path_map", "w=1")
+	tm("set-option", "-w", "-t", win, "@ttg_path_map", "w=1")
 	check("w=1")
-	tm("set-option", "-p", "-t", win, "@wt_path_map", "p=1")
+	tm("set-option", "-p", "-t", win, "@ttg_path_map", "p=1")
 	check("p=1")
 }

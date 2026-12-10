@@ -1,11 +1,11 @@
 // Verification driver: captures and marks live in tmux, so they survive a page
 // refresh and are the same in every browser on the server.
 //
-//   1. A capture is a named tmux paste buffer (webtmux-cap-w<N>-<ms>-<name>)
+//   1. A capture is a named tmux paste buffer (tmuxtogo-cap-w<N>-<ms>-<name>)
 //      holding the pane's text, made by the server (no argv cap: a capture over
 //      128 KiB is kept whole).
 //   2. The clipboard panel never lists it; the Captures list does.
-//   3. A mark set in the capture is in the tmux option @webtmux-marks, and names
+//   3. A mark set in the capture is in the tmux option @tmuxtogo-marks, and names
 //      the capture by its buffer name.
 //   4. Reload: the capture and its mark are listed again, read back from tmux,
 //      and the mark is found in it.
@@ -42,7 +42,7 @@ async function until(fn, ms = 12000) {
 const mgr = (page, fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
 
 const capBuffers = () => tmux('list-buffers', '-F', '#{buffer_name} #{buffer_size}').split('\n')
-  .filter((l) => l.startsWith('webtmux-cap-')).map((l) => { const [name, size] = l.split(' '); return { name, size: Number(size) }; });
+  .filter((l) => l.startsWith('tmuxtogo-cap-')).map((l) => { const [name, size] = l.split(' '); return { name, size: Number(size) }; });
 
 async function open(ctx) {
   const page = await ctx.newPage();
@@ -81,9 +81,9 @@ async function main() {
   // ---- 1. a capture is a tmux buffer ---------------------------------------------
   await mgr(a, (m) => m.captureHere());
   const made = await until(() => capBuffers()[0]);
-  check('a capture makes a webtmux-cap- paste buffer in tmux', !!made, JSON.stringify(capBuffers()));
+  check('a capture makes a tmuxtogo-cap- paste buffer in tmux', !!made, JSON.stringify(capBuffers()));
   const winId = shellId;
-  check('…named for its window', made && made.name.startsWith(`webtmux-cap-w${winId.slice(1)}-`), made && made.name);
+  check('…named for its window', made && made.name.startsWith(`tmuxtogo-cap-w${winId.slice(1)}-`), made && made.name);
   check('…over 128 KiB, kept whole (no argv cap)', made && made.size > 128 * 1024, made && String(made.size));
   const text = made ? tmux('show-buffer', '-b', made.name) : '';
   check('…holding the pane\'s text', text.includes('CAPMARK-ONE') && text.includes('CAPMARK-TWO'), text.slice(0, 80));
@@ -101,13 +101,13 @@ async function main() {
     return m.marks.marks.map((x) => ({ id: x.id, cap: x.cap }));
   });
   check('a mark set in the capture names its buffer', marked.length === 1 && marked[0].cap === made.name, JSON.stringify(marked));
-  const opt = await until(() => { try { return tmux('show-options', '-sqv', '@webtmux-marks'); } catch (e) { return ''; } });
-  check('…and is in the tmux option @webtmux-marks', !!opt && opt.includes(marked[0].id) && opt.includes(made.name), opt);
+  const opt = await until(() => { try { return tmux('show-options', '-sqv', '@tmuxtogo-marks'); } catch (e) { return ''; } });
+  check('…and is in the tmux option @tmuxtogo-marks', !!opt && opt.includes(marked[0].id) && opt.includes(made.name), opt);
 
   // ---- 2. the clipboard panel does not list it -----------------------------------
   await sleep(1500);
   const clip = await a.evaluate(() => {
-    const sb = document.querySelector('webtmux-sidebar');
+    const sb = document.querySelector('tmuxtogo-sidebar');
     const rows = [...(sb?.shadowRoot?.querySelectorAll('.clipboard .brow') || [])].map((r) => r.textContent);
     return { rows };
   });
@@ -136,7 +136,7 @@ async function main() {
     return s.caps.length === 1 && s.caps[0].loaded && s.caps[0].held.length === 1 ? s : null;
   }, 20000);
   check('a second browser lists the same capture and mark', !!bs && bs.caps[0].name === made.name && bs.marks[0]?.id === marked[0].id, JSON.stringify(bs));
-  const bclip = await b.evaluate(() => [...(document.querySelector('webtmux-sidebar')?.shadowRoot?.querySelectorAll('.clipboard .brow') || [])].map((r) => r.textContent));
+  const bclip = await b.evaluate(() => [...(document.querySelector('tmuxtogo-sidebar')?.shadowRoot?.querySelectorAll('.clipboard .brow') || [])].map((r) => r.textContent));
   check('…and its clipboard panel does not list it', !bclip.some((r) => r.includes('CAPMARK')));
 
   // A new capture in A shows up in B, with a mark in B reaching A.
@@ -156,7 +156,7 @@ async function main() {
   await mgr(b, (m) => m.removeMark(m.marks.marks[0].id));
   const aNoMarks = await until(async () => (await state(a)).marks.length === 0 ? true : null, 10000);
   check('a mark removed in one browser is gone in the other', !!aNoMarks);
-  const optGone = (() => { try { return tmux('show-options', '-sqv', '@webtmux-marks').trim(); } catch (e) { return ''; } })();
+  const optGone = (() => { try { return tmux('show-options', '-sqv', '@tmuxtogo-marks').trim(); } catch (e) { return ''; } })();
   check('…and from the tmux option', optGone === '', optGone);
 
   // A mark added in A shows in B.

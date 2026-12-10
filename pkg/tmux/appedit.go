@@ -15,7 +15,7 @@ import (
 // writer saw, so a second save made before that push came back, or one from another device,
 // replaced the first. A change of one thing is therefore sent as that change
 // (TmuxEditApplications) and applied here to whatever the file holds now, under a lock that
-// also orders other webtmux processes on this machine.
+// also orders other tmuxtogo processes on this machine.
 //
 // An edit of an application that has no entry makes one only with "create" (a built-in or
 // the running application, which are listed without an entry); otherwise it is dropped, so a
@@ -183,7 +183,7 @@ func groupsJSON(ids []string) json.RawMessage {
 }
 
 // lockFile takes an exclusive advisory lock on path (made if absent), held until the
-// returned func runs: it orders read-modify-writes of the settings file between webtmux
+// returned func runs: it orders read-modify-writes of the settings file between tmuxtogo
 // processes. A lock that cannot be taken is no reason to refuse the write.
 func lockFile(path string) func() {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

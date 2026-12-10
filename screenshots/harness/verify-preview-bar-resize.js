@@ -8,7 +8,7 @@
 //   3. Each axis keeps its own size: a side bar has its own width, and the bottom bar's
 //      height comes back when it is docked at the bottom again.
 //   4. The drag is clamped: it cannot take more than 75% of the viewport.
-//   5. The size lands in tmux's @wt_state under pip.barSize[<instance port>].
+//   5. The size lands in tmux's @ttg_state under pip.barSize[<instance port>].
 //   6. It survives a reload.
 //   7. Double-clicking the grip resets it to the default.
 //
@@ -29,7 +29,7 @@ function check(name, ok, detail = '') {
 
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
 const pip = (fn, arg) => page.evaluate(([f, a]) => {
-  const el = document.querySelector('webtmux-pip');
+  const el = document.querySelector('tmuxtogo-pip');
   return eval(f)(el, el.shadowRoot, a);
 }, [fn.toString(), arg]);
 
@@ -45,8 +45,8 @@ const measure = () => pip((el, rr) => {
     tileW: tile ? Math.round(tile.getBoundingClientRect().width) : 0,
     tileH: tile ? Math.round(tile.getBoundingClientRect().height) : 0,
     grip: g ? { x: g.x + g.width / 2, y: g.y + g.height / 2 } : null,
-    reserved: ['top', 'bottom', 'left', 'right'].map((e) => css.getPropertyValue('--wt-preview-' + e).trim()),
-    instance: window.webtmux_instance,
+    reserved: ['top', 'bottom', 'left', 'right'].map((e) => css.getPropertyValue('--ttg-preview-' + e).trim()),
+    instance: window.tmuxtogo_instance,
   };
 });
 
@@ -59,7 +59,7 @@ async function drag(dx, dy) {
   await sleep(600);
 }
 
-const wtState = () => JSON.parse(execSync('tmux -S /tmp/wt.sock show-options -gqv ' + stateOption()).toString() || '{}');
+const ttgState = () => JSON.parse(execSync('tmux -S /tmp/wt.sock show-options -gqv ' + stateOption()).toString() || '{}');
 
 async function main() {
   const browser = await chromium.launch();
@@ -76,7 +76,7 @@ async function main() {
     for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id);
     m.pip.setHidden(false);
     m.pip.setEdge('bottom');
-    for (const sb of document.querySelectorAll('webtmux-sidebar')) { sb.collapsed = true; sb.overlay = true; }
+    for (const sb of document.querySelectorAll('tmuxtogo-sidebar')) { sb.collapsed = true; sb.overlay = true; }
   });
   await sleep(800);
   await page.keyboard.press('Control+Alt+i');
@@ -121,7 +121,7 @@ async function main() {
 
   // 5. persisted in tmux, keyed by instance
   await sleep(1500);
-  const st = wtState();
+  const st = ttgState();
   const bs = st.pip && st.pip.barSize;
   check('the state option holds pip.barSize keyed by instance port',
     bs && bs['8090'] && bs['8090'].tb === 320 && bs['8090'].lr === 300, JSON.stringify(bs));
@@ -137,7 +137,7 @@ async function main() {
   await sleep(1500);
   m = await measure();
   check('double-clicking the grip resets to 200', m.h === 200, `h=${m.h}`);
-  check('…and the reset is persisted', wtState().pip.barSize['8090'].tb === 200, JSON.stringify(wtState().pip.barSize));
+  check('…and the reset is persisted', ttgState().pip.barSize['8090'].tb === 200, JSON.stringify(ttgState().pip.barSize));
 
   if (process.env.SHOTS) {
     require('fs').mkdirSync('/src/screenshots/verify', { recursive: true });

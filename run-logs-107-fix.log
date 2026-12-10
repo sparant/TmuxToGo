@@ -3,24 +3,24 @@
 # pass 1848
 # fail 0
 == go
-fatal: not a git repository: /workspace/webtmux/.git/worktrees/webtmux-w10-107
-ok  	webtmux/backend/localcommand	0.105s
-?   	webtmux/pkg/launch/sshx/sshtest	[no test files]
-?   	webtmux/pkg/randomstring	[no test files]
-?   	webtmux/webtmux-launch/test/wsclient	[no test files]
-ok  	webtmux/pkg/integrations	0.743s
-ok  	webtmux/pkg/launch	57.050s
-ok  	webtmux/pkg/launch/connlog	0.014s
-ok  	webtmux/pkg/launch/ladder	0.059s
-ok  	webtmux/pkg/launch/sshx	6.409s
-ok  	webtmux/pkg/launchauth	0.001s
-ok  	webtmux/pkg/tmux	2.318s
-ok  	webtmux/server	0.012s
-ok  	webtmux/utils	0.001s
-ok  	webtmux/webtmux-launch	1.591s
-ok  	webtmux/webtty	2.309s
+fatal: not a git repository: /workspace/tmuxtogo/.git/worktrees/tmuxtogo-w10-107
+ok  	tmuxtogo/backend/localcommand	0.105s
+?   	tmuxtogo/pkg/launch/sshx/sshtest	[no test files]
+?   	tmuxtogo/pkg/randomstring	[no test files]
+?   	tmuxtogo/tmuxtogo-launch/test/wsclient	[no test files]
+ok  	tmuxtogo/pkg/integrations	0.743s
+ok  	tmuxtogo/pkg/launch	57.050s
+ok  	tmuxtogo/pkg/launch/connlog	0.014s
+ok  	tmuxtogo/pkg/launch/ladder	0.059s
+ok  	tmuxtogo/pkg/launch/sshx	6.409s
+ok  	tmuxtogo/pkg/launchauth	0.001s
+ok  	tmuxtogo/pkg/tmux	2.318s
+ok  	tmuxtogo/server	0.012s
+ok  	tmuxtogo/utils	0.001s
+ok  	tmuxtogo/tmuxtogo-launch	1.591s
+ok  	tmuxtogo/webtty	2.309s
 == build
-fatal: not a git repository: /workspace/webtmux/.git/worktrees/webtmux-w10-107
+fatal: not a git repository: /workspace/tmuxtogo/.git/worktrees/tmuxtogo-w10-107
 go: downloading github.com/urfave/cli/v3 v3.10.1
 go: downloading github.com/creack/pty v1.1.24
 go: downloading github.com/gorilla/websocket v1.5.3

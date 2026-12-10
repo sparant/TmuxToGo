@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"webtmux/pkg/tmux"
+	"tmuxtogo/pkg/tmux"
 )
 
 const traceSecret = "SECRET-MARKER-7d2e"

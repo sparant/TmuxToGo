@@ -10,7 +10,7 @@ import { wording, inputKind, foldMouse, mouseHelpFor, scrollHelpFor } from '../r
 const store = { section: () => ({}), patchSection: () => true };
 const input = (coarse, host) => {
   globalThis.matchMedia = (q) => ({ matches: coarse && /coarse/.test(q) });
-  if (host) globalThis.webtmuxHost = {}; else delete globalThis.webtmuxHost;
+  if (host) globalThis.tmuxToGoHost = {}; else delete globalThis.tmuxToGoHost;
 };
 const snap = () => {
   const s = createSettings({ groups: [terminalGroup] });

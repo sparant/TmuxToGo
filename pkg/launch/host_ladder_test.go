@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"webtmux/pkg/launch/ladder"
+	"tmuxtogo/pkg/launch/ladder"
 )
 
 // pageRung is a fake rung 4: its check passes once a rebuild loaded it, and

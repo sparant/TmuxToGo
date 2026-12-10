@@ -3,7 +3,7 @@
 // setSetting / runAction commands, getSettings() and the `settings` message of
 // resources/js/host-bridge.js. Contract: README.md § Host bridge, *Settings*.
 //
-// A fake native host (window.webkit.messageHandlers.webtmuxHost, recording every
+// A fake native host (window.webkit.messageHandlers.tmuxToGoHost, recording every
 // message). settings-registry.js is served with a recorder around settings.set, so
 // the driver sees every write and who made it (the page: strict false; setSetting:
 // strict true), and the shared store on window to compare what was written.
@@ -118,24 +118,24 @@ const TOUCH = (w, h) => ({ viewport: { width: w, height: h }, deviceScaleFactor:
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 // The recorder appended to settings-registry.js (ES imports are hoisted, so an
 // import at the end is fine).
 const RECORDER = `
-import { stateStore as __wtStore, commonStore as __wtCommon } from './state-store.js';
-window.__wtStore = __wtStore;
-window.__wtCommon = __wtCommon;
-window.__wtSettingsCalls = [];
+import { stateStore as __ttgStore, commonStore as __ttgCommon } from './state-store.js';
+window.__ttgStore = __ttgStore;
+window.__ttgCommon = __ttgCommon;
+window.__ttgSettingsCalls = [];
 { const __set = settings.set.bind(settings);
-  settings.set = (id, value, o) => { window.__wtSettingsCalls.push({ id, value, strict: !!(o && o.strict) }); return __set(id, value, o); }; }
-window.__wtSettingsRuns = [];
+  settings.set = (id, value, o) => { window.__ttgSettingsCalls.push({ id, value, strict: !!(o && o.strict) }); return __set(id, value, o); }; }
+window.__ttgSettingsRuns = [];
 { const __run = settings.run.bind(settings);
-  settings.run = (id, value, ctx) => { window.__wtSettingsRuns.push({ id, value: value === undefined ? null : value, page: !!ctx || !window.__wtHostCall }); return __run(id, value, ctx); }; }
+  settings.run = (id, value, ctx) => { window.__ttgSettingsRuns.push({ id, value: value === undefined ? null : value, page: !!ctx || !window.__ttgHostCall }); return __run(id, value, ctx); }; }
 `;
 
 const BREAKS = {
@@ -150,7 +150,7 @@ const BREAKS = {
     ["settings.set('sidebar.overlay', toMount ? 'mount' : 'float');", "stateStore.patchSection('sidebar', { overlay: toMount });"],
     ["settings.set('sidebar.tree', this.treeView ? 'session' : 'all');", "stateStore.patchSection('sidebar', { tree: !this.treeView });"],
     ["settings.set('sidebar.bottomBar', this.bottomBar ? 'side' : 'bottom');",
-      "stateStore.patchSection('look', { 'webtmux-bottom-bar': this.bottomBar ? null : '1' }), window.dispatchEvent(new CustomEvent('webtmux-bottom-bar', { detail: { on: !this.bottomBar } }));"],
+      "stateStore.patchSection('look', { 'tmuxtogo-bottom-bar': this.bottomBar ? null : '1' }), window.dispatchEvent(new CustomEvent('tmuxtogo-bottom-bar', { detail: { on: !this.bottomBar } }));"],
   ]],
   preview: ['/js/components/pip-overlay.js', [
     ["settings.set('preview.edge', e);", 'this.setEdge(e);'],
@@ -204,8 +204,8 @@ const msgs = (page) => page.evaluate(() => window.__hostMsgs || []);
 const settingsMsgs = async (page) => (await msgs(page)).filter((m) => m.type === 'settings');
 const lastSettings = async (page) => (await settingsMsgs(page)).at(-1)?.settings || null;
 const valueIn = (snap, id) => snap?.entries?.find((e) => e.id === id)?.value;
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
-const setProfile = (page, p) => page.evaluate((p) => window.webtmuxHost?.setProfile(p), p);
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
+const setProfile = (page, p) => page.evaluate((p) => window.tmuxToGoHost?.setProfile(p), p);
 async function until(fn, ms = 3000) {
   const t0 = Date.now();
   let v;
@@ -221,7 +221,7 @@ const lastState = async (page) => {
 
 // Exposé's header and grid, as drawn.
 const exposeView = (page) => page.evaluate(() => {
-  const ex = document.querySelector('webtmux-expose');
+  const ex = document.querySelector('tmuxtogo-expose');
   const sr = ex?.shadowRoot;
   const head = sr?.querySelector('.head');
   const hr = head?.getBoundingClientRect();
@@ -257,7 +257,7 @@ const exposeView = (page) => page.evaluate(() => {
 // Press one of the header's segmented buttons by group label and button text — in the
 // compact header's options sheet (opened first) when the header is compact.
 const pressHeader = (page, group, text) => page.evaluate(([g, t]) => {
-  const ex = document.querySelector('webtmux-expose');
+  const ex = document.querySelector('tmuxtogo-expose');
   const sr = ex?.shadowRoot;
   if (sr?.querySelector('.head.compact') && !sr.querySelector('.sheet')) {
     sr.querySelector('.head .opts')?.click();
@@ -270,8 +270,8 @@ const pressHeader = (page, group, text) => page.evaluate(([g, t]) => {
   }
   return false;
 }, [group, text]);
-const calls = (page) => page.evaluate(() => window.__wtSettingsCalls || []);
-const storeExpose = (page) => page.evaluate(() => JSON.parse(JSON.stringify(window.__wtStore?.section('expose') || {})));
+const calls = (page) => page.evaluate(() => window.__ttgSettingsCalls || []);
+const storeExpose = (page) => page.evaluate(() => JSON.parse(JSON.stringify(window.__ttgStore?.section('expose') || {})));
 
 async function openExposeFull(page) {
   await page.evaluate(() => window.splitManager.expose.openOverlay());
@@ -297,7 +297,7 @@ async function exposeClosedPart(browser, errors) {
   const first = all[hi + 1];
   check(`${label}: a settings message follows hello at once`, first?.type === 'settings' && Array.isArray(first.settings?.entries),
     JSON.stringify(all.slice(hi + 1, hi + 2)).slice(0, 200));
-  const got = await page.evaluate(() => window.webtmuxHost.getSettings());
+  const got = await page.evaluate(() => window.tmuxToGoHost.getSettings());
   check(`${label}: getSettings() equals the last settings message`, JSON.stringify(got) === JSON.stringify(await lastSettings(page)),
     JSON.stringify(got).slice(0, 200));
   check(`${label}: the groups in order, and the expose group's nine entries (four, then the Work Queue's five chips)`,
@@ -403,7 +403,7 @@ async function exposeClosedPart(browser, errors) {
   check(`${label}: hosted, no Show menu; the filter field and the options button on the row`, !hv.chip && !hv.select && hv.field && hv.opts && hv.optsInRow, JSON.stringify(hv));
   check(`${label}: the host taking the group over closes the page's options sheet`, !hv.sheet);
   const nOpen = (await msgs(page)).filter((m) => m.type === 'openSettings').length;
-  await page.locator('webtmux-expose .head .opts').tap();
+  await page.locator('tmuxtogo-expose .head .opts').tap();
   await sleep(400);
   const opened = (await msgs(page)).filter((m) => m.type === 'openSettings').slice(nOpen);
   check(`${label}: hosted, the options button posts openSettings for 'expose' and opens no sheet`,
@@ -411,7 +411,7 @@ async function exposeClosedPart(browser, errors) {
 
   // ---- the filter field takes the keyboard ----
   const total = (await exposeView(page)).tiles;
-  await page.locator('webtmux-expose .filter-field').tap();
+  await page.locator('tmuxtogo-expose .filter-field').tap();
   const st = await until(async () => { const s = await lastState(page); return s?.inputTarget === 'field' ? s : null; });
   check(`${label}: a tap on the filter field reports inputTarget 'field' (the host hands over the keyboard)`, !!st,
     JSON.stringify((await lastState(page))?.inputTarget));
@@ -437,7 +437,7 @@ async function exposeClosedPart(browser, errors) {
   await setProfile(page, CLOSED);
   await sleep(500);
   const back = await exposeView(page);
-  await page.locator('webtmux-expose .head .opts').tap();
+  await page.locator('tmuxtogo-expose .head .opts').tap();
   await sleep(400);
   const backSheet = await exposeView(page);
   check(`${label}: hostSettings [] again: the options button opens the sheet with every control (Show, Search, Grid, Sort)`,
@@ -479,7 +479,7 @@ async function exposeBookPart(browser, errors) {
   check(`${label}: taking the settings over keeps the tiles (${plainView.tiles})`, plainView.tiles > 0 && hv.tiles === plainView.tiles,
     JSON.stringify({ before: plainView.tiles, after: hv.tiles }));
   const total = hv.tiles;
-  await page.locator('webtmux-expose .filter-field').tap();
+  await page.locator('tmuxtogo-expose .filter-field').tap();
   const st = await until(async () => { const s = await lastState(page); return s?.inputTarget === 'field' ? s : null; });
   await page.keyboard.type('panes');
   await sleep(500);
@@ -492,10 +492,10 @@ async function exposeBookPart(browser, errors) {
 async function noHostPart(browser, errors) {
   const label = 'no-host';
   const { ctx, page } = await newPage(browser, TOUCH(466, 678), null, errors, { host: false });
-  const g = await page.evaluate(() => ({ host: 'webtmuxHost' in window, ok: !!window.splitManager }));
+  const g = await page.evaluate(() => ({ host: 'tmuxToGoHost' in window, ok: !!window.splitManager }));
   await openExposeFull(page);
   const v = await exposeView(page);
-  await page.locator('webtmux-expose .head .opts').tap();
+  await page.locator('tmuxtogo-expose .head .opts').tap();
   await sleep(400);
   const vs = await exposeView(page);
   check(`${label}: no global; on touch the compact header, and its sheet holds every control (Show, Search, Grid, Sort; no menu)`,
@@ -528,7 +528,7 @@ const sbView = (page) => page.evaluate(async () => {
     sessionRows: [...(sr?.querySelectorAll('.srow-tab') || [])].filter(vis).length,
     windowRows: [...(sr?.querySelectorAll('.window-tab.has-kill') || [])].filter(vis).length,
     chip: vis(sr?.querySelector('.filter-chip')),
-    ls: look['webtmux-bottom-bar'] ?? null,   // the view profile's look (subplan 03)
+    ls: look['tmuxtogo-bottom-bar'] ?? null,   // the view profile's look (subplan 03)
   };
 });
 const pressSeg = (page, text) => page.evaluate((t) => {
@@ -537,7 +537,7 @@ const pressSeg = (page, text) => page.evaluate((t) => {
   if (b) { b.click(); return true; }
   return false;
 }, text);
-const storeSection = (page, name) => page.evaluate((n) => JSON.parse(JSON.stringify(window.__wtStore?.section(n) || {})), name);
+const storeSection = (page, name) => page.evaluate((n) => JSON.parse(JSON.stringify(window.__ttgStore?.section(n) || {})), name);
 const entryIn = (snap, id) => snap?.entries?.find((e) => e.id === id) || null;
 
 // One code path for a page control: from `reset`, `press()` must make exactly one
@@ -615,7 +615,7 @@ async function sidebarDeskPart(browser, errors) {
   // A change in a second device on the same view profile is pushed (a hosted page, as this
   // one: a plain browser is another profile and does not share it).
   const other = await newPage(browser, { viewport: { width: 1200, height: 800 } }, {}, errors);
-  await other.page.evaluate(() => window.__wtStore.patchSection('sidebar', { tree: true }));
+  await other.page.evaluate(() => window.__ttgStore.patchSection('sidebar', { tree: true }));
   check(`${label}: a change made in a second browser context is pushed`, !!(await pushedValue(page, 'sidebar.tree', 'all', 6000)),
     JSON.stringify(valueIn(await lastSettings(page), 'sidebar.tree')));
   await other.ctx.close();
@@ -709,7 +709,7 @@ async function sidebarClosedPart(browser, errors) {
   // side|bottom: the view profile's look section, the same way from the page and the host.
   await onePath(page, label, 'the side|bottom switch', 'sidebar.bottomBar', 'bottom', 'side',
     async () => { if (!(await sbView(page)).open) await cmd(page, 'toggleSidebar'); await sleep(300); return pressSeg(page, 'sidebottom'); },
-    () => page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['webtmux-bottom-bar'] ?? null));
+    () => page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['tmuxtogo-bottom-bar'] ?? null));
   const vb = await sbView(page);
   check(`${label}: … bottom closes the panel and shows the bar (profile look '1')`, vb.bottomBar && !vb.open && vb.ls === '1', JSON.stringify(vb));
   await cmd(page, 'setSetting', { id: 'sidebar.bottomBar', value: 'side' });
@@ -746,7 +746,7 @@ async function sidebarNoHostPart(browser, errors) {
 // ---- preview (subplan 04) ----------------------------------------------------------
 
 const pvView = (page) => page.evaluate(() => {
-  const pip = document.querySelector('webtmux-pip');
+  const pip = document.querySelector('tmuxtogo-pip');
   const sr = pip?.shadowRoot;
   const vis = (el) => !!el && el.getBoundingClientRect().width > 0;
   const bar = sr?.querySelector('.bar.on');
@@ -763,7 +763,7 @@ const pvView = (page) => page.evaluate(() => {
   };
 });
 const pressBar = (page, sel) => page.evaluate((q) => {
-  const b = document.querySelector('webtmux-pip')?.shadowRoot?.querySelector(q);
+  const b = document.querySelector('tmuxtogo-pip')?.shadowRoot?.querySelector(q);
   if (b) { b.click(); return true; }
   return false;
 }, sel);
@@ -924,7 +924,7 @@ async function previewNoHostPart(browser, errors) {
 
 const TOOL_IDS = ['tools.shortcuts', 'tools.find', 'tools.split', 'tools.expose', 'tools.workQueue', 'tools.reader',
   'tools.saveBuffer', 'tools.transfer', 'tools.togglePreview'];
-const runs = (page) => page.evaluate(() => window.__wtSettingsRuns || []);
+const runs = (page) => page.evaluate(() => window.__ttgSettingsRuns || []);
 const tbView = (page) => page.evaluate(() => {
   const m = window.splitManager, tb = m.toolbar, sr0 = tb.shadowRoot;
   // A form shown alone lives in its own layer on <body> (tool-form.js).
@@ -943,7 +943,7 @@ const tbView = (page) => page.evaluate(() => {
     find: box(sr.querySelector('.find-q')), save: box(sr.querySelector('.save-menu:not(.hist):not(.clear-ask)')), hist: box(sr.querySelector('.save-menu.hist')),
     form: fr?.querySelector('.layer.show .panel')?.dataset.form || null, formBox: box(fr?.querySelector('.layer.show .panel')),
     splitMenu: vis(sr.querySelector('.split-menu')),
-    confirm: box(sr.querySelector('.wt-confirm.show')),
+    confirm: box(sr.querySelector('.ttg-confirm.show')),
     expose: !!m.expose?.open, shortcuts: !!m.shortcuts?.open, units: m.units.length,
     vw: innerWidth, vh: innerHeight,
   };
@@ -976,7 +976,7 @@ async function visitWindows(page, n) {
   }
 }
 const inside = (b, v) => !!b && b.l >= 0 && b.t >= 0 && b.r <= v.vw && b.b <= v.vh;
-const hostRun = (page, args) => page.evaluate((a) => { window.__wtHostCall = true; try { return window.webtmuxHost.command('runAction', a); } finally { window.__wtHostCall = false; } }, args);
+const hostRun = (page, args) => page.evaluate((a) => { window.__ttgHostCall = true; try { return window.tmuxToGoHost.command('runAction', a); } finally { window.__ttgHostCall = false; } }, args);
 
 // One code path for a tool: the tray button makes exactly one settings.run(id, value)
 // and the effect `eff()` reads; runAction does the same run and the same effect.
@@ -1072,7 +1072,7 @@ async function toolbarDeskPart(browser, errors) {
   await cmd(page, 'setSetting', { id: 'toolbar.showBuild', value: false });
   const okDir = await cmd(page, 'setSetting', { id: 'toolbar.saveDir', value: '/tmp' });
   check(`${label}: setSetting('toolbar.saveDir', '/tmp') is stored for every browser and pushed`,
-    okDir === true && (await page.evaluate(() => window.__wtCommon.section('save').dir)) === '/tmp' && !!(await pushedValue(page, 'toolbar.saveDir', '/tmp')));
+    okDir === true && (await page.evaluate(() => window.__ttgCommon.section('save').dir)) === '/tmp' && !!(await pushedValue(page, 'toolbar.saveDir', '/tmp')));
   await cmd(page, 'setSetting', { id: 'toolbar.saveDir', value: '' });
 
   // The tools: runAction does what the tray does.
@@ -1196,8 +1196,8 @@ const termView = (page) => page.evaluate(async () => {
     family: t?.options?.fontFamily, cellW: cell ? Math.round(cell.width * 100) / 100 : null, mouseMode: u?.mouseMode, scrollMode: u?.scrollMode,
     mouseTool: !!sr.querySelector('.mouse-wrap'), mouseMenu: !!sr.querySelector('.mouse-menu'), webgl: !!u?._webgl,
     // The view profile's look section (subplan 03; was this browser's localStorage).
-    ls: { size: look['webtmux-font-size'] ?? null, theme: look['webtmux-appearance'] ?? null, weight: look['webtmux-font-weight'] ?? null,
-      spacing: look['webtmux-letter-spacing'] ?? null, family: look['webtmux-font-family'] ?? null },
+    ls: { size: look['tmuxtogo-font-size'] ?? null, theme: look['tmuxtogo-appearance'] ?? null, weight: look['tmuxtogo-font-weight'] ?? null,
+      spacing: look['tmuxtogo-letter-spacing'] ?? null, family: look['tmuxtogo-font-family'] ?? null },
   };
 });
 async function openMouseMenu(page) {
@@ -1215,8 +1215,8 @@ const menuClick = (page, sel, text) => page.evaluate(([q, t]) => {
 // The view profile's look section (subplan 03; was this browser's localStorage).
 const lsRead = (page) => page.evaluate(async () => {
   const look = (await import('/js/state-store.js')).stateStore.section('look');
-  return { size: look['webtmux-font-size'] ?? null, theme: look['webtmux-appearance'] ?? null,
-    weight: look['webtmux-font-weight'] ?? null, spacing: look['webtmux-letter-spacing'] ?? null, family: look['webtmux-font-family'] ?? null };
+  return { size: look['tmuxtogo-font-size'] ?? null, theme: look['tmuxtogo-appearance'] ?? null,
+    weight: look['tmuxtogo-font-weight'] ?? null, spacing: look['tmuxtogo-letter-spacing'] ?? null, family: look['tmuxtogo-font-family'] ?? null };
 });
 
 async function terminalDeskPart(browser, errors) {

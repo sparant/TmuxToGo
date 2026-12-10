@@ -30,7 +30,7 @@ func appsJSON(t *testing.T, apps []Application) string {
 // Two edits made on the same, older view of the layer both hold: the item 302 lost edit.
 func TestEditsDoNotReplaceEachOther(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	// Two stores on one file: two webtmux processes.
+	// Two stores on one file: two tmuxtogo processes.
 	a, b := NewRulesStore(path), NewRulesStore(path)
 	a.Applications()
 	b.Applications()

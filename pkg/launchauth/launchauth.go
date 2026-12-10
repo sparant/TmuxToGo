@@ -1,20 +1,20 @@
-// Package launchauth is the browser login used when webtmux-launch starts
-// webtmux. It replaces the old secret URL path, which was a permanent bearer
+// Package launchauth is the browser login used when tmuxtogo-launch starts
+// tmuxtogo. It replaces the old secret URL path, which was a permanent bearer
 // credential sitting in `ps`, the request log and the browser's history.
 //
 // The trust chain:
 //
 //   - SSH authenticates the user to the target. The launcher sends a per-target
-//     key down that connection's stdin; webtmux reads it from its environment
+//     key down that connection's stdin; tmuxtogo reads it from its environment
 //     (readable only by the same uid) — never argv, never a log.
 //   - The launcher mints a one-time login token with the key and hands it to
 //     the browser through a 0600 file in a 0700 directory, so it is in no URL
 //     and on no command line either.
-//   - webtmux redeems the token exactly once, before it expires, for an
+//   - tmuxtogo redeems the token exactly once, before it expires, for an
 //     HttpOnly, SameSite=Strict session cookie signed with the same key.
 //
 // The key is stable per target (the launcher persists it), so a session cookie
-// survives webtmux restarts and launcher restarts — the browser's reconnect
+// survives tmuxtogo restarts and launcher restarts — the browser's reconnect
 // loop keeps working — while a login token is good for one use within its TTL.
 //
 // Everything is HMAC-SHA256 under purpose-specific keys derived from the one
@@ -36,8 +36,8 @@ import (
 	"time"
 )
 
-// EnvVar carries the key from the launcher's remote command into webtmux.
-const EnvVar = "WEBTMUX_LAUNCH_KEY"
+// EnvVar carries the key from the launcher's remote command into tmuxtogo.
+const EnvVar = "TMUXTOGO_LAUNCH_KEY"
 
 const (
 	// LoginTTL is how long a login token the launcher opens in the browser
@@ -74,7 +74,7 @@ func (k Key) Hex() string { return hex.EncodeToString(k[:]) }
 
 func (k Key) derive(purpose string) []byte {
 	m := hmac.New(sha256.New, k[:])
-	m.Write([]byte("webtmux-launch/" + purpose))
+	m.Write([]byte("tmuxtogo-launch/" + purpose))
 	return m.Sum(nil)
 }
 
@@ -84,19 +84,19 @@ func (k Key) sign(purpose, payload string) string {
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
-// CookieName is per key, so webtmuxes for different targets — all on
+// CookieName is per key, so tmuxtogoes for different targets — all on
 // 127.0.0.1, where cookies are shared across ports — do not overwrite each
 // other's sessions.
 func (k Key) CookieName() string {
 	return cookieNamePrefix + hex.EncodeToString(k.derive("cookie-name")[:6])
 }
 
-const cookieNamePrefix = "webtmux_"
+const cookieNamePrefix = "tmuxtogo_"
 
-// IsCookieName reports whether name has the shape of a webtmux session
-// cookie under ANY key: "webtmux_" and 12 lowercase hex digits. The launcher
-// uses it to keep every webtmux session cookie away from private services
-// (cookies on 127.0.0.1 span ports), including an adopted webtmux's, whose
+// IsCookieName reports whether name has the shape of a tmuxtogo session
+// cookie under ANY key: "tmuxtogo_" and 12 lowercase hex digits. The launcher
+// uses it to keep every tmuxtogo session cookie away from private services
+// (cookies on 127.0.0.1 span ports), including an adopted tmuxtogo's, whose
 // key the launcher does not know.
 func IsCookieName(name string) bool {
 	h, ok := strings.CutPrefix(name, cookieNamePrefix)
@@ -151,9 +151,9 @@ func (k Key) MintLogin(now time.Time, ttl time.Duration) (string, error) {
 	return k.mint("login", now.Add(ttl))
 }
 
-// PageSocketToken is the launcher socket's sign-in (webtmux-launch's
+// PageSocketToken is the launcher socket's sign-in (tmuxtogo-launch's
 // `<prefix>__launch`, README § Launcher socket): a fixed token per key,
-// HMAC-SHA256 under its own derived key ("page-socket"), base64url. webtmux
+// HMAC-SHA256 under its own derived key ("page-socket"), base64url. tmuxtogo
 // serves it in config.js only to a signed-in page (config.js sits behind the
 // session cookie, which is SameSite=Strict, so a cross-site <script> include
 // gets the 401 instead); the page presents it as `?t=` on the launcher socket,
@@ -177,7 +177,7 @@ func (k Key) ValidSession(v string, now time.Time) bool {
 
 // Redeemer is the server's side of login tokens: it remembers spent nonces
 // until they would have expired anyway, so each token works exactly once.
-// The memory is per process; a token redeemed just before a webtmux restart
+// The memory is per process; a token redeemed just before a tmuxtogo restart
 // could be redeemed once more within its remaining TTL, which still needs the
 // token itself.
 type Redeemer struct {

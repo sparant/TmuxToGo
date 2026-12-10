@@ -45,10 +45,10 @@ const HOSTED = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', '
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push({ at: performance.now(), m: JSON.parse(JSON.stringify(m)) }),
   } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
 const msgs = (page) => page.evaluate(() => window.__hostMsgs || []);
 const lastState = async (page) => {
@@ -66,8 +66,8 @@ async function stateUntil(page, pred, ms = 4000) {
   }
   return s;
 }
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
-const setProfile = (page, p) => page.evaluate((p) => window.webtmuxHost?.setProfile(p), p);
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
+const setProfile = (page, p) => page.evaluate((p) => window.tmuxToGoHost?.setProfile(p), p);
 const same = (a, b) => !!a && !!b && ['x', 'y', 'width', 'height'].every((k) => Math.abs(a[k] - b[k]) <= 1);
 
 // The terminal: its size and its box; and every tmux client's size.
@@ -150,7 +150,7 @@ async function exposeCase(browser, place, errors) {
     e.same && e.focused && e.value === 'ed' && e.caret === 2, JSON.stringify(e));
   check(`${label}: Exposé is drawn over the top rectangle${T ? ' under the toolbar row' : ''}`, same(e.box, want), JSON.stringify({ box: e.box, want }));
   if (T) {
-    const tb = await page.evaluate(() => { const r = document.querySelector('webtmux-toolbar').getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) }; });
+    const tb = await page.evaluate(() => { const r = document.querySelector('tmuxtogo-toolbar').getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) }; });
     check(`${label}: the toolbar row went with the region, to the top`, same(tb, { x: 0, y: 0, width: 720, height: 44 }), JSON.stringify(tb));
   }
   check(`${label}: the terminal kept its rows, cols and box`, JSON.stringify(t) === JSON.stringify(t0), JSON.stringify({ before: t0, after: t }));

@@ -15,14 +15,14 @@
 //   cream / linen / parchment — Light made warmer, in three strengths: cream is
 //             barely tinted, linen is sand panels with brown-black text and still
 //             reads as white, parchment is sepia.
-//   webtmux — the old look (called classic until 2026-11-19): #eaeaea on #000000 with
+//   tmuxtogo — the old look (called classic until 2026-11-19): #eaeaea on #000000 with
 //             xterm's stock palette.
 //   classic — a green-screen terminal: phosphor green #33ff66 on #000000.
 //   powershell — the classic Windows console: #eeedf0 on navy #012456, the console's
 //             own palette with the colours that vanish on navy lifted to 4.5:1.
 //
 // Themes are divided into two GROUPS, each with its own default:
-//   dark  — soft (default), webtmux, classic, powershell
+//   dark  — soft (default), tmuxtogo, classic, powershell
 //   light — light, cream (default: the second lightest), linen, parchment
 // and an APPEARANCE picks the group: dark, light, or system (Follow OS, the default).
 // The look section holds three values: appearance, darkTheme and lightTheme. The effective
@@ -30,8 +30,8 @@
 // resolved appearance in the view profile (host-bridge.js `appearance`); that wins over
 // this page's own appearance pick while the host sends it.
 //
-// MIGRATION of the single value older versions saved (key webtmux-theme): a saved `classic`
-// becomes darkTheme `webtmux`; any other dark theme becomes darkTheme; a light theme
+// MIGRATION of the single value older versions saved (key tmuxtogo-theme): a saved `classic`
+// becomes darkTheme `tmuxtogo`; any other dark theme becomes darkTheme; a light theme
 // becomes lightTheme. Appearance is NOT touched (it stays Follow OS). The old key is read
 // as a fallback while the new ones are absent, and is dropped by the first save of any of
 // the three values (settleLegacy).
@@ -41,12 +41,12 @@
 import { lookStorage } from './look-storage.js';
 
 // THEME_KEY is the legacy single value (migration only); the three below replace it.
-export const THEME_KEY = 'webtmux-theme';
-export const APPEARANCE_KEY = 'webtmux-appearance';
-export const DARK_THEME_KEY = 'webtmux-theme-dark';
-export const LIGHT_THEME_KEY = 'webtmux-theme-light';
-export const FONT_WEIGHT_KEY = 'webtmux-font-weight';
-export const LETTER_SPACING_KEY = 'webtmux-letter-spacing';
+export const THEME_KEY = 'tmuxtogo-theme';
+export const APPEARANCE_KEY = 'tmuxtogo-appearance';
+export const DARK_THEME_KEY = 'tmuxtogo-theme-dark';
+export const LIGHT_THEME_KEY = 'tmuxtogo-theme-light';
+export const FONT_WEIGHT_KEY = 'tmuxtogo-font-weight';
+export const LETTER_SPACING_KEY = 'tmuxtogo-letter-spacing';
 
 export const DARK_THEME_DEFAULT = 'soft';
 export const LIGHT_THEME_DEFAULT = 'cream';
@@ -204,8 +204,8 @@ export const THEMES = {
     },
   },
 
-  webtmux: {
-    name: 'WebTmux',
+  tmuxtogo: {
+    name: 'TmuxToGo',
     hint: 'light grey on black, standard colours (the former Classic)',
     xterm: {
       background: '#000000',
@@ -288,7 +288,7 @@ export const THEMES = {
 };
 
 // Which group a theme belongs to; the order is the settings' order.
-export const DARK_THEMES = ['soft', 'webtmux', 'classic', 'powershell'];
+export const DARK_THEMES = ['soft', 'tmuxtogo', 'classic', 'powershell'];
 export const LIGHT_THEMES = ['light', 'cream', 'linen', 'parchment'];
 for (const n of DARK_THEMES) THEMES[n].group = 'dark';
 for (const n of LIGHT_THEMES) THEMES[n].group = 'light';
@@ -340,7 +340,7 @@ export function resolveTheme({ appearance, darkTheme, lightTheme, systemDark = t
 // The legacy single value split over the two groups: { dark?, light? }.
 export function splitLegacyTheme(raw) {
   if (typeof raw !== 'string') return {};
-  if (raw === 'classic') return { dark: 'webtmux' };   // the old Classic is now WebTmux
+  if (raw === 'classic') return { dark: 'tmuxtogo' };   // the old Classic is now TmuxToGo
   if (DARK_THEMES.includes(raw)) return { dark: raw };
   if (LIGHT_THEMES.includes(raw)) return { light: raw };
   return {};
@@ -502,9 +502,9 @@ export function applyThemeCss(name, root = globalThis.document?.documentElement)
 }
 
 // ---- page chrome (toolbar, sidebar, menus, popups) -----------------------------
-// Every colour the UI components use is written `var(--wt-c-<hex>, #<hex>)` (and
-// `rgba(var(--wt-c-<hex>-rgb, r, g, b), a)` for the few with alpha), so with
-// nothing set they draw exactly as they always have: that is WebTmux. Classic maps them to greens (greenChrome). A theme
+// Every colour the UI components use is written `var(--ttg-c-<hex>, #<hex>)` (and
+// `rgba(var(--ttg-c-<hex>-rgb, r, g, b), a)` for the few with alpha), so with
+// nothing set they draw exactly as they always have: that is TmuxToGo. Classic maps them to greens (greenChrome). A theme
 // maps original colours to its own. The maps were derived by rule from a mockup:
 //   soft  — navy / blue-grey become warm greys at the same lightness, the blue
 //           highlight becomes amber, status colours (red, green, copy-mode amber)
@@ -517,7 +517,7 @@ export function applyThemeCss(name, root = globalThis.document?.documentElement)
 //   cream, linen, parchment — derived from light: its warm greys get a sand tint (constant chroma,
 //           so darker surfaces do not turn yellow) and the text a brown cast;
 //           amber highlight and status colours are light's.
-//   every theme but webtmux — the pink-red accent (#e94560: active tab, focused
+//   every theme but tmuxtogo — the pink-red accent (#e94560: active tab, focused
 //           window row, headings, close/kill hovers) becomes a clay or terracotta
 //           that sits with the theme; it is an accent, not a status colour (the red
 //           stoplight is its own colour and stays).
@@ -779,8 +779,8 @@ export function applyChromeCss(name, root = globalThis.document?.documentElement
   if (!root?.style) return;
   const map = CHROME[normalizeTheme(name)] || {};
   for (const k of CHROME_KEYS) {
-    if (map[k]) root.style.setProperty(`--wt-c-${k}`, map[k]);
-    else root.style.removeProperty(`--wt-c-${k}`);
+    if (map[k]) root.style.setProperty(`--ttg-c-${k}`, map[k]);
+    else root.style.removeProperty(`--ttg-c-${k}`);
   }
 }
 

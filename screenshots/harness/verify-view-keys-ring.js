@@ -17,10 +17,10 @@ const PANELS = ['windows', 'clipboard', 'marks', 'pinned', 'expose', 'workQueue'
 const panels = (open) => Object.fromEntries(PANELS.map((id) => [id, id === open ? { shown: true, presentation: 'floating' } : { shown: false }]));
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
-const view = (page, v) => page.evaluate((v) => window.webtmuxHost.view(v), v);
+const view = (page, v) => page.evaluate((v) => window.tmuxToGoHost.view(v), v);
 // what is drawn: the sidebar's and the focused view's ring classes (the look is index.html's)
 const drawn = (page) => page.evaluate(() => {
   const sm = window.splitManager;
@@ -32,8 +32,8 @@ const waitDrawn = (page, want) => page.waitForFunction((w) => {
   const cls = (e) => !!e && e.classList.contains('has-keys');
   return cls(sm.sidebar) === w.sidebar && sm._allViews().some((v) => cls(v.region)) === w.terminal;
 }, want, { timeout: 5000 }).then(() => true, () => false);
-const keyPanel = (page) => page.evaluate(() => window.webtmuxHost.getState().keyPanel);
-const waitKeyPanel = (page, want) => page.waitForFunction((w) => window.webtmuxHost.getState().keyPanel === w, want, { timeout: 5000 }).then(() => true, () => false);
+const keyPanel = (page) => page.evaluate(() => window.tmuxToGoHost.getState().keyPanel);
+const waitKeyPanel = (page, want) => page.waitForFunction((w) => window.tmuxToGoHost.getState().keyPanel === w, want, { timeout: 5000 }).then(() => true, () => false);
 const focusIn = (page, what) => page.evaluate(async (what) => {
   const sb = window.splitManager.sidebar;
   const root = sb.shadowRoot;

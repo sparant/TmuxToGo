@@ -36,7 +36,7 @@ func TestLiveCompareAndSetKeepsValuesExact(t *testing.T) {
 	t.Setenv("LC_CTYPE", "C")
 	socket, open := casServer(t)
 	c := open()
-	const opt = "@wt_state_desktop-default"
+	const opt = "@ttg_state_desktop-default"
 	values := []string{
 		`{"n":"#{pane_id} #(date) #[fg=red] %H ## , } #{@x} $HOME ~ \\ '\"","rev":1}`,
 		"{\"n\":\"café ◍ \U0001F600\",\"rev\":2}",
@@ -64,14 +64,14 @@ func TestLiveCompareAndSetKeepsValuesExact(t *testing.T) {
 	}
 }
 
-// Two webtmux processes on one tmux server have nothing in common but the server:
+// Two tmuxtogo processes on one tmux server have nothing in common but the server:
 // controllers with no shared lock, each tmux invocation a client of its own. Every
 // one adds one to the stored number until it has won `each` times; a swap that was
 // not atomic would let two win on the same value and the total fall short.
 func TestLiveCompareAndSetIsAtomicAcrossClients(t *testing.T) {
 	_, open := casServer(t)
 	const writers, each = 6, 25
-	const opt = "@wt_common_state"
+	const opt = "@ttg_common_state"
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	lost := 0

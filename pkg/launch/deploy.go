@@ -1,7 +1,7 @@
 package launch
 
 // Content-addressed deploy: resolve from the configured source, then install to
-// ~/.cache/webtmux/webtmux-<sha256[:12]> on the target.
+// ~/.cache/tmuxtogo/tmuxtogo-<sha256[:12]> on the target.
 //
 // Order matters — digest before transfer. Source.Digest is a few hundred bytes
 // over HTTP, or one local sha256; the binary is ~12 MB. So: digest, derive the
@@ -32,14 +32,14 @@ import (
 const keepCacheEntries = 3
 
 type deployment struct {
-	// SkipBinary is set when the target already has a webtmux we are happy to
+	// SkipBinary is set when the target already has a tmuxtogo we are happy to
 	// use — a matching system install, say. The attach script is still ours and
 	// still has to be deployed, which is why this is a flag on the deployment
 	// rather than "no deployment at all".
 	SkipBinary bool
 	Digest     string
-	CacheDir   string // <home>/.cache/webtmux
-	BinaryPath string // <cache>/webtmux-<sha12>
+	CacheDir   string // <home>/.cache/tmuxtogo
+	BinaryPath string // <cache>/tmuxtogo-<sha12>
 	AttachPath string // <cache>/attach-<sha12 of the script>.sh
 	Copied     bool   // a transfer actually happened
 	// FetchedRemotely records that the target downloaded it rather than being
@@ -49,7 +49,7 @@ type deployment struct {
 	AttachSent      bool
 }
 
-func cacheDir(home string) string { return path.Join(home, ".cache", "webtmux") }
+func cacheDir(home string) string { return path.Join(home, ".cache", "tmuxtogo") }
 
 // plan computes what the install would look like. No SSH, no transfer.
 func planDeploy(p *probe, digest string) *deployment {
@@ -58,7 +58,7 @@ func planDeploy(p *probe, digest string) *deployment {
 	return &deployment{
 		Digest:     digest,
 		CacheDir:   dir,
-		BinaryPath: path.Join(dir, "webtmux-"+short12(digest)),
+		BinaryPath: path.Join(dir, "tmuxtogo-"+short12(digest)),
 		AttachPath: path.Join(dir, "attach-"+hex.EncodeToString(scriptSum[:])[:12]+".sh"),
 	}
 }
@@ -140,7 +140,7 @@ func (d *deployment) run(ctx context.Context, r Transport, p *probe, src Source,
 				src.Location(p.Platform), short12(d.Digest), short12(gotHex))
 		}
 		if err := d.push(ctx, r, d.BinaryPath, blob, "755", d.Digest); err != nil {
-			return fmt.Errorf("deploying webtmux: %v", err)
+			return fmt.Errorf("deploying tmuxtogo: %v", err)
 		}
 		d.Copied = true
 	}
@@ -174,13 +174,13 @@ func (d *deployment) fetchRemotely(ctx context.Context, r Transport, p *probe, r
 	return nil
 }
 
-// logPath is where webtmux's own output goes on the target: one file per
+// logPath is where tmuxtogo's own output goes on the target: one file per
 // remote port, overwritten by each start. In logs/, NOT beside the binaries:
-// the cache's prune keeps the newest few "webtmux-*" entries, so a log named
+// the cache's prune keeps the newest few "tmuxtogo-*" entries, so a log named
 // like a binary would push real binaries out (and anything finding "the newest
 // binary" by that glob would pick a log).
 func (d *deployment) logPath(port int) string {
-	return path.Join(d.CacheDir, "logs", fmt.Sprintf("webtmux-%d.log", port))
+	return path.Join(d.CacheDir, "logs", fmt.Sprintf("tmuxtogo-%d.log", port))
 }
 
 // remoteMismatch recognises the fetch script's checksum failure and returns the
@@ -216,9 +216,9 @@ func (d *deployment) fetchCommandFor(rs *releaseSource, p *probe) string {
 	// sha256sum is GNU; macOS and the BSDs ship shasum instead.
 	cmd := fmt.Sprintf(`set -e
 mkdir -p %s
-wtl_sum() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
+ttgl_sum() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 %s
-got=$(wtl_sum %s)
+got=$(ttgl_sum %s)
 if [ "$got" != %s ]; then rm -f %s; echo "sha256 mismatch: wanted %s, got $got" >&2; exit 1; fi
 chmod 755 %s
 mv -f %s %s`,
@@ -245,19 +245,19 @@ func pushCommand(dest, mode, digest string) string {
 	tmp := ShellQuote(path.Join(path.Dir(dest), ".tmp-"+path.Base(dest)+".")) + "$$"
 	verify := ""
 	if digest != "" {
-		verify = fmt.Sprintf(`wtl_sum() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1; else echo %s; fi; }; `+
-			`got=$(wtl_sum %s); if [ "$got" != %s ]; then rm -f %s; echo "sha256 mismatch after transfer: wanted %s, got $got" >&2; exit 1; fi; `,
+		verify = fmt.Sprintf(`ttgl_sum() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1; else echo %s; fi; }; `+
+			`got=$(ttgl_sum %s); if [ "$got" != %s ]; then rm -f %s; echo "sha256 mismatch after transfer: wanted %s, got $got" >&2; exit 1; fi; `,
 			ShellQuote(digest), tmp, ShellQuote(digest), tmp, short12(digest))
 	}
 	return fmt.Sprintf("set -e; mkdir -p %s; cat > %s; %schmod %s %s; mv -f %s %s",
 		ShellQuote(path.Dir(dest)), tmp, verify, mode, tmp, tmp, ShellQuote(dest))
 }
 
-// setupCommand is the one-shot SSH command run during setup, before webtmux
+// setupCommand is the one-shot SSH command run during setup, before tmuxtogo
 // starts: create the base session detached, then prune the cache.
 //
 // -d creates the session DETACHED, so it belongs to the tmux server daemon from
-// the moment it exists — not to any client, not to webtmux, not to the SSH
+// the moment it exists — not to any client, not to tmuxtogo, not to the SSH
 // process tree. tmux double-forks and reparents to init, so the session
 // survives an SSH disconnect by design. Doing this as its own step (rather than
 // relying on -A inside the supervised child) means the session's durability
@@ -280,7 +280,7 @@ func (d *deployment) setupCommand(tmuxPath, session string) string {
 // freebsd.
 func (d *deployment) pruneCommand() string {
 	return fmt.Sprintf(`(cd %s 2>/dev/null || exit 0
-for pfx in webtmux- attach-; do
+for pfx in tmuxtogo- attach-; do
   ls -t 2>/dev/null | grep "^$pfx" | tail -n +%d | while read -r f; do
     [ "$f" = %s ] || [ "$f" = %s ] || rm -f -- "$f"
   done

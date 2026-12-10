@@ -1,4 +1,4 @@
-// Verification driver for the background green — @wt_working 3.
+// Verification driver for the background green — @ttg_working 3.
 //
 // The node tests (test/stoplight.test.mjs, test/work-alerts.test.mjs) pin the pure
 // meaning: which class, which label, which filter, and which transitions raise a
@@ -10,7 +10,7 @@
 //
 // So this drives the real thing:
 //
-//   1. `tmux set -w @wt_working 3` reaches the toolbar as the 'bg' dot, and the dot
+//   1. `tmux set -w @ttg_working 3` reaches the toolbar as the 'bg' dot, and the dot
 //      is actually rendered green-and-hollow — read out of getComputedStyle, not out
 //      of the class name that was supposed to produce it.
 //   2. It reads green at a glance: the same hue as a working window, so a wall of
@@ -47,11 +47,11 @@ const el = (tag) => (fn, arg) => page.evaluate(([t, f, a]) => {
   return eval(f)(node, node.shadowRoot, a);
 }, [tag, fn.toString(), arg]);
 
-const toolbar = el('webtmux-toolbar');
-const expose = el('webtmux-expose');
+const toolbar = el('tmuxtogo-toolbar');
+const expose = el('tmuxtogo-expose');
 
 const tmux = (...args) => execFileSync('tmux', ['-S', SOCK, ...args], { encoding: 'utf8' });
-const setWork = (win, val) => tmux('set-option', '-t', win, '-w', '@wt_working', val);
+const setWork = (win, val) => tmux('set-option', '-t', win, '-w', '@ttg_working', val);
 
 // One layout poll is 500ms; two of them is comfortably past a status change.
 const settle = () => sleep(1500);
@@ -72,7 +72,7 @@ const strip = () => toolbar((n, rr) => [...rr.querySelectorAll('.rtab')].map((t)
     label: d ? d.getAttribute('aria-label') : null,
     // The flash modifier lands on the tab BUTTON, not on the .rtab wrapper that
     // carries the dot — one tab, two elements.
-    flashing: [...(t.querySelector('.tab')?.classList || [])].some((c) => c.startsWith('wt-alert')),
+    flashing: [...(t.querySelector('.tab')?.classList || [])].some((c) => c.startsWith('ttg-alert')),
   };
 }));
 

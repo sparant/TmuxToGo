@@ -1,7 +1,7 @@
 // The settings registry: every page option described once, with one writer each.
 // The page's own controls change an option through it (settings.set) and so does a
 // native host (host-bridge.js: setSetting, runAction, getSettings, the `settings`
-// message), so there is one code path. Design: webtmux-ios DESIGN-settings.md;
+// message), so there is one code path. Design: tmuxtogo-ios DESIGN-settings.md;
 // contract: README.md § Host bridge, *Settings*.
 //
 // The registry sits over the existing stores and moves nothing: a `shared` value

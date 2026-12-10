@@ -13,16 +13,16 @@ if [ ! -d /tmp/pw/node_modules/playwright ]; then
   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i playwright@1.48.0 >/dev/null 2>&1
 fi
 
-chmod +x /src/screenshots/harness/*.sh /src/webtmux-test
+chmod +x /src/screenshots/harness/*.sh /src/tmuxtogo-test
 bash /src/screenshots/harness/boot-tmux.sh
 
-pkill -f webtmux-test 2>/dev/null || true
+pkill -f tmuxtogo-test 2>/dev/null || true
 sleep 1
 
 start_server() {
-  export WEBTMUX_SOCKET=/tmp/wt.sock WEBTMUX_SESSION=dev
-  /src/webtmux-test -w -p 8090 -a 0.0.0.0 --allow-insecure-http --reconnect -c wt:wt /src/screenshots/harness/attach.sh \
-    > /tmp/webtmux.log 2>&1 &
+  export TMUXTOGO_SOCKET=/tmp/wt.sock TMUXTOGO_SESSION=dev
+  /src/tmuxtogo-test -w -p 8090 -a 0.0.0.0 --allow-insecure-http --reconnect -c wt:wt /src/screenshots/harness/attach.sh \
+    > /tmp/tmuxtogo.log 2>&1 &
   SVPID=$!
 }
 
@@ -39,16 +39,16 @@ start_server
 if ! wait_up; then
   echo "server died on first boot (known gotcha), retrying"
   start_server
-  wait_up || { echo "server failed twice"; tail -20 /tmp/webtmux.log; exit 1; }
+  wait_up || { echo "server failed twice"; tail -20 /tmp/tmuxtogo.log; exit 1; }
 fi
-echo "webtmux up on :8090"
+echo "tmuxtogo up on :8090"
 
 # Only the scenes actually recorded this run land in /tmp/videos, so the
 # conversion loop below is self-limiting when SCENES=<names> is set.
 rm -rf /tmp/videos && mkdir -p /tmp/videos
 rc=0
 NODE_PATH=/tmp/pw/node_modules node /src/screenshots/harness/driver-gifs.js || rc=$?
-pkill -f webtmux-test 2>/dev/null || true
+pkill -f tmuxtogo-test 2>/dev/null || true
 [ $rc -ne 0 ] && [ $rc -ne 2 ] && exit $rc
 
 # ---- webm -> gif (palette pass keeps the dark UI banding-free) ---------------

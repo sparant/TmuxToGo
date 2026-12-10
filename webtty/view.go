@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"webtmux/pkg/tmux"
+	"tmuxtogo/pkg/tmux"
 )
 
 // Panning a window bigger than this connection's tmux client, and making the

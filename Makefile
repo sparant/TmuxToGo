@@ -1,4 +1,4 @@
-# WebTmux Makefile
+# TmuxToGo Makefile
 # Builds portable binaries for all standard platforms
 #
 # REPRODUCIBILITY CONTRACT
@@ -12,7 +12,7 @@
 #
 #   1. the build timestamp came from `date` — every build differed;
 #   2. no -trimpath — the binary embedded the build directory, so the same
-#      source built at /src and at /workspace/webtmux-release/v0.1.0 differed;
+#      source built at /src and at /workspace/tmuxtogo-release/v0.1.0 differed;
 #   3. the Go toolchain was a floating tag (`golang:1.23`) picked by whoever
 #      drove the build, or the builder's own `go` — a different compiler emits
 #      different code from identical source;
@@ -23,7 +23,7 @@
 # Binaries published before v0.1.1 predate this and are NOT reproducible.
 
 # The pinned toolchain. Single source of truth: Dockerfile's `ARG GO_VERSION`
-# default and webtmux-launch/Makefile must carry the same value, which
+# default and tmuxtogo-launch/Makefile must carry the same value, which
 # TestPinnedGoVersionAgrees asserts. Bumping it is a deliberate, reviewable
 # commit that changes the output bytes — which is the honest description of
 # what a compiler upgrade does.
@@ -55,7 +55,7 @@ REF_TIME    = $(shell TZ=UTC0 git log -1 --format=%cd --date=format-local:'%Y-%m
 
 # No -X main.GitCommit: package main has only Version (version.go), so that flag
 # named a symbol that does not exist and the linker silently dropped it. The live
-# commit stamp is -X webtmux/server.BuildCommit, which the UI reads.
+# commit stamp is -X tmuxtogo/server.BuildCommit, which the UI reads.
 #
 # reproducibility:
 #   -trimpath      strips the build directory out of the binary. -s -w does NOT
@@ -67,16 +67,16 @@ REF_TIME    = $(shell TZ=UTC0 git log -1 --format=%cd --date=format-local:'%Y-%m
 #                  when it is not, so a worktree build and a container build of
 #                  one commit disagree. The commit is already stamped explicitly
 #                  above, so nothing is lost.
-BUILD_OPTIONS = -trimpath -buildvcs=false -ldflags "-s -w -X main.Version=$(VERSION) -X webtmux/server.BuildCommit=$(GIT_COMMIT) -X webtmux/server.BuildTime=$(BUILD_TIME)"
+BUILD_OPTIONS = -trimpath -buildvcs=false -ldflags "-s -w -X main.Version=$(VERSION) -X tmuxtogo/server.BuildCommit=$(GIT_COMMIT) -X tmuxtogo/server.BuildTime=$(BUILD_TIME)"
 
 OUTPUT_DIR = ./builds
-BINARY_NAME = webtmux
+BINARY_NAME = tmuxtogo
 DOCKER_PLATFORM ?= linux/amd64
 # Where releases are published. `gh` normally infers this from a git remote, but
 # it cannot here: this checkout's only writable remote is a private SSH host, not
 # a GitHub one, so `gh release create` without --repo fails with "none of the git
 # remotes point to a known GitHub host". Override for a different fork.
-RELEASE_REPO ?= sparant/webtmux
+RELEASE_REPO ?= sparant/tmuxtogo
 
 # Platforms to build for (PTY not supported on Windows)
 PLATFORMS = \
@@ -221,14 +221,14 @@ test-integrations:
 	@bash test/integrations.sh
 
 # Build the release artifact in a pinned container — no local Go toolchain needed.
-# Emits builds/webtmux-<os>-<arch>. Cheap to re-run: BuildKit caches everything.
+# Emits builds/tmuxtogo-<os>-<arch>. Cheap to re-run: BuildKit caches everything.
 # VERSION/GIT_COMMIT must be passed in because .dockerignore excludes .git.
 #
 # Create the output dir ourselves rather than letting BuildKit's local exporter
 # do it: the exporter creates it 0700, which on a shared/bind-mounted checkout
 # locks out every other uid (and, where POSIX ACLs are in play, collapses the
 # ACL mask to ---). The next person to build then gets an opaque
-# "lstat builds/webtmux-<os>-<arch>: permission denied" from the exporter.
+# "lstat builds/tmuxtogo-<os>-<arch>: permission denied" from the exporter.
 #
 # This target builds the WORKING TREE (the docker context is this directory), so
 # it is the convenient dev build, not the reproducible one — uncommitted edits
@@ -308,11 +308,11 @@ cross-compile: check-toolchain clean verify-assets sync-assets
 	@echo "Done! Binaries in $(OUTPUT_DIR)/"
 	@ls -lh $(OUTPUT_DIR)/
 
-# webtmux-launch is a separate program with its own Makefile in webtmux-launch/.
-# It shares this Go module and nothing else — it imports no webtmux package —
+# tmuxtogo-launch is a separate program with its own Makefile in tmuxtogo-launch/.
+# It shares this Go module and nothing else — it imports no tmuxtogo package —
 # so its build lives with its source. These two targets are conveniences so the
 # familiar `make launcher` still works from the repo root.
-LAUNCHER_DIR = webtmux-launch
+LAUNCHER_DIR = tmuxtogo-launch
 
 launcher:
 	$(MAKE) -C $(LAUNCHER_DIR) release VERSION=$(VERSION)
@@ -321,7 +321,7 @@ launcher-dev:
 	$(MAKE) -C $(LAUNCHER_DIR) dev VERSION=$(VERSION)
 
 # SHA256SUMS for the raw cross-compiled binaries, written next to them. This is a
-# release *asset*, not a committed file — builds/ is untracked. webtmux-launch
+# release *asset*, not a committed file — builds/ is untracked. tmuxtogo-launch
 # fetches it first (a few hundred bytes) to decide whether the 12 MB binary
 # download is needed at all, so a release without it loses the launcher's cheap
 # path entirely.
@@ -346,20 +346,20 @@ checksums:
 # a dirty tree, which is why cross-compile now gates on check-toolchain and the
 # stamp carries `-dirty`.
 #
-# Do NOT rename the webtmux-<os>-<arch> outputs. The launcher builds its download
+# Do NOT rename the tmuxtogo-<os>-<arch> outputs. The launcher builds its download
 # URLs from `uname` mapped to exactly these names, and its local-source mode reads
 # the same names out of builds/; a rename breaks every launcher already in the field.
 #
 # No `launcher` prerequisite: the two programs release on independent cadences, and
-# a webtmux patch needs no launcher rebuild. To publish launcher assets too, build
+# a tmuxtogo patch needs no launcher rebuild. To publish launcher assets too, build
 # them AFTER this target and re-run `checksums` — cross-compile's `clean` wipes
 # builds/, so `make launcher` first would lose them.
 release-binaries: cross-compile checksums
 	@echo ""
 	@echo "Built $(VERSION). Publish (user-executed — the agent has no GitHub auth):"
-	@echo "  gh release create $(VERSION) builds/webtmux-* builds/SHA256SUMS \\"
+	@echo "  gh release create $(VERSION) builds/tmuxtogo-* builds/SHA256SUMS \\"
 	@echo "     --repo $(RELEASE_REPO) \\"
-	@echo "     --title 'webtmux $(VERSION)' --notes-file release-notes.md"
+	@echo "     --title 'tmuxtogo $(VERSION)' --notes-file release-notes.md"
 
 # Create release archives (tarballs under builds/dist/). Predates the move to
 # GitHub Releases, which publishes the raw binaries — see release-binaries.
@@ -387,14 +387,14 @@ release: cross-compile
 
 # Copy JS assets to bindata (for development)
 assets: check-js
-	cp resources/js/webtmux.js bindata/static/js/
+	cp resources/js/tmuxtogo.js bindata/static/js/
 	cp resources/js/components/*.js bindata/static/js/components/
 
 # Development build with assets
 dev: assets build
 
 help:
-	@echo "WebTmux Makefile"
+	@echo "TmuxToGo Makefile"
 	@echo ""
 	@echo "Usage:"
 	@echo "  make              Build for current platform"
@@ -403,9 +403,9 @@ help:
 	@echo "  make test         Run tests"
 	@echo "  make clean        Remove build artifacts"
 	@echo "  make cross-compile Build for all platforms"
-	@echo "  make launcher     Build webtmux-launch for release (see webtmux-launch/)"
-	@echo "  make launcher-dev Build webtmux-launch for the host, deploying from ./builds"
-	@echo "  make docker-artifact Build builds/webtmux-<os>-<arch> in a container (no local Go)"
+	@echo "  make launcher     Build tmuxtogo-launch for release (see tmuxtogo-launch/)"
+	@echo "  make launcher-dev Build tmuxtogo-launch for the host, deploying from ./builds"
+	@echo "  make docker-artifact Build builds/tmuxtogo-<os>-<arch> in a container (no local Go)"
 	@echo "  make docker-cross-compile  All platforms in the pinned container (no local Go)"
 	@echo "  make release-from-commit REF=<tag>  Reproducible release build FROM a commit"
 	@echo "  make verify-repro [REF=<tag>]  Prove the build is byte-identical across directories"

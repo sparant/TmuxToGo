@@ -82,8 +82,8 @@ async function newPage(browser, vp, profile, errors) {
   const ctx = await browser.newContext({ httpCredentials: { username: 'wt', password: 'wt' }, viewport: vp, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   await ctx.addInitScript((profile) => {
     window.__hostMsgs = [];
-    window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-    window.__webtmuxHostInit = { v: 1, profile };
+    window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+    window.__tmuxToGoHostInit = { v: 1, profile };
   }, profile);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -130,7 +130,7 @@ const pinIds = (page, ids) => page.evaluate(([ids]) => {
 }, [ids]);
 
 async function surface(page, cdp, poseName, S) {
-  const c = (n, a) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [n, a]);
+  const c = (n, a) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [n, a]);
   const L = `${poseName} ${S.id}`;
   await pinIds(page, S.pins ? WINS.slice(1, 1 + S.pins) : []);
   await S.open(c);
@@ -171,7 +171,7 @@ async function viewQueueCase(browser, errors) {
   try {
     const L = 'item 269 propped, by the view';
     let rev = 0;
-    const view = (on) => page.evaluate((v) => window.webtmuxHost.view(v), { rev: ++rev, panels: viewPanels(on) });
+    const view = (on) => page.evaluate((v) => window.tmuxToGoHost.view(v), { rev: ++rev, panels: viewPanels(on) });
     const st = () => page.evaluate(() => {
       const m = window.splitManager, ex = m.expose;
       // What the app is told (the last state message), and the page's own sidebar.
@@ -210,7 +210,7 @@ async function viewQueueCase(browser, errors) {
 async function poseCase(browser, errors) {
   const { ctx, page, cdp } = await newPage(browser, BOOK.vp, BOOK.profile, errors);
   try {
-    const cmd = (n, a) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [n, a]);
+    const cmd = (n, a) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [n, a]);
     await pinIds(page, WINS.slice(1, 10));
     await cmd('showPanel', 'preview');
     let r = await until(async () => { const x = await read(page, 'pinned'); return x.ok && x.tiles === 9 && x.axis === 'y' ? x : null; }, 8000) || await read(page, 'pinned');
@@ -223,7 +223,7 @@ async function poseCase(browser, errors) {
     await page.setViewportSize(PROPPED.vp);
     // The in-between grid: the window's new size with the old region (state, not time).
     const mid = await until(async () => { const s = await shape(); return s && s !== before ? s : null; }, 3000);
-    await page.evaluate((p) => window.webtmuxHost?.setProfile(p), PROPPED.profile);
+    await page.evaluate((p) => window.tmuxToGoHost?.setProfile(p), PROPPED.profile);
     await cmd('showPanel', 'preview');
     r = await until(async () => { const x = await read(page, 'pinned'); return x.ok && x.axis === 'x' && x.extent > 600 && at(x, x.page) ? x : null; }) || await read(page, 'pinned');
     const seven = await page.evaluate(() => {

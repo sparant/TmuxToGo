@@ -44,10 +44,10 @@ const TOUCH = (w, h) => ({ viewport: { width: w, height: h }, deviceScaleFactor:
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 async function newPage(browser, opts, profile, errors) {
@@ -59,7 +59,7 @@ async function newPage(browser, opts, profile, errors) {
   await sleep(3500);
   return { ctx, page };
 }
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
 const lastState = (page) => page.evaluate(() => {
   const all = window.__hostMsgs || [];
   for (let i = all.length - 1; i >= 0; i--) if (all[i].type === 'state' || all[i].type === 'hello') return all[i].state;
@@ -96,14 +96,14 @@ const sheet = (page) => page.evaluate(() => {
       return { label: b.querySelector('b')?.textContent.trim() || b.textContent.trim(), x: q.left + q.width / 2, y: q.top + q.height / 2 };
     }),
     close: close ? { x: close.left + close.width / 2, y: close.top + close.height / 2 } : null,
-    pageMenu: !!document.querySelector('webtmux-toolbar').shadowRoot.querySelector('.link-menu'),
+    pageMenu: !!document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelector('.link-menu'),
     renameText: /when renamed|renaming the window|tmux settings/i.test(root.querySelector('.fbody').textContent),
     vw: innerWidth, vh: innerHeight,
   };
 });
 // Put the toolbar's link in a state (as the manager does), and wait for the re-render.
 const setLink = (page, kind) => page.evaluate(async (kind) => {
-  const el = document.querySelector('webtmux-toolbar');
+  const el = document.querySelector('tmuxtogo-toolbar');
   el.linkRetrying = kind === 'reconnecting';
   el.linkState = kind === 'reconnecting' ? 'lost' : kind;
   el.disconnected = kind === 'lost' || kind === 'reconnecting';
@@ -149,7 +149,7 @@ async function phonePart(browser, errors) {
   if (v?.close) await page.touchscreen.tap(v.close.x, v.close.y);
   await sleep(500);
   check(`${label}: × closes it (statusOpen false)`, !!v?.close && !(await sheet(page)) && !!(await statusIs(page, false))
-    && !(await page.evaluate(() => document.querySelector('webtmux-toolbar').linkMenuOpen)));
+    && !(await page.evaluate(() => document.querySelector('tmuxtogo-toolbar').linkMenuOpen)));
   await cmd(page, 'openStatus');
   await sleep(400);
   const opened = !!(await sheet(page));
@@ -175,7 +175,7 @@ async function shapePart(browser, errors, label, w, h, blocked) {
 async function settingsPart(browser, errors) {
   const label = 'settings';
   const { ctx, page } = await newPage(browser, TOUCH(382, 678), { ...CLOSED, hostSettings: ['tmux'] }, errors);
-  const got = await page.evaluate(() => window.webtmuxHost?.getSettings?.());
+  const got = await page.evaluate(() => window.tmuxToGoHost?.getSettings?.());
   const e = Object.fromEntries((got?.entries || []).map((x) => [x.id, x]));
   const ids = ['tmux.statusLine', 'tmux.clipboard', 'tmux.renameForward'];
   check(`${label}: getSettings lists the three tmux server toggles, each saying it changes the tmux server for every client`,
@@ -187,10 +187,10 @@ async function settingsPart(browser, errors) {
 async function deskPart(browser, errors) {
   const label = 'desk-1400';
   const { ctx, page } = await newPage(browser, { viewport: { width: 1400, height: 860 } }, null, errors);
-  await page.evaluate(() => document.querySelector('webtmux-toolbar')._toggleLinkMenu());
+  await page.evaluate(() => document.querySelector('tmuxtogo-toolbar')._toggleLinkMenu());
   await sleep(1500);
   const v = await page.evaluate(async () => {
-    const el = document.querySelector('webtmux-toolbar');
+    const el = document.querySelector('tmuxtogo-toolbar');
     // A window that opted in to the rename hook, as tmux would report it.
     el.tmuxSettings = { ...(el.tmuxSettings || {}), renameOn: true, renameWindows: [{ id: '@1', session: 'dev', name: 'editor', handler: 'rename-claude', on: true, synced: true }] };
     await el.updateComplete;

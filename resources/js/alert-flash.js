@@ -10,29 +10,29 @@
 //
 // Two shapes, because the surfaces are two shapes:
 //
-//   .wt-alert      FILL flash — for tabs, rows and buttons. The whole control goes
+//   .ttg-alert      FILL flash — for tabs, rows and buttons. The whole control goes
 //                  solid in the alert colour. Loud, and it can afford to be: these
 //                  are small controls with nothing inside them worth reading.
 //
-//   .wt-alert-ring BORDER flash — for the preview/PiP thumbnails. A thumbnail exists
+//   .ttg-alert-ring BORDER flash — for the preview/PiP thumbnails. A thumbnail exists
 //                  to be READ, and filling it would hide the very screen the flash is
 //                  telling you to look at. An inset ring is used rather than an outer
 //                  border so it can't be clipped by the tile's own overflow, and so
 //                  it never changes the tile's size mid-animation.
 //
-// Both take their colour from --flash, set by the .wt-alert-off / .wt-alert-wait
+// Both take their colour from --flash, set by the .ttg-alert-off / .ttg-alert-wait
 // modifier, whose names come straight from stoplight.js's workClass — so the flash
 // colour can never drift from the dot's.
 import { css } from 'lit';
 import { workClass } from './stoplight.js';
 
-// The class list for an element that should flash. `alert` is the raw @wt_working
+// The class list for an element that should flash. `alert` is the raw @ttg_working
 // value the window dropped TO ('0' red / '2' amber), or '' for quiet.
 // `shape` is 'fill' (default) or 'ring'.
 export function alertClass(alert, shape = 'fill') {
   if (!alert) return '';
-  const base = shape === 'ring' ? 'wt-alert-ring' : 'wt-alert';
-  return `${base} wt-alert-${workClass(alert)}`;
+  const base = shape === 'ring' ? 'ttg-alert-ring' : 'ttg-alert';
+  return `${base} ttg-alert-${workClass(alert)}`;
 }
 
 // The line a tooltip adds while something is flashing. It has to answer both "why is
@@ -51,11 +51,11 @@ export function alertTip(alert) {
 // go and look at that window (WorkAlerts owns that rule) — it is a "you missed
 // something" signal, so it must not expire on its own.
 export const ALERT_CSS = css`
-  .wt-alert-off  { --flash: #e74c3c; }
-  .wt-alert-wait { --flash: #f5c542; }
+  .ttg-alert-off  { --flash: #e74c3c; }
+  .ttg-alert-wait { --flash: #f5c542; }
 
-  .wt-alert { animation: wt-flash 1.05s ease-in-out infinite; }
-  @keyframes wt-flash {
+  .ttg-alert { animation: ttg-flash 1.05s ease-in-out infinite; }
+  @keyframes ttg-flash {
     50% {
       background: var(--flash);
       border-color: var(--flash);
@@ -65,8 +65,8 @@ export const ALERT_CSS = css`
     0%, 100% { border-color: var(--flash); }
   }
 
-  .wt-alert-ring { animation: wt-flash-ring 1.05s ease-in-out infinite; }
-  @keyframes wt-flash-ring {
+  .ttg-alert-ring { animation: ttg-flash-ring 1.05s ease-in-out infinite; }
+  @keyframes ttg-flash-ring {
     0%, 100% { box-shadow: inset 0 0 0 2px var(--flash); }
     50%      { box-shadow: inset 0 0 0 3px var(--flash), 0 0 12px var(--flash); }
   }
@@ -74,12 +74,12 @@ export const ALERT_CSS = css`
   /* Reduced motion: keep the signal, drop the blinking — a solid ring in the same
      colour, which is still the loudest thing on the surface it sits on. */
   @media (prefers-reduced-motion: reduce) {
-    .wt-alert {
+    .ttg-alert {
       animation: none;
       border-color: var(--flash);
       box-shadow: 0 0 0 2px var(--flash);
     }
-    .wt-alert-ring {
+    .ttg-alert-ring {
       animation: none;
       box-shadow: inset 0 0 0 3px var(--flash);
     }

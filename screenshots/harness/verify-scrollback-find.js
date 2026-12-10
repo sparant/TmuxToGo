@@ -33,7 +33,7 @@ function check(name, ok, detail = '') {
 }
 
 const toolbar = (fn, arg) => page.evaluate(([f, a]) => {
-  const node = document.querySelector('webtmux-toolbar');
+  const node = document.querySelector('tmuxtogo-toolbar');
   return eval(f)(node, node.shadowRoot, a);
 }, [fn.toString(), arg]);
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
@@ -85,7 +85,7 @@ async function outlines(src) {
   return page.evaluate((src) => {
     const t = window.splitManager.focusedUnit.terminal;
     const screen = t.element.querySelector('.xterm-screen');
-    const root = screen.querySelector('.wt-find-hl');
+    const root = screen.querySelector('.ttg-find-hl');
     const drawn = root ? [...root.querySelectorAll(':scope > div > div')]
       .filter((b) => b.style.boxShadow.includes('rgb(240, 167, 66)')).length : 0;
     const re = new RegExp(src, 'gi');
@@ -187,11 +187,11 @@ async function main() {
 
   // ---- 8 ---------------------------------------------------------------------
   const pill = await waitFor(() => page.evaluate(() => {
-    const b = [...document.querySelectorAll('.wt-capture-button')].find((x) => x.style.display !== 'none' && x.offsetParent);
+    const b = [...document.querySelectorAll('.ttg-capture-button')].find((x) => x.style.display !== 'none' && x.offsetParent);
     return b ? b.textContent : null;
   }), 'pill');
   check('the pill reads "Find in capture" while the field is up', pill === 'Find in capture', String(pill));
-  await page.click('.wt-capture-button');
+  await page.click('.ttg-capture-button');
   await waitFor(() => mgr((m) => !!m.findReader), 'reader');
   check('a click opens a focused reader', await mgr((m) => !!m.findReader));
   await typeQuery('find-marker-17');

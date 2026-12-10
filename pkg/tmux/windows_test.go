@@ -3,10 +3,10 @@ package tmux
 import "testing"
 
 // `list-windows -a -F allWindowsFormat` fixture, in the shape a real tmux emits:
-// window_id | session_id | window_index | @wt_working | @wt_working_since |
+// window_id | session_id | window_index | @ttg_working | @ttg_working_since |
 // window_activity | window_name.
 //
-// It covers the things the parse has to get right at once — an unset @wt_working
+// It covers the things the parse has to get right at once — an unset @ttg_working
 // (and therefore unset since/activity too), a window LINKED into two sessions (two
 // placements, different indexes), the web-* grouped shadow a split adds, a window
 // name containing the field separator, and a SESSION name containing it (which is

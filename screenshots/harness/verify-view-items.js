@@ -192,7 +192,7 @@ async function main() {
   } else check('setup: the view\'s window has a tab', false);
 
   // 8. reload
-  await sleep(1500);   // let the debounced @wt_state flush land
+  await sleep(1500);   // let the debounced @ttg_state flush land
   await page.reload({ waitUntil: 'domcontentloaded' });
   await sleep(5000);
   r = await recents();

@@ -1,4 +1,4 @@
-// Verification driver (webtmux item 137): a pinned window's tile shows what is being
+// Verification driver (tmuxtogo item 137): a pinned window's tile shows what is being
 // typed into the window — in the MOUNTED docked bar and in a floating corner pin, on a
 // desktop profile and a phone (touch) profile, whether the pinned window is the one the
 // focused pane shows or another one. Waits on state (the tile's xterm buffer), no fixed
@@ -17,7 +17,7 @@ const PROFILES = {
   phone: { viewport: { width: 390, height: 800 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
 };
 const tileText = (page, id) => page.evaluate((id) => {
-  const b = document.querySelector('webtmux-pip')._terms.get(id)?.term?.buffer?.active; let s = '';
+  const b = document.querySelector('tmuxtogo-pip')._terms.get(id)?.term?.buffer?.active; let s = '';
   if (b) for (let i = 0; i < b.length; i++) s += b.getLine(i)?.translateToString(true) || '';
   return s;
 }, id);
@@ -25,14 +25,14 @@ const tileText = (page, id) => page.evaluate((id) => {
 // its renderer while it thinks the terminal is out of the viewport, and then the buffer
 // keeps moving under a tile that looks frozen.
 const tileShown = (page, id, text) => page.evaluate(({ id, text }) => {
-  const pip = document.querySelector('webtmux-pip');
+  const pip = document.querySelector('tmuxtogo-pip');
   const rec = pip._terms.get(id);
   return !!rec && (rec.screen.querySelector('.xterm-rows')?.textContent || '').includes(text);
 }, { id, text });
 async function seen(page, id, text) {
   try {
     await page.waitForFunction(({ id, text }) => {
-      const rec = document.querySelector('webtmux-pip')._terms.get(id);
+      const rec = document.querySelector('tmuxtogo-pip')._terms.get(id);
       return !!rec && (rec.screen.querySelector('.xterm-rows')?.textContent || '').includes(text);
     }, { id, text }, { timeout: 12000, polling: 100 });
     return true;
@@ -41,7 +41,7 @@ async function seen(page, id, text) {
 async function seenBuffer(page, id, text) {
   try {
     await page.waitForFunction(({ id, text }) => {
-      const b = document.querySelector('webtmux-pip')._terms.get(id)?.term?.buffer?.active; let s = '';
+      const b = document.querySelector('tmuxtogo-pip')._terms.get(id)?.term?.buffer?.active; let s = '';
       if (b) for (let i = 0; i < b.length; i++) s += b.getLine(i)?.translateToString(true) || '';
       return s.includes(text);
     }, { id, text }, { timeout: 12000, polling: 100 });
@@ -62,7 +62,7 @@ async function seenBuffer(page, id, text) {
       for (const shown of ['pinned', 'other']) {
         T(`select-window -t ${shown === 'pinned' ? pinned : other}`);
         await page.evaluate(({ id, slot }) => {
-          const pip = document.querySelector('webtmux-pip');
+          const pip = document.querySelector('tmuxtogo-pip');
           for (const w of [...pip._wins]) pip.removeWindow(w.windowId);
           pip.addWindow(id, { index: 99, name: 'pinlive', session: 'dev' }, slot);
         }, { id: pinned, slot });
@@ -87,7 +87,7 @@ async function seenBuffer(page, id, text) {
     await page.goto('http://localhost:8090/', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.splitManager?.focusedUnit?.layout, null, { timeout: 15000 });
     await page.evaluate((id) => {
-      const pip = document.querySelector('webtmux-pip');
+      const pip = document.querySelector('tmuxtogo-pip');
       for (const w of [...pip._wins]) pip.removeWindow(w.windowId);
       pip.addWindow(id, { index: 99, name: 'pinlive', session: 'dev' });
     }, pinned);
@@ -125,14 +125,14 @@ async function seenBuffer(page, id, text) {
     await desk.goto('http://localhost:8090/', { waitUntil: 'domcontentloaded' });
     await desk.waitForFunction(() => window.splitManager?.focusedUnit?.layout, null, { timeout: 15000 });
     await desk.evaluate(({ a, b }) => {
-      const pip = document.querySelector('webtmux-pip');
+      const pip = document.querySelector('tmuxtogo-pip');
       for (const w of [...pip._wins]) pip.removeWindow(w.windowId);
       pip.addWindow(a, { index: 98, name: 'pinlive', session: 'dev' });
       pip.addWindow(b, { index: 99, name: 'pinother', session: 'dev' });
     }, { a: pinned, b: other });
     const both = async (label) => {
       for (const id of [pinned, other, third]) {
-        if (!(await desk.evaluate((id) => { const p = document.querySelector('webtmux-pip'); return p._has(id) && p._drawn; }, id))) continue;
+        if (!(await desk.evaluate((id) => { const p = document.querySelector('tmuxtogo-pip'); return p._has(id) && p._drawn; }, id))) continue;
         const mark = `LIVE${++n}z${Date.now() % 100000}`;
         T(`send-keys -t ${id} -l 'echo ${mark}'`);
         const ok = await seen(desk, id, mark);
@@ -146,13 +146,13 @@ async function seenBuffer(page, id, text) {
     await ph.waitForFunction(() => window.splitManager?.focusedUnit?.layout, null, { timeout: 15000 });
     await both('two clients: phone connected');
     const steps = [
-      ['phone hides the bar', (id) => { const p = document.querySelector('webtmux-pip'); p.setHidden(true); }],
-      ['phone shows the bar', () => { document.querySelector('webtmux-pip').setHidden(false); }],
-      ['phone unpins one', ({ b }) => { document.querySelector('webtmux-pip').removeWindow(b); }],
-      ['phone pins it again in a corner', ({ b }) => { document.querySelector('webtmux-pip').addWindow(b, { index: 99, name: 'pinother', session: 'dev' }, 'tl'); }],
-      ['phone moves it back to the bar', ({ b }) => { document.querySelector('webtmux-pip').setSlot(b, 'bar'); }],
-      ['phone pins a third window', ({ c }) => { document.querySelector('webtmux-pip').addWindow(c, { index: 100, name: 'pinthird', session: 'dev' }); }],
-      ['phone unpins all and pins one', ({ a, c }) => { const p = document.querySelector('webtmux-pip'); for (const w of [...p._wins]) p.removeWindow(w.windowId); p.addWindow(a, { index: 98, name: 'pinlive', session: 'dev' }); }],
+      ['phone hides the bar', (id) => { const p = document.querySelector('tmuxtogo-pip'); p.setHidden(true); }],
+      ['phone shows the bar', () => { document.querySelector('tmuxtogo-pip').setHidden(false); }],
+      ['phone unpins one', ({ b }) => { document.querySelector('tmuxtogo-pip').removeWindow(b); }],
+      ['phone pins it again in a corner', ({ b }) => { document.querySelector('tmuxtogo-pip').addWindow(b, { index: 99, name: 'pinother', session: 'dev' }, 'tl'); }],
+      ['phone moves it back to the bar', ({ b }) => { document.querySelector('tmuxtogo-pip').setSlot(b, 'bar'); }],
+      ['phone pins a third window', ({ c }) => { document.querySelector('tmuxtogo-pip').addWindow(c, { index: 100, name: 'pinthird', session: 'dev' }); }],
+      ['phone unpins all and pins one', ({ a, c }) => { const p = document.querySelector('tmuxtogo-pip'); for (const w of [...p._wins]) p.removeWindow(w.windowId); p.addWindow(a, { index: 98, name: 'pinlive', session: 'dev' }); }],
     ];
     for (const [label, fn] of steps) {
       await ph.evaluate(fn, { a: pinned, b: other, c: third });
@@ -172,7 +172,7 @@ async function seenBuffer(page, id, text) {
     await page.goto('http://localhost:8090/', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.splitManager?.focusedUnit?.layout, null, { timeout: 15000 });
     await page.evaluate((id) => {
-      const pip = document.querySelector('webtmux-pip');
+      const pip = document.querySelector('tmuxtogo-pip');
       for (const w of [...pip._wins]) pip.removeWindow(w.windowId);
       pip.addWindow(id, { index: 99, name: 'pinlive', session: 'dev' });
     }, pinned);
@@ -210,7 +210,7 @@ async function seenBuffer(page, id, text) {
     await page.goto('http://localhost:8090/', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.splitManager?.focusedUnit?.layout, null, { timeout: 15000 });
     await page.evaluate((id) => {
-      const pip = document.querySelector('webtmux-pip');
+      const pip = document.querySelector('tmuxtogo-pip');
       for (const w of [...pip._wins]) pip.removeWindow(w.windowId);
       pip.addWindow(id, { index: 99, name: 'pinlive', session: 'dev' });
     }, pinned);
@@ -221,7 +221,7 @@ async function seenBuffer(page, id, text) {
     };
     await typeAndSee3('wedge: before');
     await page.evaluate(() => {
-      const pip = document.querySelector('webtmux-pip');
+      const pip = document.querySelector('tmuxtogo-pip');
       const orig = pip._recrop.bind(pip);
       let left = 1;
       pip._recrop = (id) => { if (left-- > 0) throw new Error('crop failed (test)'); return orig(id); };
@@ -229,7 +229,7 @@ async function seenBuffer(page, id, text) {
     await typeAndSee3('wedge: after the crop step threw once');
     await typeAndSee3('wedge: and again');
     await page.evaluate((id) => {
-      const rec = document.querySelector('webtmux-pip')._terms.get(id);
+      const rec = document.querySelector('tmuxtogo-pip')._terms.get(id);
       rec.term.write('x', () => { throw new Error('stuck queue (test)'); });
     }, pinned);
     await typeAndSee3('wedge: after the write queue was left stuck');

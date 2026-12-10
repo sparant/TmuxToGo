@@ -57,7 +57,7 @@ async function main() {
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await sleep(4500);
   for (const n of tmux('list-buffers', '-F', '#{buffer_name}').split('\n').filter(Boolean)) tmux('delete-buffer', '-b', n);
-  for (const [i, t] of ['clip-one alpha', 'clip-two bravo', 'clip-three charlie'].entries()) tmux('set-buffer', '-b', `wt-clip-0${i + 1}`, '--', t);
+  for (const [i, t] of ['clip-one alpha', 'clip-two bravo', 'clip-three charlie'].entries()) tmux('set-buffer', '-b', `ttg-clip-0${i + 1}`, '--', t);
   await sleep(1500);
   const sb = (fn, arg) => page.evaluate(([f, a]) => { const n = window.splitManager.sidebar; return eval(f)(n, n.shadowRoot, a); }, [fn.toString(), arg]);
   await sb((n) => { n.collapsed = false; });
@@ -76,7 +76,7 @@ async function main() {
   const move = (p) => page.evaluate(({ x, y }) => window.__move(x, y), p);
   const stt = async () => { const s = await page.evaluate(() => {
     const m = window.splitManager; const rr = m.sidebar.shadowRoot;
-    const tip = rr.querySelector('.wt-tip');
+    const tip = rr.querySelector('.ttg-tip');
     const card = m._bufPreview?.el;
     const cr = card?.isConnected ? card.getBoundingClientRect() : null;
     const hit = cr ? [...rr.querySelectorAll('.buf[data-buf]')].map((e) => e.getBoundingClientRect())

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const src = readFileSync(new URL('../resources/js/components/mru-switcher.js', import.meta.url), 'utf8');
-const pure = src.slice(src.indexOf('export const VISIBLE'), src.indexOf('class WebtmuxMruSwitcher'));
+const pure = src.slice(src.indexOf('export const VISIBLE'), src.indexOf('class TmuxToGoMruSwitcher'));
 const { VISIBLE, windowStart } = await import('data:text/javascript,' + encodeURIComponent(pure));
 
 test('five boxes at a time', () => assert.equal(VISIBLE, 5));

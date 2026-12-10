@@ -2,9 +2,9 @@
 // app's `view` and sends intents, through the host bridge (resources/js/host-bridge.js,
 // view-apply.js, view-gate.js, view-feeds.js), in Chromium and WebKit.
 //
-// A fake native host (window.webkit.messageHandlers.webtmuxHost, recording every message) and
+// A fake native host (window.webkit.messageHandlers.tmuxToGoHost, recording every message) and
 // the closed phone's profile (recents only, all controls hosted, no region). The app's part is
-// played by this driver: `window.webtmuxHost.view(v)`.
+// played by this driver: `window.tmuxToGoHost.view(v)`.
 //   • hello lists the `view` feature; no state.viewRev before the first view;
 //   • a view puts up its panel (Exposé, then the Marks sidebar) and state.viewRev says its rev;
 //   • APPLY TWICE: the same view again leaves the page's digest (panel state and rectangles)
@@ -53,10 +53,10 @@ const panels = (shown = {}) => Object.fromEntries(PANELS.map((id) => [id, { show
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
 const msgs = (page) => page.evaluate(() => window.__hostMsgs || []);
 const lastState = async (page) => {
@@ -69,12 +69,12 @@ async function stateUntil(page, pred, ms = 5000) {
   while (Date.now() - t0 < ms) { s = await lastState(page); if (s && pred(s)) return s; await sleep(100); }
   return s;
 }
-const view = (page, v) => page.evaluate((v) => window.webtmuxHost.view(v), v);
+const view = (page, v) => page.evaluate((v) => window.tmuxToGoHost.view(v), v);
 // The page's panel state and where each panel is: what "the same DOM" means for a panel host.
 const digest = (page) => page.evaluate(() => {
   const m = window.splitManager;
   const box = (el) => { const r = el?.getBoundingClientRect?.(); return r && r.width > 0 ? [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] : null; };
-  const st = window.webtmuxHost.getState();
+  const st = window.tmuxToGoHost.getState();
   delete st.viewRev;
   return JSON.stringify({
     st: { exposeOpen: st.exposeOpen, workQueueOpen: st.workQueueOpen, lastUsedOpen: st.lastUsedOpen, sidebarOpen: st.sidebarOpen, sidebarSection: st.sidebarSection, panel: st.panel, previewHidden: st.previewHidden },
@@ -197,7 +197,7 @@ async function run(name, type, errors) {
   const win = tmux('new-window', '-d', '-P', '-F', '#{window_id}', '-t', 'dev:', '-n', 'viewlive', 'bash --norc');
   ({ ctx, page } = await newPage(browser, errors));
   await page.evaluate((id) => {
-    const pip = document.querySelector('webtmux-pip');
+    const pip = document.querySelector('tmuxtogo-pip');
     for (const w of [...pip._wins]) pip.removeWindow(w.windowId);
     pip.addWindow(id, { index: 99, name: 'viewlive', session: 'dev' });
   }, win);
@@ -207,7 +207,7 @@ async function run(name, type, errors) {
   const seen = async (text) => {
     try {
       await page.waitForFunction(({ id, text }) => {
-        const rec = document.querySelector('webtmux-pip')._terms.get(id);
+        const rec = document.querySelector('tmuxtogo-pip')._terms.get(id);
         return !!rec && (rec.screen.querySelector('.xterm-rows')?.textContent || '').includes(text);
       }, { id: win, text }, { timeout: 12000, polling: 100 });
       return true;
@@ -226,7 +226,7 @@ async function run(name, type, errors) {
   await typeSee('…after the view hid the pinned bar and a view showed it again');
   // The terminal replaced behind the tile's back (a remote pip push re-rendering the bar).
   const swapped = await page.evaluate((id) => {
-    const pip = document.querySelector('webtmux-pip');
+    const pip = document.querySelector('tmuxtogo-pip');
     const rec = pip._terms.get(id);
     if (!rec) return false;
     rec.screen.remove();          // the tile now holds no screen of this terminal
@@ -237,15 +237,15 @@ async function run(name, type, errors) {
   await typeSee('…after its terminal was replaced behind the tile and the view was resent');
   check(tag('(the terminal was there to replace)'), swapped === true);
   const builds = await page.evaluate((id) => {
-    const pip = document.querySelector('webtmux-pip');
+    const pip = document.querySelector('tmuxtogo-pip');
     const before = pip._terms.get(id);
     return { before: !!before };
   }, win);
   const same = await page.evaluate(async ({ id, v }) => {
-    const pip = document.querySelector('webtmux-pip');
+    const pip = document.querySelector('tmuxtogo-pip');
     const a = pip._terms.get(id);
-    window.webtmuxHost.view(v);
-    window.webtmuxHost.view(v);
+    window.tmuxToGoHost.view(v);
+    window.tmuxToGoHost.view(v);
     return pip._terms.get(id) === a;
   }, { id: win, v: { ...FEEDS, rev: 5 } });
   check(tag('applying the same view twice builds no terminal'), builds.before && same);
@@ -326,7 +326,7 @@ async function oneMessage(browser, tag, errors) {
 
   // CONTROL: the same change as two messages a frame apart is seen in between.
   await startProbe(page);
-  await page.evaluate((p) => window.webtmuxHost.setProfile(p), REGION);
+  await page.evaluate((p) => window.tmuxToGoHost.setProfile(p), REGION);
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   await view(page, { rev: 3, panels: panels({ windows: true }) });
   await stateUntil(page, (st) => st.viewRev === 3 && st.panel && st.panel !== 'none');

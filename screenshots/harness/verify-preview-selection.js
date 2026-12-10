@@ -36,7 +36,7 @@ function check(name, ok, detail = '') {
 
 const chord = (k) => page.keyboard.press(`Control+Alt+${k}`);
 
-const exposeOpen = () => page.evaluate(() => !!document.querySelector('webtmux-expose')?.open);
+const exposeOpen = () => page.evaluate(() => !!document.querySelector('tmuxtogo-expose')?.open);
 
 async function closeExpose() {
   for (let i = 0; i < 4; i++) {
@@ -73,7 +73,7 @@ async function goTo(name) {
 // blank cells — which is exactly the stale rectangle this driver exists to catch.
 const sel = () => page.evaluate(() => {
   const m = window.splitManager;
-  const u = m?.focusedUnit || window.webtmux;
+  const u = m?.focusedUnit || window.tmuxtogo;
   const t = u?.terminal;
   const layer = u?.terminalEl?.querySelector('.xterm-selection');
   return {
@@ -94,7 +94,7 @@ const idOf = (name) => page.evaluate((n) => {
 }, name);
 
 const tileBox = (windowId) => page.evaluate((id) => {
-  const root = document.querySelector('webtmux-pip')?.shadowRoot;
+  const root = document.querySelector('tmuxtogo-pip')?.shadowRoot;
   const t = id ? root?.querySelector(`.ptile[data-window="${id}"]`) : root?.querySelector('.ptile');
   if (!t) return null;
   const r = t.getBoundingClientRect();
@@ -104,7 +104,7 @@ const tileBox = (windowId) => page.evaluate((id) => {
 async function screenGeom() {
   const box = await page.locator('.xterm-screen').first().boundingBox();
   const dims = await page.evaluate(() => {
-    const t = (window.splitManager?.focusedUnit || window.webtmux).terminal;
+    const t = (window.splitManager?.focusedUnit || window.tmuxtogo).terminal;
     return { rows: t.rows, cols: t.cols };
   });
   return { box, cellH: box.height / dims.rows, cellW: box.width / dims.cols };
@@ -159,14 +159,14 @@ async function main() {
   tmux('new-window', '-t', 'dev', '-n', 'claude', '/src/screenshots/harness/fake-tui.sh 1003 inplace');
   await sleep(2500);
 
-  // A previous run's preview rides the shared @wt_state blob, so start from empty.
+  // A previous run's preview rides the shared @ttg_state blob, so start from empty.
   // The sidebar defaults to a right-edge hover overlay and would sit ON TOP of a
   // right-docked bar, eating every hover.
   await page.evaluate(() => {
     const m = window.splitManager;
     for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id);
     m.pip.setHidden(false);
-    for (const sb of document.querySelectorAll('webtmux-sidebar')) { sb.collapsed = true; sb.overlay = true; }
+    for (const sb of document.querySelectorAll('tmuxtogo-sidebar')) { sb.collapsed = true; sb.overlay = true; }
   });
   await sleep(600);
 
@@ -177,7 +177,7 @@ async function main() {
   await goTo('server');
   await chord('i');
   await sleep(600);
-  await page.evaluate(() => document.querySelector('webtmux-pip')?.setEdge?.('right'));
+  await page.evaluate(() => document.querySelector('tmuxtogo-pip')?.setEdge?.('right'));
   await sleep(800);
 
   await goTo('claude');
@@ -186,7 +186,7 @@ async function main() {
   const testsId = await idOf('tests');
   const claudeId = await idOf('claude');
   const pip = await page.evaluate(() => {
-    const el = document.querySelector('webtmux-pip');
+    const el = document.querySelector('tmuxtogo-pip');
     return {
       mode: el?.mode, edge: el?.edge, wins: el?.windowIds?.(),
       // ⌃⌥I puts a window in the BAR whatever the count, so both of these are bar tiles.

@@ -8,9 +8,9 @@ import (
 
 	cli "github.com/urfave/cli/v3"
 
-	"webtmux/backend/localcommand"
-	"webtmux/server"
-	"webtmux/utils"
+	"tmuxtogo/backend/localcommand"
+	"tmuxtogo/server"
+	"tmuxtogo/utils"
 )
 
 // run parses argv through the real root command and returns what the Action
@@ -38,13 +38,13 @@ func run(t *testing.T, argv ...string) (*server.Options, *localcommand.Options, 
 	cmd.Writer = io.Discard
 	cmd.ErrWriter = io.Discard
 
-	err = cmd.Run(context.Background(), append([]string{"webtmux"}, argv...))
+	err = cmd.Run(context.Background(), append([]string{"tmuxtogo"}, argv...))
 	return appOptions, backendOptions, passthrough, err
 }
 
 // The regression this file exists for. urfave/cli v3 parses flags anywhere on
 // the command line by default, where v2 stopped at the first positional
-// argument. Under v3's default, tmux's own -A is read as a webtmux flag and the
+// argument. Under v3's default, tmux's own -A is read as a tmuxtogo flag and the
 // program refuses to start with "flag provided but not defined: -A" — which is
 // the single most common way anyone runs this program.
 func TestFlagsAfterTheCommandAreNotOurs(t *testing.T) {
@@ -66,7 +66,7 @@ func TestFlagsAfterTheCommandAreNotOurs(t *testing.T) {
 }
 
 // A wrapped command may use a flag we also define; it must still reach the
-// command rather than being consumed by webtmux.
+// command rather than being consumed by tmuxtogo.
 func TestACollidingFlagAfterTheCommandGoesToTheCommand(t *testing.T) {
 	appOptions, _, args, err := run(t, "-p", "8899", "some-tool", "-p", "1234", "--timeout", "5")
 	if err != nil {
@@ -79,7 +79,7 @@ func TestACollidingFlagAfterTheCommandGoesToTheCommand(t *testing.T) {
 		t.Errorf("Port = %q — the command's own -p overwrote ours", appOptions.Port)
 	}
 	if appOptions.Timeout != 0 {
-		t.Errorf("Timeout = %d, want the default — the command's --timeout was consumed by webtmux", appOptions.Timeout)
+		t.Errorf("Timeout = %d, want the default — the command's --timeout was consumed by tmuxtogo", appOptions.Timeout)
 	}
 }
 
@@ -108,7 +108,7 @@ func TestDefaultsAndBackendFlags(t *testing.T) {
 	}
 }
 
-// --version keeps "webtmux version <v>" as its first line — older launchers and
+// --version keeps "tmuxtogo version <v>" as its first line — older launchers and
 // the release script read only that — and adds the build chip's two stamps.
 func TestVersionPrintsCommitAndBuildTime(t *testing.T) {
 	savedCommit, savedTime, savedVersion := server.BuildCommit, server.BuildTime, Version
@@ -121,10 +121,10 @@ func TestVersionPrintsCommitAndBuildTime(t *testing.T) {
 	}
 	var out strings.Builder
 	cmd.Writer = &out
-	if err := cmd.Run(context.Background(), []string{"webtmux", "--version"}); err != nil {
+	if err := cmd.Run(context.Background(), []string{"tmuxtogo", "--version"}); err != nil {
 		t.Fatal(err)
 	}
-	want := "webtmux version local\ncommit c4a9ae0\nbuilt 2026-10-21_07:00:00\n"
+	want := "tmuxtogo version local\ncommit c4a9ae0\nbuilt 2026-10-21_07:00:00\n"
 	if out.String() != want {
 		t.Errorf("--version printed %q, want %q", out.String(), want)
 	}

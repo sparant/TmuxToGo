@@ -7,7 +7,7 @@ Build, test, project layout and the tech stack.
 ```
 Browser                              Go Backend
 +------------------+                +------------------+
-| xterm.js         |<--WebSocket-->| webtmux server   |<--PTY--> tmux
+| xterm.js         |<--WebSocket-->| tmuxtogo server   |<--PTY--> tmux
 | Lit.js Sidebar   |   (extended)  | tmux controller  |
 | Touch Controls   |               |                  |
 +------------------+                +------------------+
@@ -19,8 +19,8 @@ Protocols: [WebSocket](reference/websocket-protocol.md), [launcher socket](refer
 
 ```bash
 # Clone the repository
-git clone https://github.com/sparant/webtmux.git
-cd webtmux
+git clone https://github.com/sparant/tmuxtogo.git
+cd tmuxtogo
 
 # Build for current platform
 make build
@@ -30,16 +30,16 @@ make cross-compile
 ```
 
 **No Go toolchain?** `make docker-artifact` builds in a pinned container instead
-and writes `builds/webtmux-<os>-<arch>`:
+and writes `builds/tmuxtogo-<os>-<arch>`:
 
 ```bash
-make docker-artifact                             # -> builds/webtmux-linux-amd64
-make docker-artifact DOCKER_PLATFORM=linux/arm64 # -> builds/webtmux-linux-arm64
+make docker-artifact                             # -> builds/tmuxtogo-linux-amd64
+make docker-artifact DOCKER_PLATFORM=linux/arm64 # -> builds/tmuxtogo-linux-arm64
 ```
 
 The repo's `Dockerfile` is that build (`--target artifact`); it exports the binary
 as a file rather than an image, so there is nothing to tag or clean up. It is also
-the supported way to consume webtmux from another repo's image build: build the
+the supported way to consume tmuxtogo from another repo's image build: build the
 artifact, then `COPY` it in — the binary is `CGO_ENABLED=0` static with embedded
 assets, so it needs nothing from the builder image at runtime.
 
@@ -48,7 +48,7 @@ assets, so it needs nothing from the builder image at runtime.
 From v0.1.1, a released binary can be re-derived from its source by anyone:
 
 ```bash
-make release-from-commit REF=v0.1.1   # -> builds/webtmux-* + SHA256SUMS
+make release-from-commit REF=v0.1.1   # -> builds/tmuxtogo-* + SHA256SUMS
 ```
 
 Compare the result against the release's published `SHA256SUMS` — they match, on
@@ -90,19 +90,19 @@ needed:
 
 ```bash
 make cross-compile
-export WEBTMUX_LAUNCH_SOURCE=$PWD/builds
-webtmux-launch testbox            # deploys what you just compiled
+export TMUXTOGO_LAUNCH_SOURCE=$PWD/builds
+tmuxtogo-launch testbox            # deploys what you just compiled
 ```
 
 Or bake it in and skip the export entirely:
 
 ```bash
 make cross-compile
-make launcher-dev && ./builds/webtmux-launch testbox
+make launcher-dev && ./builds/tmuxtogo-launch testbox
 ```
 
-Precedence, highest first: `--webtmux-binary <file>` › `--webtmux-source <dir>` ›
-`$WEBTMUX_LAUNCH_SOURCE` › the `make launcher-dev` default › the GitHub release.
+Precedence, highest first: `--tmuxtogo-binary <file>` › `--tmuxtogo-source <dir>` ›
+`$TMUXTOGO_LAUNCH_SOURCE` › the `make launcher-dev` default › the GitHub release.
 An invalid configured directory is a **hard error**, never a fallback to
 downloading. Each run prints the source, its sha and the build's age — check that
 line when a fix "doesn't take" (you may have forgotten `make cross-compile`).
@@ -112,14 +112,14 @@ truncated read but is **not** an authenticity check like a release's
 `SHA256SUMS`. That's why a local source must be configured explicitly and is
 never auto-detected.
 
-The end-to-end suite (`make -C webtmux-launch e2e`) stands up a throwaway
+The end-to-end suite (`make -C tmuxtogo-launch e2e`) stands up a throwaway
 sshd+tmux container and tests probe, deploy, tunnel, adopt, split-view,
 durability and reconnect against it, offline.
 
 ## Project Structure
 
 ```
-webtmux/
+tmuxtogo/
 ├── main.go                 # CLI entry point
 ├── server/                 # HTTP server & WebSocket handlers
 ├── webtty/                 # WebTTY protocol implementation
@@ -127,7 +127,7 @@ webtmux/
 ├── backend/localcommand/   # PTY backend
 ├── bindata/static/         # Embedded web assets
 │   ├── js/
-│   │   ├── webtmux.js      # Main frontend
+│   │   ├── tmuxtogo.js      # Main frontend
 │   │   └── components/     # Lit.js web components
 │   └── index.html
 └── resources/              # Source assets (for development)
@@ -162,4 +162,4 @@ make verify-assets
 
 - **Backend**: Go, gorilla/websocket
 - **Frontend**: xterm.js 6.0 (`@xterm/xterm@6.0.0`, with `addon-fit@0.11.0`,
-  `addon-webgl@0.19.0`, `addon-unicode11@0.9.0`), Lit.js, Tailwind CSS (built ahead of time by `scripts/vendor-libs.sh`; webtmux loads no libraries from the network)
+  `addon-webgl@0.19.0`, `addon-unicode11@0.9.0`), Lit.js, Tailwind CSS (built ahead of time by `scripts/vendor-libs.sh`; tmuxtogo loads no libraries from the network)

@@ -6,7 +6,7 @@
 // THE LIST IS THE ⌃⌥L / ⌘⌥L SWITCHER'S. SplitManager.mruWalkOrder() is the one place
 // that order is built (navigateMru walks it, the switcher bar draws it): the server's
 // window directory ranked by access recency (captureCache.accessed, the shared
-// @wt_state recency), never-visited windows after in (session, index) order, a linked
+// @ttg_state recency), never-visited windows after in (session, index) order, a linked
 // window once, with the focused view's window pinned first. The switcher also visits
 // readers (captures: a pane's scroll buffer read into a view) and marks. Captures are
 // tiles here too (item 181: "the captures never show up in the list"), drawn from the

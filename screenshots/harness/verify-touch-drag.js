@@ -43,8 +43,8 @@ function check(name, ok, detail = '') {
 const Z = { top: 0, right: 0, bottom: 0, left: 0 };
 const base = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], hostInput: true, insets: Z, sidebar: 'floating' };
 const fakeHost = (profile) => {
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: () => {} } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: () => {} } } };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 const counter = () => {
   window.__drags = 0;
@@ -105,7 +105,7 @@ const order = () => tmux('list-windows', '-t', 'dev', '-F', '#{window_id}').trim
 async function openSidebar(page) {
   await page.evaluate(() => {
     const m = window.splitManager;
-    if (m.sidebar.collapsed) { if (window.webtmuxHost) window.webtmuxHost.command('toggleSidebar'); else m.sidebar.collapsed = false; }
+    if (m.sidebar.collapsed) { if (window.tmuxToGoHost) window.tmuxToGoHost.command('toggleSidebar'); else m.sidebar.collapsed = false; }
   });
   await sleep(800);
 }
@@ -118,7 +118,7 @@ async function arm(page, cdp, sel) {
   // the hover that arms it and shows its grip (tap-hover.js, fd590c2).
   await hold(cdp, { x: p.left + 20, y: p.y });
   await sleep(350);
-  return box(page, 'sidebar', `${sel} .wt-grip`);
+  return box(page, 'sidebar', `${sel} .ttg-grip`);
 }
 
 async function sidebarPart(browser) {
@@ -248,7 +248,7 @@ async function stripPart(browser) {
     const r = el.getBoundingClientRect();
     return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
   }, id);
-  const gripBox = () => box(page, 'toolbar', '.rtab .wt-grip');
+  const gripBox = () => box(page, 'toolbar', '.rtab .ttg-grip');
   // 6. reorder.
   let before = await ids();
   const A = before[1];
@@ -301,8 +301,8 @@ async function pinnedPart(browser) {
   await sleep(1500);
   const bar = () => page.evaluate(() => [...window.splitManager.pip.shadowRoot.querySelectorAll('.bar .tg-cell .ptile')].sort((a, b) => Number(a.dataset.at) - Number(b.dataset.at)).map((t) => t.dataset.window));
   const before = await bar();
-  if (process.env.DEBUG) console.log('DEBUG tiles', JSON.stringify(await page.evaluate(() => [...window.splitManager.pip.shadowRoot.querySelectorAll('.bar .tg-cell .ptile')].sort((a, b) => Number(a.dataset.at) - Number(b.dataset.at)).map((t) => { const r = t.getBoundingClientRect(); const g = t.querySelector('.wt-grip')?.getBoundingClientRect(); return [t.dataset.window, Math.round(r.left), Math.round(r.right), Math.round(r.top), g && Math.round(g.left), g && Math.round(g.top)]; }).concat([window.splitManager.pip.edge]))));
-  const g1 = await box(page, 'pip', `.ptile[data-window="${before[0]}"] .wt-grip`);
+  if (process.env.DEBUG) console.log('DEBUG tiles', JSON.stringify(await page.evaluate(() => [...window.splitManager.pip.shadowRoot.querySelectorAll('.bar .tg-cell .ptile')].sort((a, b) => Number(a.dataset.at) - Number(b.dataset.at)).map((t) => { const r = t.getBoundingClientRect(); const g = t.querySelector('.ttg-grip')?.getBoundingClientRect(); return [t.dataset.window, Math.round(r.left), Math.round(r.right), Math.round(r.top), g && Math.round(g.left), g && Math.round(g.top)]; }).concat([window.splitManager.pip.edge]))));
+  const g1 = await box(page, 'pip', `.ptile[data-window="${before[0]}"] .ttg-grip`);
   const t2 = await box(page, 'pip', `.ptile[data-window="${before[1]}"]`);
   check(`${label}: each tile shows a grip`, !!g1 && g1.w >= 36, JSON.stringify(g1));
   // The second tile may be past the screen's edge (the bar scrolls): hold the drag at
@@ -317,7 +317,7 @@ async function pinnedPart(browser) {
   const fid = before[1];
   await page.evaluate((id) => window.splitManager.pip.setSlot(id, 'tr'), fid);
   await sleep(1200);
-  const gc = await box(page, 'pip', `.pipbox .ptile[data-window="${fid}"] .wt-grip`);
+  const gc = await box(page, 'pip', `.pipbox .ptile[data-window="${fid}"] .ttg-grip`);
   const barBox = await page.evaluate(() => { const b = window.splitManager.pip.shadowRoot.querySelector('.bar .tg-scroller').getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; });
   if (gc) await drag(cdp, { x: gc.x, y: gc.y }, barBox, { hold: 300 });
   await sleep(1200);

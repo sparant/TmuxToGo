@@ -24,8 +24,8 @@ function check(name, ok, detail = '') {
 setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 300000).unref();
 
 const fakeHost = () => {
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: () => {} } } };
-  window.__webtmuxHostInit = { v: 2, profile: { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'],
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: () => {} } } };
+  window.__tmuxToGoHostInit = { v: 2, profile: { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'],
     insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null } };
 };
 const probe = (page) => page.evaluate(() => {
@@ -49,7 +49,7 @@ async function assertClean(page, label) {
   if (process.env.BREAK === '1') {
     await ctx.route('**/', async (route) => {
       const res = await route.fetch(); let body = await res.text();
-      body = body.replace('/*wt-no-hshift*/', '/*off*/');
+      body = body.replace('/*ttg-no-hshift*/', '/*off*/');
       await route.fulfill({ response: res, body });
     });
   }

@@ -46,9 +46,9 @@ const state = (id) => mgr((m, wid) => {
     held: !!u?.region.classList.contains('previewing'),
     frame: frame ? { color: frame.borderTopColor, anim: frame.animationName } : null,
     outline: u ? getComputedStyle(u.region).outlineStyle : '',
-    tab: marks(tab, 'wt-preview-glow'),
-    row: marks(row, 'wt-preview-glow'),
-    tile: marks(tile, 'wt-preview-glow-ring'),
+    tab: marks(tab, 'ttg-preview-glow'),
+    row: marks(row, 'ttg-preview-glow'),
+    tile: marks(tile, 'ttg-preview-glow-ring'),
   };
 }, id);
 
@@ -72,9 +72,9 @@ async function pointAway() {
 }
 
 // Each running glow animation's position in its cycle, and where it is drawn.
-const beats = () => page.evaluate(() => [document, ...['webtmux-toolbar', 'webtmux-sidebar', 'webtmux-pip']
+const beats = () => page.evaluate(() => [document, ...['tmuxtogo-toolbar', 'tmuxtogo-sidebar', 'tmuxtogo-pip']
   .map((t) => document.querySelector(t).shadowRoot)].flatMap((r) => r.getAnimations())
-  .filter((a) => ['holds-hovered-throb', 'wt-preview-throb', 'wt-preview-throb-ring'].includes(a.animationName))
+  .filter((a) => ['holds-hovered-throb', 'ttg-preview-throb', 'ttg-preview-throb-ring'].includes(a.animationName))
   .map((a) => ({
     name: a.animationName,
     on: (a.effect?.target?.tagName || '').toLowerCase() + (a.effect?.pseudoElement || ''),
@@ -139,11 +139,11 @@ async function main() {
   check('setup: row and tile for "build" are on screen', !!(s.row && s.tile), JSON.stringify(s));
 
   // 1. recents tab
-  const tabIdx = await page.evaluate((name) => [...document.querySelector('webtmux-toolbar').shadowRoot.querySelectorAll('.tab')]
+  const tabIdx = await page.evaluate((name) => [...document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelectorAll('.tab')]
     .findIndex((t) => t.querySelector('.wname')?.textContent.trim() === name), 'server');
-  await pointAt('webtmux-toolbar', `.tab:nth-child(${tabIdx + 1})`).catch(async () => {
+  await pointAt('tmuxtogo-toolbar', `.tab:nth-child(${tabIdx + 1})`).catch(async () => {
     const c = await page.evaluate((i) => {
-      const r = document.querySelector('webtmux-toolbar').shadowRoot.querySelectorAll('.tab')[i].getBoundingClientRect();
+      const r = document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelectorAll('.tab')[i].getBoundingClientRect();
       return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
     }, tabIdx);
     await page.mouse.move(c.x, c.y, { steps: 4 });
@@ -152,9 +152,9 @@ async function main() {
   s = await state(S);
   check('recents tab: the preview is up, from the strip', s.preview === S && s.source === 'recents' && s.held, JSON.stringify(s));
   // The frame is the highlight cyan, or whatever the active theme maps it to
-  // (term-theme.js CHROME: --wt-c-4fd6ff).
+  // (term-theme.js CHROME: --ttg-c-4fd6ff).
   const frameColor = await page.evaluate(() => {
-    const v = getComputedStyle(document.documentElement).getPropertyValue('--wt-c-4fd6ff').trim() || '#4fd6ff';
+    const v = getComputedStyle(document.documentElement).getPropertyValue('--ttg-c-4fd6ff').trim() || '#4fd6ff';
     const n = parseInt(v.slice(1), 16);
     return `rgb(${n >> 16}, ${(n >> 8) & 255}, ${n & 255})`;
   });
@@ -169,22 +169,22 @@ async function main() {
   await pointAway();
 
   // 2. sidebar rows
-  await pointAt('webtmux-sidebar', `.window-tab[data-win="${S}"]`);
+  await pointAt('tmuxtogo-sidebar', `.window-tab[data-win="${S}"]`);
   s = await state(S);
   check('sidebar row: the preview is up, from the sidebar', s.preview === S && s.source === 'sidebar' && s.held, JSON.stringify(s));
   check('…the row is the cursor, not glowing', s.row.cursor && !s.row.glow, JSON.stringify(s.row));
   check('…the recents tab glows', s.tab.glow && !s.tab.cursor, JSON.stringify(s.tab));
   await pointAway();
-  await pointAt('webtmux-sidebar', `.window-tab[data-win="${B}"]`);
+  await pointAt('tmuxtogo-sidebar', `.window-tab[data-win="${B}"]`);
   s = await state(B);
   check('sidebar row for a window in the bar: its tile glows', s.preview === B && s.tile.glow && !s.row.glow, JSON.stringify(s));
   await sleep(700);
   await checkBeat('sidebar row → tile ring', 2);
-  check('…the tile ring is one of them', (await beats()).some((x) => x.name === 'wt-preview-throb-ring'), JSON.stringify(await beats()));
+  check('…the tile ring is one of them', (await beats()).some((x) => x.name === 'ttg-preview-throb-ring'), JSON.stringify(await beats()));
   await pointAway();
 
   // 3. tile
-  await pointAt('webtmux-pip', `.ptile[data-window="${B}"]`);
+  await pointAt('tmuxtogo-pip', `.ptile[data-window="${B}"]`);
   s = await state(B);
   check('tile: the preview is up, from the tile', s.preview === B && s.source === 'tile', JSON.stringify(s));
   check('…the tile does not glow', !s.tile.glow, JSON.stringify(s.tile));

@@ -49,7 +49,7 @@ const (
 	TmuxSaveResult = 'C'
 	// Answer to a TmuxSaveInfoRequest: the SaveEnv for one window (JSON) — which
 	// directory a relative save resolves against, whether the pane's own directory
-	// is visible to webtmux at all, and whether webtmux is containerized. Shown in
+	// is visible to tmuxtogo at all, and whether tmuxtogo is containerized. Shown in
 	// the save dropdown BEFORE a save, so a surprising destination is never a
 	// surprise. See webtty/savepath.go.
 	TmuxSaveInfo = 'D'
@@ -169,10 +169,10 @@ const (
 	// resolve against the pane's own working directory.
 	TmuxSavePaneFile = 'O'
 	// Persist the shared UI visual-state blob into the tmux SERVER-global option
-	// @wt_state (payload: the raw JSON blob; with "casBase" it is applied only to that
+	// @ttg_state (payload: the raw JSON blob; with "casBase" it is applied only to that
 	// rev and answered, statewrite.go). It round-trips back to every client on
 	// the next TmuxLayoutUpdate (Layout.State), so the visual state is shared across
-	// clients and survives reconnect / webtmux restart. See StateStore on the client.
+	// clients and survives reconnect / tmuxtogo restart. See StateStore on the client.
 	TmuxSetState = 'P'
 	// Force tmux to fully redraw THIS pane's client (no payload). The browser paints
 	// hover previews by blitting another window's cached capture straight into a
@@ -215,7 +215,7 @@ const (
 	TmuxSettingsAction = 'W'
 	// Replace a session's NEW-WINDOW MENU — the ordered list of commands its "+"
 	// buttons offer (payload: "<session>\x00<json array>"; an empty array, or an
-	// empty second half, clears it). Stored in the session's @wt_newcmds user
+	// empty second half, clears it). Stored in the session's @ttg_newcmds user
 	// option and echoed back on every layout push as Session.NewCmds.
 	//
 	// NUL-separated rather than space-separated because the first half is
@@ -266,12 +266,12 @@ const (
 	// "delete","name":"…","data":"<base64>"}). Answered by TmuxBuffers.
 	TmuxBufferAction = 'e'
 	// Change the scrollback marks (payload JSON: {"put":[{mark…}],"remove":["id",…]}).
-	// A PATCH applied to the tmux option @webtmux-marks (pkg/tmux/marks.go); the
+	// A PATCH applied to the tmux option @tmuxtogo-marks (pkg/tmux/marks.go); the
 	// result reaches every client on the layout push (Layout.Marks).
 	TmuxMarksAction = 'f'
 	// Persist the common UI blob shared by every view profile (save directory,
 	// session order, profile list) into the tmux SERVER-global option
-	// @wt_common_state (payload: the raw JSON blob, 16 KB cap). It comes back to
+	// @ttg_common_state (payload: the raw JSON blob, 16 KB cap). It comes back to
 	// every client on the layout push (Layout.Common).
 	TmuxSetCommonState = 'g'
 	// A finger tapped the pane while it is in copy mode (payload: "<col>,<row>",
@@ -281,7 +281,7 @@ const (
 	// Replace THIS SERVER's app-recognition rules (payload: a JSON array of
 	// {"match","key","label"}; 16 KB cap). Validated (a bad regular expression or key
 	// is refused with the reason, as a TmuxError); written to the rules file and to the
-	// tmux option @wt_app_rules, which is only its live copy. See pkg/tmux/apprules.go.
+	// tmux option @ttg_app_rules, which is only its live copy. See pkg/tmux/apprules.go.
 	TmuxSetAppRules = 'i'
 	// Give THIS CONNECTION the app layer of recognition rules (same payload). Held in
 	// memory, written nowhere: the connected app's own rules, tried after the server's.
@@ -297,12 +297,12 @@ const (
 	TmuxAppTraceRequest = 'l'
 	// Replace THIS SERVER's applications and the app's groups (payload JSON: {"groups":[…],
 	// "applications":[…]}; 64 KB cap). A write: the sequences file's "applications",
-	// "seqGroups" and the "appRules" mirror, and @wt_app_rules; every client sees it on the
+	// "seqGroups" and the "appRules" mirror, and @ttg_app_rules; every client sees it on the
 	// layout push (layout.sequenceGroups). See pkg/tmux/applications.go.
 	TmuxSetSequenceGroups = 'm'
 	// Replace the services list (item 106, payload: a JSON array of
 	// {"name","port","path"}, validated here) in the tmux SERVER-global option
-	// @wt_services. The launcher reads it over SSH and forwards each port; the
+	// @ttg_services. The launcher reads it over SSH and forwards each port; the
 	// page's Services group is the editor. Needs write access.
 	TmuxSetServices = 'n'
 	// Change single things of THIS SERVER's applications (payload JSON: {"edits":[…]};

@@ -1,7 +1,7 @@
 // Verification driver: the recents strip in the native app's closed screen (2026-11-16:
 // "only ever showing one entry … the recents bar should be touch scrollable").
 //
-// A fake native host (window.webkit.messageHandlers.webtmuxHost, installed before the
+// A fake native host (window.webkit.messageHandlers.tmuxToGoHost, installed before the
 // page loads) with the iPhone app's closed-portrait profile — the recents toolbar, all
 // four controls drawn by the app in its side bar, the floating sidebar, hostInput — at
 // 382×678 (the page's width beside the side bar) and 466×678, touch:
@@ -45,7 +45,7 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 60
 
 const ALL = ['status', 'tools', 'mode', 'sidebar'];
 const Z = { top: 0, right: 0, bottom: 0, left: 0 };
-// The app's closed-portrait profile (webtmux-ios LayoutState: mode .closed, the side
+// The app's closed-portrait profile (tmuxtogo-ios LayoutState: mode .closed, the side
 // placement — the bar is outside the page, so no inset).
 const CLOSED = { toolbar: 'recents', hostControls: ALL, sidebar: 'floating', hostInput: true, insets: Z, panelRegion: null, hinge: null };
 // Flat, landscape: the bar is there too, so still the recents toolbar.
@@ -59,10 +59,10 @@ const SPLIT = {
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 const CUTS = {
@@ -159,7 +159,7 @@ async function touchTap(cdp, at, ms = 50) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
 
-const setProfile = (page, p) => page.evaluate((p) => window.webtmuxHost.setProfile(p), p);
+const setProfile = (page, p) => page.evaluate((p) => window.tmuxToGoHost.setProfile(p), p);
 
 // A clean strip, the cap at its default, then a reload: the connect under test.
 async function cleanReload(page) {

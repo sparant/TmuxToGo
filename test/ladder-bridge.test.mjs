@@ -23,7 +23,7 @@ test('hello carries the run id, the bridge version and one doc id per page', () 
   b.hello('r2');
   assert.equal(r.m[0].type, 'helloResult');
   assert.equal(r.m[0].runId, 'r1');
-  assert.equal(r.m[0].webtmux, true);
+  assert.equal(r.m[0].tmuxtogo, true);
   assert.equal(r.m[0].driven, true);
   assert.equal(r.m[0].sockets, 2);
   assert.equal(r.m[1].runId, 'r2');

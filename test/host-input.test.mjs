@@ -220,18 +220,18 @@ test('the inputTarget rule: a field wins, else the terminal side when there is a
 
 test('the keyboard inside the sidebar (browse, type-ahead filter) is a field too', () => {
   const row = el('DIV');
-  assert.equal(inputTargetOf({ activeElement: row, hosts: ['WEBTMUX-SIDEBAR'], hasView: true }), 'field');
-  assert.equal(inputTargetOf({ activeElement: row, hosts: ['WEBTMUX-SIDEBAR', 'WEBTMUX-COPY-SIDEBAR'], hasView: true }), 'field');
-  assert.equal(inputTargetOf({ activeElement: el('WEBTMUX-SIDEBAR'), hasView: true }), 'field');
-  assert.equal(inputTargetOf({ activeElement: el('BUTTON'), hosts: ['WEBTMUX-TOOLBAR'], hasView: true }), 'terminal');
+  assert.equal(inputTargetOf({ activeElement: row, hosts: ['TMUXTOGO-SIDEBAR'], hasView: true }), 'field');
+  assert.equal(inputTargetOf({ activeElement: row, hosts: ['TMUXTOGO-SIDEBAR', 'TMUXTOGO-COPY-SIDEBAR'], hasView: true }), 'field');
+  assert.equal(inputTargetOf({ activeElement: el('TMUXTOGO-SIDEBAR'), hasView: true }), 'field');
+  assert.equal(inputTargetOf({ activeElement: el('BUTTON'), hosts: ['TMUXTOGO-TOOLBAR'], hasView: true }), 'terminal');
   const inner = el('DIV');
-  const sb = el('WEBTMUX-SIDEBAR', { shadowRoot: { activeElement: inner } });
-  assert.deepEqual(deepFocus({ activeElement: sb }), { el: inner, hosts: ['WEBTMUX-SIDEBAR'] });
+  const sb = el('TMUXTOGO-SIDEBAR', { shadowRoot: { activeElement: inner } });
+  assert.deepEqual(deepFocus({ activeElement: sb }), { el: inner, hosts: ['TMUXTOGO-SIDEBAR'] });
 });
 
 test('the focused element is found through shadow roots', () => {
   const inner = el('INPUT');
-  const host = el('WEBTMUX-TOOLBAR', { shadowRoot: { activeElement: inner } });
+  const host = el('TMUXTOGO-TOOLBAR', { shadowRoot: { activeElement: inner } });
   assert.equal(deepActiveElement({ activeElement: host }), inner);
   assert.equal(deepActiveElement({ activeElement: el('BODY') }).tagName, 'BODY');
   assert.equal(deepActiveElement(null), null);
@@ -573,8 +573,8 @@ test("Exposé's hosted filter field is a field; its Show menu and its tiles are 
   // key-taking panel: its Show <select> or a tapped tile must leave the keyboard with
   // the host ('terminal').
   const filter = el('INPUT', { attrs: { type: 'search' }, type: 'search' });
-  assert.equal(inputTargetOf({ activeElement: filter, hosts: ['WEBTMUX-EXPOSE'], hasView: true }), 'field');
-  assert.equal(inputTargetOf({ activeElement: el('SELECT'), hosts: ['WEBTMUX-EXPOSE'], hasView: true }), 'terminal');
-  assert.equal(inputTargetOf({ activeElement: el('WEBTMUX-EXPOSE'), hasView: true }), 'terminal');
-  assert.equal(KEY_PANELS.includes('WEBTMUX-EXPOSE'), false);
+  assert.equal(inputTargetOf({ activeElement: filter, hosts: ['TMUXTOGO-EXPOSE'], hasView: true }), 'field');
+  assert.equal(inputTargetOf({ activeElement: el('SELECT'), hosts: ['TMUXTOGO-EXPOSE'], hasView: true }), 'terminal');
+  assert.equal(inputTargetOf({ activeElement: el('TMUXTOGO-EXPOSE'), hasView: true }), 'terminal');
+  assert.equal(KEY_PANELS.includes('TMUXTOGO-EXPOSE'), false);
 });

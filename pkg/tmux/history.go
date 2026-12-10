@@ -44,7 +44,7 @@ import (
 // captured whole and replayed into its replacement, so a resize keeps every line
 // and its colours — see launchCommand. It goes through a tmux BUFFER rather than
 // a temp file on purpose: the buffer lives in the tmux server, so the text never
-// has to cross a filesystem that webtmux and tmux might not share (the
+// has to cross a filesystem that tmuxtogo and tmux might not share (the
 // containerized deployment savepath.go exists for).
 
 // The bounds a requested limit must fall in. Zero is meaningful to tmux (keep no
@@ -207,7 +207,7 @@ func panePaths(run tmuxRunner, windowID string) map[string]string {
 //   - tmux reports the value in its DISPLAY form — wrapped in quotes, with inner
 //     quotes escaped. Handing that to a shell would try to run a command whose
 //     name is the whole quoted string. unquoteStartCommand puts it back.
-//   - a pane that webtmux itself rebuilt was launched with the replay prefix in
+//   - a pane that tmuxtogo itself rebuilt was launched with the replay prefix in
 //     front of its real command (see launchCommand), so that is stripped. Without
 //     it every rebuild would nest one more prefix inside the last one.
 func paneStartCommands(run tmuxRunner, windowID string) map[string]string {
@@ -448,7 +448,7 @@ func (c *Controller) SetDefaultHistoryLimit(windowID string, limit int) error {
 // work INSIDE tmux:
 //
 //   - The file is on the machine tmux runs on, which need not be the machine
-//     webtmux runs on. webtmux is routinely a container with a mounted socket and
+//     tmuxtogo runs on. tmuxtogo is routinely a container with a mounted socket and
 //     no sight of the host's home directory (savepath.go). Writing "~/.tmux.conf"
 //     from here would confidently edit the wrong file.
 //   - Which file it even IS depends on that same filesystem: tmux reads
@@ -457,14 +457,14 @@ func (c *Controller) SetDefaultHistoryLimit(windowID string, limit int) error {
 //
 // `run-shell` runs a command on the tmux SERVER, so both problems dissolve: the
 // script below chooses the file, rewrites it, and reports back through a tmux
-// user option — a round trip entirely within the tmux server, which webtmux then
+// user option — a round trip entirely within the tmux server, which tmuxtogo then
 // reads like any other option. Measured, not assumed: a fresh server started
 // after this comes up at the written value.
 
 // historyConfOption is where the config-writing script leaves its verdict:
 // "ok|<path>" or "err|<path>|<why>". A user option rather than the command's
 // output because run-shell's output goes to a pane, not to the caller.
-const historyConfOption = "@wt_history_conf"
+const historyConfOption = "@ttg_history_conf"
 
 // PersistDefaultHistoryLimit writes `set -g history-limit N` into the tmux config
 // file, so a tmux server started later comes up with it — and applies it to the
@@ -561,9 +561,9 @@ fi
 report() { tmux set-option -g ` + historyConfOption + ` "$1"; }
 mkdir -p "$(dirname "$conf")" 2>/dev/null
 if ! touch "$conf" 2>/dev/null; then report "err|$conf|no permission to write it"; exit 0; fi
-tmp=$conf.webtmux-new
+tmp=$conf.tmuxtogo-new
 if { grep -vE '^[[:space:]]*set(-option)?[[:space:]]+(-g[[:space:]]+)?history-limit([[:space:]]|$)' "$conf" 2>/dev/null; ` +
-		`echo ` + shellQuote(fmt.Sprintf("set -g history-limit %d  # webtmux", limit)) + `; } > "$tmp" && mv "$tmp" "$conf"; then
+		`echo ` + shellQuote(fmt.Sprintf("set -g history-limit %d  # tmuxtogo", limit)) + `; } > "$tmp" && mv "$tmp" "$conf"; then
   report "ok|$conf"
 else
   rm -f "$tmp" 2>/dev/null
@@ -795,15 +795,15 @@ func (c *Controller) ResizeWindowHistory(windowID string, limit int, force, reru
 //
 // It travels in a tmux BUFFER, not a temp file. The buffer lives in the tmux
 // server's memory, so the text is written and read entirely on the machine tmux
-// runs on — webtmux never has to have a filesystem in common with it. That is not
-// hypothetical: webtmux is routinely containerized against a mounted socket, with
+// runs on — tmuxtogo never has to have a filesystem in common with it. That is not
+// hypothetical: tmuxtogo is routinely containerized against a mounted socket, with
 // the host's home directory nowhere in sight (see savepath.go).
 
 // replayBufferName is the buffer one pane's rebuild uses. Derived from the pane
 // id so two panes rebuilt in the same walk cannot collide, and so a leftover from
 // a crashed rebuild is overwritten rather than accumulating.
 func replayBufferName(paneID string) string {
-	return "wt-replay-" + strings.Map(func(r rune) rune {
+	return "ttg-replay-" + strings.Map(func(r rune) rune {
 		if r >= '0' && r <= '9' {
 			return r
 		}
@@ -843,14 +843,14 @@ func (c *Controller) dropBuffer(name string) {
 //
 // `:` is the shell's no-op builtin, so the marker costs nothing and — unlike a
 // `#` comment — does not swallow the rest of the line.
-const replayJoint = "; : wt-replay; exec "
+const replayJoint = "; : ttg-replay; exec "
 
 // shellJoint marks the other case: the pane is simply a shell, and its command is
 // only there because the replay had to be prefixed to something. Distinguishing
 // the two is what keeps a rebuilt SHELL from looking like a pane tmux was told to
 // run `/bin/bash -l` in — which would make it "work" to the busy check and offer a
 // pointless "re-run" for it.
-const shellJoint = "; : wt-shell; exec "
+const shellJoint = "; : ttg-shell; exec "
 
 // launchCommand is what a replacement pane is spawned with: replay the captured
 // buffer if there is one, then become `cmd`.
@@ -880,8 +880,8 @@ func launchCommand(buffer, cmd string, isShell bool) string {
 		b, b, joint, cmd)
 }
 
-// stripReplayPrefix recovers the real command from a pane webtmux rebuilt, or ""
-// when the pane is one webtmux rebuilt as a plain shell.
+// stripReplayPrefix recovers the real command from a pane tmuxtogo rebuilt, or ""
+// when the pane is one tmuxtogo rebuilt as a plain shell.
 func stripReplayPrefix(cmd string) string {
 	if strings.Contains(cmd, shellJoint) {
 		return ""
@@ -915,7 +915,7 @@ func (c *Controller) defaultPaneCommand(sessionID string) string {
 // names exactly what it is offering to restart and the server acts on the same
 // set — the same discipline as BusyCommands.
 //
-// An IDLE pane is never in it, even when it has a start command (a pane webtmux
+// An IDLE pane is never in it, even when it has a start command (a pane tmuxtogo
 // rebuilt records one): a shell comes back as a shell either way, so offering to
 // "re-run" it would be a checkbox that does nothing anyone can see.
 func Relaunchable(panes []PaneHistory, limit int) []PaneHistory {

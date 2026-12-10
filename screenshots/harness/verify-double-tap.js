@@ -173,7 +173,7 @@ async function part(pwEngine, name) {
   await page.keyboard.press('Control+Alt+i');
   await sleep(1500);
   const grip = () => page.evaluate(() => {
-    const el = document.querySelector('webtmux-pip');
+    const el = document.querySelector('tmuxtogo-pip');
     const g = el.shadowRoot.querySelector('.bar .grip');
     const bar = el.shadowRoot.querySelector('.bar').getBoundingClientRect();
     if (!g) return null;

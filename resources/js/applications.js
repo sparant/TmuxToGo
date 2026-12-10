@@ -4,7 +4,7 @@
 // The data is this server's layer, as the layout carries it (layout.sequenceGroups:
 // { applications: [{ key, name?, match, groups?, suggestions?, prose? }], groups? }), kept in the
 // machine's settings file (pkg/tmux/applications.go). On top of it: the BUILT-IN recognised
-// applications (webtmux names them with no pattern), listed whether or not the file has an
+// applications (tmuxtogo names them with no pattern), listed whether or not the file has an
 // entry; giving a built-in a setting stores an entry with its key.
 //
 // Prose per application is one override (item 302): "Always monospace" (prose: "mono"; false

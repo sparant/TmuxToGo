@@ -1,4 +1,4 @@
-// Unit tests for stoplight.js — the shared meaning of the @wt_working dot. Run with:
+// Unit tests for stoplight.js — the shared meaning of the @ttg_working dot. Run with:
 //
 //     node --test test/
 //
@@ -25,7 +25,7 @@ test('the four reported states each get their own fill', () => {
 });
 
 test('anything else is the unfilled dot, not a stuck colour', () => {
-  // '' is @wt_working unset; undefined is a window missing from the map entirely;
+  // '' is @ttg_working unset; undefined is a window missing from the map entirely;
   // '4'/'yes' stand in for a client that sets something we never defined.
   for (const v of ['', undefined, null, '4', 'yes', 1]) {
     assert.equal(workClass(v), '', `expected no class for ${JSON.stringify(v)}`);
@@ -121,10 +121,10 @@ test('workBadge is empty when neither reading is available, not a fake "0m"', ()
 
 test('workBadgeTip names the mechanism matching whatever workBadge actually shows', () => {
   const now = 2_000_000;
-  // since present -> explains @wt_working transitions, matches the badge's own value.
+  // since present -> explains @ttg_working transitions, matches the badge's own value.
   const sinceTip = workBadgeTip(now - 125, now - 5, now);
   assert.ok(sinceTip.startsWith(`In this state for ${workBadge(now - 125, now - 5, now)}`), sinceTip);
-  assert.ok(/@wt_working/.test(sinceTip) && /transition/i.test(sinceTip), sinceTip);
+  assert.ok(/@ttg_working/.test(sinceTip) && /transition/i.test(sinceTip), sinceTip);
   assert.ok(!/window_activity/.test(sinceTip), 'the since branch must not cite the OTHER mechanism');
 
   // since absent, activity present -> explains tmux's own clock instead.
@@ -179,7 +179,7 @@ test('workBadgeTip in an explicit mode explains exactly that mechanism', () => {
 
   const activityTip = workBadgeTip(now - 60, now - 3700, now, 'activity');
   assert.ok(activityTip.startsWith('Pane silent for 1h1m'), activityTip);
-  assert.ok(!/@wt_working/.test(activityTip), 'forced to activity: must not mention the other mechanism');
+  assert.ok(!/@ttg_working/.test(activityTip), 'forced to activity: must not mention the other mechanism');
 });
 
 test('workBadgeTip mentions the click-to-cycle hint only when both readings exist', () => {
@@ -212,7 +212,7 @@ test('the two busy states are still told apart everywhere it matters', () => {
 
 // --- the Exposé status filter -------------------------------------------------
 // Same two invariants as the mapping above, for the same reason: the ids ride the
-// user-writable @wt_state blob, and a filter that silently matched nothing would look
+// user-writable @ttg_state blob, and a filter that silently matched nothing would look
 // exactly like an empty tmux server.
 
 test('each filter admits exactly its own colour', () => {

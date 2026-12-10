@@ -7,7 +7,7 @@ import {
   CAP_RING_MIN, CAP_RING_MAX,
 } from '../resources/js/capture-ring.js';
 
-const CAP = 'webtmux-cap-w3-1731942000123-build';
+const CAP = 'tmuxtogo-cap-w3-1731942000123-build';
 
 test('the ring state comes from layout.ring (capSize, capPins); none from an older server', () => {
   assert.equal(capRingOf(null), null);

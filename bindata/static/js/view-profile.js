@@ -2,7 +2,7 @@
 //
 // A view profile is the UI state of one kind of device under one name. Its key is
 // `<platform>-<name>` ('iphone-default', 'desktop-work'); the server keeps it in the
-// tmux option @wt_state_<key> (pkg/tmux SetStateProfile). Platform is 'iphone' when
+// tmux option @ttg_state_<key> (pkg/tmux SetStateProfile). Platform is 'iphone' when
 // the page runs inside a native host (the host bridge's message handler is present),
 // else 'desktop'. See plan-artifacts/view-profiles/design.md § 1 and § 3.
 //
@@ -12,8 +12,8 @@
 // test feeds both the same fake windows and requires the same answer.
 
 export const VIEW_PROFILE_PARAM = 'viewProfile';
-export const NAME_KEY = 'webtmux-view-profile';
-export const SEED_KEY = 'webtmux-view-profile-seed';
+export const NAME_KEY = 'tmuxtogo-view-profile';
+export const SEED_KEY = 'tmuxtogo-view-profile-seed';
 export const NAME_RE = /^[a-z0-9][a-z0-9-]{0,23}$/;
 export const KEY_RE = /^[a-z0-9]{1,16}-[a-z0-9][a-z0-9-]{0,23}$/;
 
@@ -34,7 +34,7 @@ export function cleanName(raw) {
 // findHandler(win) !== null.
 export function hostedWindow(win) {
   try {
-    const h = win?.webkit?.messageHandlers?.webtmuxHost;
+    const h = win?.webkit?.messageHandlers?.tmuxToGoHost;
     return !!(h && typeof h.postMessage === 'function');
   } catch {
     return false;
@@ -68,7 +68,7 @@ export function pageViewProfile({ search = '', hosted = false, storage = null, i
 
 // The tmux option holding a profile's blob.
 export function stateOptionFor(key) {
-  return '@wt_state_' + key;
+  return '@ttg_state_' + key;
 }
 
 function safeLocalStorage() {
@@ -79,7 +79,7 @@ export const viewProfile = pageViewProfile({
   search: globalThis.location?.search,
   hosted: hostedWindow(globalThis),
   storage: safeLocalStorage(),
-  init: globalThis.__webtmuxHostInit,
+  init: globalThis.__tmuxToGoHostInit,
 });
 
 // Move this browser onto profile `name`: remember the name and the key it was picked

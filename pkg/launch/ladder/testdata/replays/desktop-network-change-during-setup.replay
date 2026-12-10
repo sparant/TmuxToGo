@@ -1,5 +1,5 @@
 name: desktop-network-change-during-setup
-source: webtmux pkg/launch/supervise_test.go TestNetworkChangeSparesATunnelStillComingUp (desktop supervisor before the ladder)
+source: tmuxtogo pkg/launch/supervise_test.go TestNetworkChangeSparesATunnelStillComingUp (desktop supervisor before the ladder)
 break: no-cancel
 why: a network change while the tunnel was still coming up was ignored (the attempt was spared); if the path really changed, the attempt came up on the old one
 rungs: listener ssh remote

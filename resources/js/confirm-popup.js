@@ -15,7 +15,7 @@
 // underneath it. The destructive path is the single narrow one you have to aim at.
 //
 // Same shape as the hover hint (see tooltip.js): drop CONFIRM_CSS into the
-// component's `static styles`, put <div class="wt-confirm"></div> in its render(),
+// component's `static styles`, put <div class="ttg-confirm"></div> in its render(),
 // and hold one ConfirmPopup per component. The element's CONTENTS are built
 // imperatively so a Lit re-render (the sidebar re-renders on every 500ms layout
 // push) can never orphan a half-answered question.
@@ -23,7 +23,7 @@ import { css } from 'lit';
 import { placePopup } from './popup-place.js';
 
 export const CONFIRM_CSS = css`
-  .wt-confirm {
+  .ttg-confirm {
     position: fixed;
     /* Above the sidebar (50) and any chrome it may open over; below Exposé's
        backdrop (200), which closes before anything here could be asked. */
@@ -36,61 +36,61 @@ export const CONFIRM_CSS = css`
     max-width: min(280px, calc(100vw - 16px));
     padding: 10px 12px;
     border-radius: 6px;
-    background: var(--wt-c-16213e, #16213e);
-    border: 1px solid var(--wt-c-e94560, #e94560);
+    background: var(--ttg-c-16213e, #16213e);
+    border: 1px solid var(--ttg-c-e94560, #e94560);
     box-shadow: 0 8px 26px rgba(0, 0, 0, 0.55);
-    color: var(--wt-c-eaf0ff, #eaf0ff);
-    font: 13px/1.45 var(--wt-ui-font);
+    color: var(--ttg-c-eaf0ff, #eaf0ff);
+    font: 13px/1.45 var(--ttg-ui-font);
     /* The question can be a sentence; let it wrap into a readable column. */
     white-space: pre-line;
     overflow-wrap: anywhere;
   }
-  .wt-confirm.show {
+  .ttg-confirm.show {
     display: block;
   }
-  .wt-confirm:focus,
-  .wt-confirm:focus-visible {
+  .ttg-confirm:focus,
+  .ttg-confirm:focus-visible {
     outline: none;
   }
-  .wt-confirm .wt-confirm-msg {
+  .ttg-confirm .ttg-confirm-msg {
     margin-bottom: 9px;
   }
-  .wt-confirm .wt-confirm-row {
+  .ttg-confirm .ttg-confirm-row {
     display: flex;
     gap: 8px;
     justify-content: flex-end;
   }
-  .wt-confirm button {
+  .ttg-confirm button {
     border-radius: 4px;
     padding: 4px 14px;
-    font: 12px var(--wt-ui-font);
+    font: 12px var(--ttg-ui-font);
     cursor: pointer;
-    border: 1px solid var(--wt-c-0f3460, #0f3460);
-    background: var(--wt-c-1a1a2e, #1a1a2e);
-    color: var(--wt-c-9fb0d8, #9fb0d8);
+    border: 1px solid var(--ttg-c-0f3460, #0f3460);
+    background: var(--ttg-c-1a1a2e, #1a1a2e);
+    color: var(--ttg-c-9fb0d8, #9fb0d8);
   }
-  .wt-confirm button:hover {
-    border-color: var(--wt-c-4a9eff, #4a9eff);
-    color: var(--wt-c-ffffff, #fff);
+  .ttg-confirm button:hover {
+    border-color: var(--ttg-c-4a9eff, #4a9eff);
+    color: var(--ttg-c-ffffff, #fff);
   }
   /* The one button that acts is the one that looks like the app's destructive
-     colour — the same var(--wt-c-e94560, #e94560) the × itself turns on hover. */
-  .wt-confirm button.yes {
-    border-color: var(--wt-c-e94560, #e94560);
-    color: var(--wt-c-f3a7b4, #f3a7b4);
+     colour — the same var(--ttg-c-e94560, #e94560) the × itself turns on hover. */
+  .ttg-confirm button.yes {
+    border-color: var(--ttg-c-e94560, #e94560);
+    color: var(--ttg-c-f3a7b4, #f3a7b4);
   }
-  .wt-confirm button.yes:hover {
-    background: var(--wt-c-e94560, #e94560);
-    color: var(--wt-c-ffffff, #fff);
+  .ttg-confirm button.yes:hover {
+    background: var(--ttg-c-e94560, #e94560);
+    color: var(--ttg-c-ffffff, #fff);
   }
-  .wt-confirm button:focus-visible {
-    outline: 2px solid var(--wt-c-4a9eff, #4a9eff);
+  .ttg-confirm button:focus-visible {
+    outline: 2px solid var(--ttg-c-4a9eff, #4a9eff);
     outline-offset: 1px;
   }
 `;
 
 export class ConfirmPopup {
-  // `host` is the LitElement whose renderRoot holds the .wt-confirm element.
+  // `host` is the LitElement whose renderRoot holds the .ttg-confirm element.
   constructor(host) {
     this.host = host;
     this._onConfirm = null;
@@ -106,7 +106,7 @@ export class ConfirmPopup {
   }
 
   _el() {
-    return this.host?.renderRoot?.querySelector('.wt-confirm');
+    return this.host?.renderRoot?.querySelector('.ttg-confirm');
   }
 
   // Ask, anchored at `anchor` (the element that was clicked). `onConfirm` runs
@@ -175,10 +175,10 @@ export class ConfirmPopup {
   _build(el, message, yes, no) {
     el.textContent = '';
     const msg = document.createElement('div');
-    msg.className = 'wt-confirm-msg';
+    msg.className = 'ttg-confirm-msg';
     msg.textContent = message || 'Are you sure?';
     const row = document.createElement('div');
-    row.className = 'wt-confirm-row';
+    row.className = 'ttg-confirm-row';
     const yesBtn = document.createElement('button');
     yesBtn.className = 'yes';
     yesBtn.textContent = yes;

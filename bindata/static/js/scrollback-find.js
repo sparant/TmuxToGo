@@ -306,7 +306,7 @@ export class FindSession {
     this._revealOnRead = reveal;
     const token = ++this._token;
     if (!this._requestBuffer?.(token)) {
-      this.error = 'Not connected to webtmux — nothing to search.';
+      this.error = 'Not connected to tmuxtogo — nothing to search.';
       this.status = 'ready';
       this._changed();
       return;

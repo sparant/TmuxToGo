@@ -20,15 +20,15 @@ import (
 // absolute path typed straight into the box.
 
 // transferEnvFor builds an env whose only root is `dir`, which is what makes
-// "outside the allowlist" testable: WEBTMUX_SAVE_DIR names it, and the container
+// "outside the allowlist" testable: TMUXTOGO_SAVE_DIR names it, and the container
 // flag keeps the process's own home and cwd from quietly joining the root list
 // (see saveRoots).
 func transferEnvFor(t *testing.T, dir string) SaveEnv {
 	t.Helper()
-	t.Setenv("WEBTMUX_IN_CONTAINER", "1")
-	t.Setenv("WEBTMUX_SAVE_DIR", dir)
-	t.Setenv("WEBTMUX_HOME", dir)
-	t.Setenv("WEBTMUX_PATH_MAP", "")
+	t.Setenv("TMUXTOGO_IN_CONTAINER", "1")
+	t.Setenv("TMUXTOGO_SAVE_DIR", dir)
+	t.Setenv("TMUXTOGO_HOME", dir)
+	t.Setenv("TMUXTOGO_PATH_MAP", "")
 	return TransferEnv("", dir)
 }
 
@@ -150,7 +150,7 @@ func TestResolveTransferDestWantsAnExistingFolder(t *testing.T) {
 	if _, err := ResolveTransferDest(env, dir); err != nil {
 		t.Fatalf("the declared directory was refused: %v", err)
 	}
-	// An upload names a place to PUT things. A directory webtmux would have to
+	// An upload names a place to PUT things. A directory tmuxtogo would have to
 	// invent is not one the user has looked at and decided on.
 	if _, err := ResolveTransferDest(env, filepath.Join(dir, "not-there")); err == nil {
 		t.Error("a nonexistent destination was accepted")

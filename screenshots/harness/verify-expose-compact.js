@@ -92,19 +92,19 @@ const TOUCH = (vp) => ({ viewport: vp, deviceScaleFactor: 2, isMobile: true, has
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 // Every settings.set the page makes, and the shared store on window.
 const RECORDER = `
-import { stateStore as __wtStore } from './state-store.js';
-window.__wtStore = __wtStore;
-window.__wtSettingsCalls = [];
+import { stateStore as __ttgStore } from './state-store.js';
+window.__ttgStore = __ttgStore;
+window.__ttgSettingsCalls = [];
 { const __set = settings.set.bind(settings);
-  settings.set = (id, value, o) => { window.__wtSettingsCalls.push({ id, value, strict: !!(o && o.strict) }); return __set(id, value, o); }; }
+  settings.set = (id, value, o) => { window.__ttgSettingsCalls.push({ id, value, strict: !!(o && o.strict) }); return __set(id, value, o); }; }
 `;
 
 const BREAKS = {
@@ -151,9 +151,9 @@ async function newPage(browser, opts, profile, errors, { host = true, baseline =
 }
 
 const msgs = (page) => page.evaluate(() => window.__hostMsgs || []);
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
-const calls = (page) => page.evaluate(() => window.__wtSettingsCalls || []);
-const storeExpose = (page) => page.evaluate(() => JSON.parse(JSON.stringify(window.__wtStore?.section('expose') || {})));
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
+const calls = (page) => page.evaluate(() => window.__ttgSettingsCalls || []);
+const storeExpose = (page) => page.evaluate(() => JSON.parse(JSON.stringify(window.__ttgStore?.section('expose') || {})));
 const setExpose = (page, values) => page.evaluate((v) => {
   const ex = window.splitManager.expose;
   // Through the page's own setters (settings.set), so a page without a host works too.
@@ -169,7 +169,7 @@ async function until(fn, ms = 3000) {
 
 // Exposé as drawn: the header's visible parts, the grid, the tiles and the sheet.
 const view = (page) => page.evaluate(() => {
-  const ex = document.querySelector('webtmux-expose');
+  const ex = document.querySelector('tmuxtogo-expose');
   const sr = ex?.shadowRoot;
   const R = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), b: Math.round(r.bottom), r: Math.round(r.right) }; };
   const vis = (el) => !!el && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0 && getComputedStyle(el).visibility !== 'hidden';
@@ -208,7 +208,7 @@ const view = (page) => page.evaluate(() => {
   const headAll = head ? [...head.children].map((c) => c.className) : [];
   const sheet = sr?.querySelector('.sheet');
   const opts = sr?.querySelector('.opts');
-  const tip = sr?.querySelector('.wt-tip');
+  const tip = sr?.querySelector('.ttg-tip');
   return {
     open: !!ex?.open, region: !!ex?.region, density: ex?.density, layout: ex?.getAttribute('layout') || null, compact: !!head?.classList.contains('compact'),
     // area0: the whole tile area (the pages and their dots), under the header.
@@ -229,7 +229,7 @@ const view = (page) => page.evaluate(() => {
 });
 // Press a button in the open sheet by its row label and text.
 const pressSheet = (page, group, text) => page.evaluate(([g, t]) => {
-  const sr = document.querySelector('webtmux-expose')?.shadowRoot;
+  const sr = document.querySelector('tmuxtogo-expose')?.shadowRoot;
   for (const s of sr?.querySelectorAll('.sheet .sort') || []) {
     if (s.querySelector('.lbl')?.textContent.trim() !== g) continue;
     const b = [...s.querySelectorAll('button')].find((x) => x.textContent.trim() === t);
@@ -293,7 +293,7 @@ async function regionPart(browser, errors) {
   await page.screenshot({ path: `${SHOTS}/expose-compact-region-closed.png`, clip: { x: reg.x, y: reg.y, width: reg.w, height: reg.h } });
 
   // ---- the sheet ----
-  await page.locator('webtmux-expose .opts').tap();
+  await page.locator('tmuxtogo-expose .opts').tap();
   await sleep(1300);   // past the hint's delay: a tap must not open one
   const s = await view(page);
   check(`${label}: a tap on the options button opens the sheet inside the region`, s.sheet && inside(s.sheetRect, reg), JSON.stringify({ sheet: s.sheetRect, reg }));
@@ -357,12 +357,12 @@ async function regionPart(browser, errors) {
   await page.evaluate(() => window.splitManager.expose.shadowRoot.querySelector('.sheet .close').click());
   await sleep(300);
   const c1 = await view(page);
-  await page.locator('webtmux-expose .opts').tap();
+  await page.locator('tmuxtogo-expose .opts').tap();
   await sleep(300);
   await page.keyboard.press('Escape');
   await sleep(300);
   const c2 = await view(page);
-  await page.locator('webtmux-expose .opts').tap();
+  await page.locator('tmuxtogo-expose .opts').tap();
   await sleep(300);
   await page.evaluate(() => {
     const m = window.splitManager;
@@ -397,7 +397,7 @@ async function regionPart(browser, errors) {
 
   // Typing in the field filters.
   const total = (await view(page)).tiles;
-  await page.locator('webtmux-expose .filter-field').tap();
+  await page.locator('tmuxtogo-expose .filter-field').tap();
   await page.keyboard.type('panes');
   await sleep(600);
   const f = await view(page);
@@ -417,7 +417,7 @@ async function hostedPart(browser, errors) {
   await sleep(1200);
   const v = await view(page);
   check(`${label}: hosted, the same compact header (one row ${v.head?.h}px, filter and button only)`, v.compact && v.head.h <= HEADER_MAX && onlyFieldAndButton(v), JSON.stringify(v.headKids));
-  await page.locator('webtmux-expose .opts').tap();
+  await page.locator('tmuxtogo-expose .opts').tap();
   await sleep(600);
   const sent = (await msgs(page)).filter((m) => m.type === 'openSettings');
   const s = await view(page);
@@ -427,9 +427,9 @@ async function hostedPart(browser, errors) {
   // Nobody answers (the request never reaches a listener): the page's own sheet instead.
   await page.evaluate(() => {
     const d = window.dispatchEvent.bind(window);
-    window.dispatchEvent = (e) => (e?.type === 'webtmux-open-settings' ? true : d(e));
+    window.dispatchEvent = (e) => (e?.type === 'tmuxtogo-open-settings' ? true : d(e));
   });
-  await page.locator('webtmux-expose .opts').tap();
+  await page.locator('tmuxtogo-expose .opts').tap();
   await sleep(600);
   const f = await view(page);
   const sent2 = (await msgs(page)).filter((m) => m.type === 'openSettings');
@@ -459,10 +459,10 @@ async function halfTallPart(browser, errors) {
   check(`${label}: Exposé is in the 440×635 region (a tall half)`, v.region && reg && reg.w === 440 && reg.h === 635, JSON.stringify({ region: v.region, box: reg }));
   check(`${label}: 3×3 (adaptive) in a tall half lays out 2 columns × 3 rows (layout ${v.layout}, ${v.perRow} per row, tile ${v.tileW}×${v.tileH})`,
     v.density === 3 && v.layout === '2x3' && v.perRow === 2 && rowsFill(v), JSON.stringify({ density: v.density, layout: v.layout, perRow: v.perRow, tileH: v.tileH, grid: v.grid }));
-  await page.locator('webtmux-expose .opts').tap();
+  await page.locator('tmuxtogo-expose .opts').tap();
   await sleep(600);
   const grid = await page.evaluate(() => {
-    const sr = document.querySelector('webtmux-expose')?.shadowRoot;
+    const sr = document.querySelector('tmuxtogo-expose')?.shadowRoot;
     for (const s of sr?.querySelectorAll('.sheet .sort') || []) {
       if (s.querySelector('.lbl')?.textContent.trim() !== 'Grid') continue;
       return [...s.querySelectorAll('button')].map((b) => ({ t: b.textContent.trim(), on: b.classList.contains('active') }));
@@ -543,7 +543,7 @@ async function cameraPart(browser, errors) {
     const blocked = prof.blocked;
     const { ctx, page } = await newPage(browser, TOUCH(vp), later ? { ...prof, blocked: [] } : prof, errors);
     if (later) {
-      await page.evaluate((p) => window.webtmuxHost.setProfile(p), prof);
+      await page.evaluate((p) => window.tmuxToGoHost.setProfile(p), prof);
       await sleep(600);
       await page.evaluate(() => { const sb = window.splitManager.sidebar; sb.collapsed = false; });
       await sleep(700);
@@ -615,7 +615,7 @@ async function phonePart(browser, errors) {
   check(`${label}: taller tiles and more tile area than the full header (header ${before.head?.h}→${v.head?.h}px, tile height ${before.tileH}→${v.tileH}px, visible tile area ${before.area}→${v.area}px², whole rows ${before.fullRows}→${v.fullRows})`,
     v.area > before.area && v.head.h < before.head.h && v.fullRows >= before.fullRows,
     JSON.stringify({ before: [before.head?.h, before.tileH, before.area, before.fullRows, before.layout, before.grid], after: [v.head?.h, v.tileH, v.area, v.fullRows, v.layout, v.grid] }));
-  await page.locator('webtmux-expose .opts').tap();
+  await page.locator('tmuxtogo-expose .opts').tap();
   await sleep(500);
   const s = await view(page);
   check(`${label}: the sheet fits the 382 px screen`, s.sheet && inside(s.sheetRect, { x: 0, y: 0, r: vp.width, b: vp.height }), JSON.stringify(s.sheetRect));
@@ -910,7 +910,7 @@ async function tilesPart(browser, errors) {
 
   // The filter still filters.
   const total = (await view(page)).tiles;
-  await page.locator('webtmux-expose .filter-field').tap();
+  await page.locator('tmuxtogo-expose .filter-field').tap();
   await page.keyboard.type('tests');
   await sleep(600);
   const f = await view(page);

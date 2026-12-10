@@ -1,9 +1,9 @@
 # Takes the marked block (and the blank line apply put before it) out of every
-# bash startup file. WT_INT_DRYRUN=1 prints a unified diff and changes nothing.
+# bash startup file. TTG_INT_DRYRUN=1 prints a unified diff and changes nothing.
 set -eu
-BEGIN='# >>> webtmux stoplights >>>'
-END='# <<< webtmux stoplights <<<'
-dry="${WT_INT_DRYRUN:-0}"
+BEGIN='# >>> tmuxtogo stoplights >>>'
+END='# <<< tmuxtogo stoplights <<<'
+dry="${TTG_INT_DRYRUN:-0}"
 tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
 changed=0
 for f in "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
@@ -19,7 +19,7 @@ for f in "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profi
   if [ "$dry" = 1 ]; then
     diff -u -L "$f" -L "$f (after)" "$f" "$tmp" || true
   else
-    mkdir -p "$WT_INT_BACKUP"; cp -p "$f" "$WT_INT_BACKUP/$(basename "$f")"
+    mkdir -p "$TTG_INT_BACKUP"; cp -p "$f" "$TTG_INT_BACKUP/$(basename "$f")"
     if [ -s "$tmp" ]; then cat "$tmp" > "$f"; else rm -f "$f"; fi
     echo "updated $f"
   fi

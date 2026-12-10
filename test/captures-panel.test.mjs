@@ -93,9 +93,9 @@ test('a typed name is cleaned: white space folded, trimmed, capped', () => {
 
 test('names are kept by buffer name; an empty name clears the key', () => {
   assert.equal(CAPTURE_NAMES, 'captureNames');
-  const sec = { 'webtmux-cap-w1-1731942000123-a': 'deploy', 'webtmux-cap-w2-1731942000124-b': null };
-  assert.equal(captureNameOf(sec, 'webtmux-cap-w1-1731942000123-a'), 'deploy');
-  assert.equal(captureNameOf(sec, 'webtmux-cap-w2-1731942000124-b'), '');
+  const sec = { 'tmuxtogo-cap-w1-1731942000123-a': 'deploy', 'tmuxtogo-cap-w2-1731942000124-b': null };
+  assert.equal(captureNameOf(sec, 'tmuxtogo-cap-w1-1731942000123-a'), 'deploy');
+  assert.equal(captureNameOf(sec, 'tmuxtogo-cap-w2-1731942000124-b'), '');
   assert.equal(captureNameOf(sec, ''), '');
   assert.equal(captureNameOf(undefined, 'x'), '');
   assert.deepEqual(captureNamePatch('b1', ' deploy '), { b1: 'deploy' });

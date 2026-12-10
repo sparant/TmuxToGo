@@ -1,7 +1,7 @@
 package launch
 
 // Advice: what the launcher tells a person they can do about something — sign
-// in again later, pick another session, start its own webtmux instead — is
+// in again later, pick another session, start its own tmuxtogo instead — is
 // worded by the front-end, because only the front-end knows what its person
 // can do. The command-line launcher names its flags and its command; an app
 // names its own buttons and settings, or says nothing where it has none.
@@ -20,29 +20,29 @@ const (
 	// AdviceSignInAgain follows the sign-in line of a launch: how to sign a
 	// browser in again later, or another browser. arg: the target as
 	// --login takes it (shell-quoted, or "(no target)" for this machine).
-	// Command line: "Another browser, or later: webtmux-launch --login <arg>".
+	// Command line: "Another browser, or later: tmuxtogo-launch --login <arg>".
 	AdviceSignInAgain Advice = "sign-in-again"
 	// AdviceStartFirst ends Login's error when the target has no saved
 	// sign-in key: it was never started from here. Command line: "start it
-	// with webtmux-launch first".
+	// with tmuxtogo-launch first".
 	AdviceStartFirst Advice = "start-first"
 	// AdviceOtherSession follows why one of several tmux sessions was
 	// picked: how to attach to another. Command line: "--session <name> for
 	// another".
 	AdviceOtherSession Advice = "other-session"
 	// AdviceChooseInstance is the noTTYHint of the question which of several
-	// running webtmux instances to connect to: how to decide it without
+	// running tmuxtogo instances to connect to: how to decide it without
 	// being asked. Command line: "pick one non-interactively with
 	// --remote-port <port>, or --fresh to start another".
 	AdviceChooseInstance Advice = "choose-instance"
-	// AdviceUnreadablePort ends the error for a running webtmux whose port
-	// cannot be read: how to start the launcher's own webtmux instead.
+	// AdviceUnreadablePort ends the error for a running tmuxtogo whose port
+	// cannot be read: how to start the launcher's own tmuxtogo instead.
 	// Command line: "use --fresh to start our own".
 	AdviceUnreadablePort Advice = "unreadable-port"
-	// AdviceUnreadablePassword follows the note that a running webtmux wants
+	// AdviceUnreadablePassword follows the note that a running tmuxtogo wants
 	// a password the launcher cannot read. Command line: "or use --fresh".
 	AdviceUnreadablePassword Advice = "unreadable-password"
-	// AdviceOtherBuildRunning follows the note that the running webtmux is
+	// AdviceOtherBuildRunning follows the note that the running tmuxtogo is
 	// not the build the launcher would have started. Command line: "--fresh
 	// starts the launcher's own build alongside it instead".
 	AdviceOtherBuildRunning Advice = "other-build-running"
@@ -51,14 +51,14 @@ const (
 	// somewhere unusual: --tmux-path /path/to/tmux".
 	AdviceNoTmux Advice = "no-tmux"
 	// AdviceNoSuchRelease follows a 404 for a release asset: how to ask for
-	// another release. Command line: "check --webtmux-version".
+	// another release. Command line: "check --tmuxtogo-version".
 	AdviceNoSuchRelease Advice = "no-such-release"
-	// AdviceOldWebtmux ends the error for a webtmux too old for launcher
+	// AdviceOldTmuxToGo ends the error for a tmuxtogo too old for launcher
 	// sign-in: how to have another build installed. Command line: "use
-	// --webtmux-version, --webtmux-source or --force-copy".
-	AdviceOldWebtmux Advice = "old-webtmux"
+	// --tmuxtogo-version, --tmuxtogo-source or --force-copy".
+	AdviceOldTmuxToGo Advice = "old-tmuxtogo"
 	// AdviceOffline follows "cannot reach <url>" for a release. Command line:
-	// "no network? a warm ~/.cache/webtmux-launch works offline".
+	// "no network? a warm ~/.cache/tmuxtogo-launch works offline".
 	AdviceOffline Advice = "offline"
 	// AdviceRepublishedNoTerminal is the noTTYHint of the question whether to
 	// trust a republished release. arg: the cache directory holding the
@@ -73,14 +73,14 @@ const (
 )
 
 // CommandLineAdvice is the command-line launcher's advice: its flags (those of
-// ParseArgs) and its command, webtmux-launch. It is what Deps.Advise means
+// ParseArgs) and its command, tmuxtogo-launch. It is what Deps.Advise means
 // when nil.
 func CommandLineAdvice(a Advice, arg string) string {
 	switch a {
 	case AdviceSignInAgain:
-		return "Another browser, or later: webtmux-launch --login " + arg
+		return "Another browser, or later: tmuxtogo-launch --login " + arg
 	case AdviceStartFirst:
-		return "start it with webtmux-launch first"
+		return "start it with tmuxtogo-launch first"
 	case AdviceOtherSession:
 		return "--session <name> for another"
 	case AdviceChooseInstance:
@@ -94,11 +94,11 @@ func CommandLineAdvice(a Advice, arg string) string {
 	case AdviceNoTmux:
 		return "if it is installed somewhere unusual: --tmux-path /path/to/tmux"
 	case AdviceNoSuchRelease:
-		return "check --webtmux-version"
-	case AdviceOldWebtmux:
-		return "use --webtmux-version, --webtmux-source or --force-copy"
+		return "check --tmuxtogo-version"
+	case AdviceOldTmuxToGo:
+		return "use --tmuxtogo-version, --tmuxtogo-source or --force-copy"
 	case AdviceOffline:
-		return "no network? a warm ~/.cache/webtmux-launch works offline"
+		return "no network? a warm ~/.cache/tmuxtogo-launch works offline"
 	case AdviceRepublishedNoTerminal:
 		return "To accept the release as it is now:\n  rm -rf " + arg + "\nand re-run."
 	case AdviceRepublishedRefused:

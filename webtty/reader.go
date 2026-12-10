@@ -8,7 +8,7 @@ import (
 	"log"
 	"time"
 
-	"webtmux/pkg/tmux"
+	"tmuxtogo/pkg/tmux"
 )
 
 // readerOutcome is one TmuxReaderData frame. Text says whether it answers a

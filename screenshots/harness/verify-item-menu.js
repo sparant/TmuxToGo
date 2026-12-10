@@ -72,8 +72,8 @@ const CONFIGS = [
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 // Page side: find the "⋯" of each surface, and judge an open menu.
@@ -94,7 +94,7 @@ const helpers = () => {
     // The visible area: viewport ∩ visual viewport, minus the host's insets; and the
     // blocked rectangles.
     area() {
-      const p = window.webtmuxHost?.getProfile?.() || {};
+      const p = window.tmuxToGoHost?.getProfile?.() || {};
       const ins = p.insets || { top: 0, right: 0, bottom: 0, left: 0 };
       const vv = window.visualViewport;
       let l = 0, t = 0, r = innerWidth, b = innerHeight;
@@ -127,7 +127,7 @@ const helpers = () => {
         if (tabs) tabs.scrollLeft = tabs.scrollWidth;
         el = [...rr.querySelectorAll('.strip-more')].find(vis);
       } else if (kind === 'tile') {
-        el = [...(m.pip?.shadowRoot?.querySelectorAll('.ptile .wt-more') || [])].find(vis);
+        el = [...(m.pip?.shadowRoot?.querySelectorAll('.ptile .ttg-more') || [])].find(vis);
       }
       if (!el) return null;
       // A grid cell (fully on its shown page) is brought in by its outer scroll only.
@@ -201,7 +201,7 @@ async function newPage(browser, cfg, theme = '') {
       await route.fulfill({ response: res, body });
     });
   }
-  if (theme) await ctx.addInitScript((t) => { try { localStorage.setItem('webtmux-appearance', t === 'light' ? 'light' : 'dark'); localStorage.setItem(t === 'light' ? 'webtmux-theme-light' : 'webtmux-theme-dark', t); } catch (e) {} }, theme);
+  if (theme) await ctx.addInitScript((t) => { try { localStorage.setItem('tmuxtogo-appearance', t === 'light' ? 'light' : 'dark'); localStorage.setItem(t === 'light' ? 'tmuxtogo-theme-light' : 'tmuxtogo-theme-dark', t); } catch (e) {} }, theme);
   if (cfg.profile) await ctx.addInitScript(fakeHost, cfg.profile);
   await ctx.addInitScript(helpers);
   const page = await ctx.newPage();
@@ -219,9 +219,9 @@ const tap = async (cdp, p) => {
 async function openSidebar(page, cfg) {
   await page.evaluate((region) => {
     const m = window.splitManager;
-    if (region && window.webtmuxHost) window.webtmuxHost.command('showPanel', 'sidebar');
+    if (region && window.tmuxToGoHost) window.tmuxToGoHost.command('showPanel', 'sidebar');
     else if (m.sidebar.collapsed) {
-      if (window.webtmuxHost) window.webtmuxHost.command('toggleSidebar');
+      if (window.tmuxToGoHost) window.tmuxToGoHost.command('toggleSidebar');
       else m.sidebar.collapsed = false;
     }
   }, !!cfg.profile?.panelRegion);
@@ -231,9 +231,9 @@ async function showPinned(page, cfg) {
   await closeAll(page);
   await page.evaluate((region) => {
     const m = window.splitManager;
-    if (window.webtmuxHost) {
-      if (region) window.webtmuxHost.command('showPanel', 'preview');
-      else window.webtmuxHost.command('setPreviewShown', true);
+    if (window.tmuxToGoHost) {
+      if (region) window.tmuxToGoHost.command('showPanel', 'preview');
+      else window.tmuxToGoHost.command('setPreviewShown', true);
     } else m.pip?.setHidden?.(false);
   }, !!cfg.profile?.panelRegion);
   await sleep(900);
@@ -241,9 +241,9 @@ async function showPinned(page, cfg) {
 async function closeAll(page) {
   await page.evaluate(() => {
     const m = window.splitManager;
-    if (window.webtmuxHost) window.webtmuxHost.command('showPanel', 'none');
+    if (window.tmuxToGoHost) window.tmuxToGoHost.command('showPanel', 'none');
     if (!m.sidebar.collapsed) {
-      if (window.webtmuxHost) window.webtmuxHost.command('toggleSidebar');
+      if (window.tmuxToGoHost) window.tmuxToGoHost.command('toggleSidebar');
       else m.sidebar.collapsed = true;
     }
   });
@@ -259,7 +259,7 @@ async function sweep(browser, cfg) {
   const wins = tmux('list-windows', '-t', 'dev', '-F', '#{window_id}').trim().split('\n');
   for (const id of wins) { await page.evaluate((id) => window.splitManager.goToWindow(id, 'dev'), id); await sleep(500); }
   await page.evaluate((ids) => { const m = window.splitManager; for (const id of ids) if (!m.pip.allWindowIds().includes(id)) m.pip.addWindow(id, {}); }, wins.slice(1, 3));
-  tmux('set-buffer', '-b', 'wt-clip-01', '--', 'item-menu-buffer-row');
+  tmux('set-buffer', '-b', 'ttg-clip-01', '--', 'item-menu-buffer-row');
   await sleep(800);
 
   const surfaces = [

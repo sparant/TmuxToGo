@@ -30,10 +30,10 @@ const VP = { width: 382, height: 678 };
 const PROFILE = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar', 'expose', 'pinned'], insets: Z, hostInput: true, sidebar: 'floating', panelFull: true };
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
 const active = (page) => page.evaluate(() => window.splitManager.focusedUnit.layout?.activeWindowId || '');
 
 // Each panel: how to open it, whether it is open, and the class names of its blank
@@ -74,7 +74,7 @@ const findBlank = (spec) => {
   };
   const host = spec.host();
   const inside = (el) => { for (let n = el; n; n = n.parentNode || n.host) if (n === host) return true; return false; };
-  const ctl = 'button, input, select, a, .ptile, .tile, .window-tab, .session-tab, [role=button], .wt-more, .dot, .bpaste, .buffer, .mark';
+  const ctl = 'button, input, select, a, .ptile, .tile, .window-tab, .session-tab, [role=button], .ttg-more, .dot, .bpaste, .buffer, .mark';
   // A touch snaps to the nearest control within a finger's radius: the point and a ring of
   // points R px round it must all be off controls and inside the panel. The widest ring
   // that leaves a point wins (24, then 16, then 12 for a tight grid like Exposé's), on a

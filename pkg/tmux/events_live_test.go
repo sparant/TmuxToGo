@@ -37,7 +37,7 @@ func startLiveRig(t *testing.T, events bool, safety time.Duration) *liveRig {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux not installed — skipping the live layout-watcher test")
 	}
-	r := &liveRig{socket: filepath.Join(t.TempDir(), "wt-events.sock")}
+	r := &liveRig{socket: filepath.Join(t.TempDir(), "ttg-events.sock")}
 	r.ext = func(args ...string) (string, error) { return runTmuxOn(r.socket, args...) }
 	if _, err := r.ext("new-session", "-d", "-s", "live", "-x", "120", "-y", "40"); err != nil {
 		t.Skipf("could not start a tmux server: %v", err)
@@ -192,7 +192,7 @@ func TestLiveWatcherCarriesEachChangeToTheClient(t *testing.T) {
 	r.await(t, "copy mode exit", time.Now(), func(l *Layout) bool { return !l.ActivePaneInMode })
 
 	// A background program change updates the app key, with nobody touching the
-	// client: the wt-panes subscription sees the command change.
+	// client: the ttg-panes subscription sees the command change.
 	before := r.ctrl.GetLayout().ActivePaneApp
 	if before == nil {
 		t.Fatal("no app key before")
@@ -205,16 +205,16 @@ func TestLiveWatcherCarriesEachChangeToTheClient(t *testing.T) {
 	t.Logf("program change (%s -> %s) reached the layout in %v", before.Key, r.ctrl.GetLayout().ActivePaneApp.Key, d)
 
 	// A shared option written by another process (no nudge here) reaches the
-	// layout through the wt-state subscription.
+	// layout through the ttg-state subscription.
 	t0 = time.Now()
 	r.ext("set-option", "-g", StateOptionDefault, `{"rev":7,"x":"from-elsewhere"}`)
 	d = r.await(t, "state option", t0, func(l *Layout) bool { return strings.Contains(string(l.State), "from-elsewhere") })
-	t.Logf("an outside @wt_state write reached the layout in %v", d)
-	// …and @wt_working, which the stoplight hooks set.
+	t.Logf("an outside @ttg_state write reached the layout in %v", d)
+	// …and @ttg_working, which the stoplight hooks set.
 	t0 = time.Now()
-	r.ext("set-option", "-w", "-t", other, "@wt_working", "2")
-	d = r.await(t, "@wt_working", t0, func(l *Layout) bool { return l.AllWorking[other] == "2" })
-	t.Logf("an outside @wt_working write reached the layout in %v", d)
+	r.ext("set-option", "-w", "-t", other, "@ttg_working", "2")
+	d = r.await(t, "@ttg_working", t0, func(l *Layout) bool { return l.AllWorking[other] == "2" })
+	t.Logf("an outside @ttg_working write reached the layout in %v", d)
 
 	// new window, close
 	t0 = time.Now()
@@ -273,7 +273,7 @@ func TestLiveWatcherIsSilentWhenIdle(t *testing.T) {
 	}
 }
 
-// TestLiveSwitchLatency measures how long a window switch made outside webtmux
+// TestLiveSwitchLatency measures how long a window switch made outside tmuxtogo
 // (the phone's own Ctrl+B n, another client) takes to reach the layout: the
 // fixed 500 ms poll this replaces, then the event watcher. Logged with -v; the
 // numbers are in HANDOFF-246.md (retired; in git at 80e52aec). The only assertion is that events are not worse.
@@ -370,7 +370,7 @@ func TestLiveControlClientIsUTF8InAPosixLocale(t *testing.T) {
 	}
 }
 
-// Item 278: tmux's rectangle selection reaches the layout through the wt-panes
+// Item 278: tmux's rectangle selection reaches the layout through the ttg-panes
 // subscription alone (#{rectangle_toggle}; copy-mode enter/exit has its own
 // notification, a rectangle toggle has none), with no safety poll and nothing run
 // over the control client that a pane could show (item 242).
@@ -420,7 +420,7 @@ func TestLiveRectangleToggleReachesTheLayout(t *testing.T) {
 	}
 }
 
-// Item 304: a paste buffer set or deleted outside webtmux reaches the layout without
+// Item 304: a paste buffer set or deleted outside tmuxtogo reaches the layout without
 // the safety refresh, also on tmux older than 3.4, which sends no
 // %paste-buffer-changed (checkBuffers). A server with no buffer at all must survive
 // the watcher.
@@ -436,14 +436,14 @@ func TestLiveOutsidePasteBufferReachesTheLayout(t *testing.T) {
 		return false
 	}
 	t0 := time.Now()
-	if _, err := r.ext("set-buffer", "-b", "wt-304", "--", "from-elsewhere"); err != nil {
+	if _, err := r.ext("set-buffer", "-b", "ttg-304", "--", "from-elsewhere"); err != nil {
 		t.Fatal(err)
 	}
-	d := r.await(t, "new paste buffer", t0, func(l *Layout) bool { return has(l, "wt-304") })
+	d := r.await(t, "new paste buffer", t0, func(l *Layout) bool { return has(l, "ttg-304") })
 	t.Logf("an outside set-buffer reached the layout in %v", d)
 	t0 = time.Now()
-	if _, err := r.ext("delete-buffer", "-b", "wt-304"); err != nil {
+	if _, err := r.ext("delete-buffer", "-b", "ttg-304"); err != nil {
 		t.Fatal(err)
 	}
-	r.await(t, "deleted paste buffer", t0, func(l *Layout) bool { return !has(l, "wt-304") })
+	r.await(t, "deleted paste buffer", t0, func(l *Layout) bool { return !has(l, "ttg-304") })
 }

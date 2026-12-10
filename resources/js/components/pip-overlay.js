@@ -1,4 +1,4 @@
-// <webtmux-pip> — the live "Preview": a set of read-only, always-fresh previews of
+// <tmuxtogo-pip> — the live "Preview": a set of read-only, always-fresh previews of
 // tmux windows, fed from the shared CaptureCache (the same per-window capture
 // buffers Exposé uses) and polled so they stay live. Clicking a preview switches
 // the FOCUSED region to that window.
@@ -9,7 +9,7 @@
 //
 //   • the docked PREVIEW BAR, spanning a screen edge (top/bottom/left/right). The
 //     default, and where Ctrl+Alt+I puts a window. Unlike a floating box the bar does
-//     NOT cover the terminal — it RESERVES space (via the --wt-preview-* vars that pad
+//     NOT cover the terminal — it RESERVES space (via the --ttg-preview-* vars that pad
 //     #app), so it sits at the terminal's own level. Holds any number of tiles.
 //   • a corner PICTURE-IN-PICTURE box, pinned to one of the four screen corners and
 //     floating OVER the terminal (z-index 50). Each corner holds at most one window, so
@@ -75,7 +75,7 @@ const isSvc = (id) => typeof id === 'string' && isService(id);
 const tmuxIds = (ids) => ids.filter((id) => !isSvc(id));
 import { xtermTheme, loadTheme } from '../term-theme.js';
 // The preview tiles are terminals: they draw in the terminal's own stack (an xterm option, so
-// a literal stack, not the --wt-code-font variable a stylesheet can name).
+// a literal stack, not the --ttg-code-font variable a stylesheet can name).
 import { FALLBACK_STACK } from '../font-family.js';
 import { bindDoubleTap } from '../double-tap.js';
 import { emptyTapAction, PressKind } from '../empty-tap.js';
@@ -84,14 +84,14 @@ import {
 } from '../content-bounds.js';
 
 const XTERM_CSS = new URL('../../vendor/xterm.css', import.meta.url).href;
-// This webtmux server's identity (its listen port, from config.js), which keys the
+// This tmuxtogo server's identity (its listen port, from config.js), which keys the
 // bar's persisted thickness — see "the bar's THICKNESS" in preview-slots.js.
-const INSTANCE = (typeof window !== 'undefined' && window.webtmux_instance) || '';
+const INSTANCE = (typeof window !== 'undefined' && window.tmuxtogo_instance) || '';
 // The paged grid's drag page turn: how close to the left/right edge, and how long held.
 const POLL_MS = 1500;      // keep previews live (server coalesces to 500ms)
 const STALE_MS = 5000;     // no fresh capture for this long => the window is gone
 
-export class WebtmuxPip extends LitElement {
+export class TmuxToGoPip extends LitElement {
   static properties = {
     // Reflected so the host CSS (and a debugging eye) can tell a live preview from an
     // empty or tucked-away one: 'on' | 'off'. It no longer names a SHAPE — the shape is
@@ -143,42 +143,42 @@ export class WebtmuxPip extends LitElement {
     .xterm .xterm-viewport { background-color: var(--term-bg); }
 
     /* ---- the docked BAR: a strip at terminal z-level (space is reserved by #app
-       padding via the --wt-preview-* vars, so it never floats over content) --- */
+       padding via the --ttg-preview-* vars, so it never floats over content) --- */
     .bar { display: none; }
     .bar.on {
       display: flex;
       position: fixed;
       z-index: 30;
-      background: var(--wt-c-0e1220, #0e1220);
-      border: 1px solid var(--wt-c-0f3460, #0f3460);
+      background: var(--ttg-c-0e1220, #0e1220);
+      border: 1px solid var(--ttg-c-0f3460, #0f3460);
       box-sizing: border-box;
-      font-family: var(--wt-ui-font);
+      font-family: var(--ttg-ui-font);
     }
     /* FLOATING (float|mount, hosted-pins.js): the same strip drawn OVER the terminals,
        which keep their size (_applySpace reserves nothing). Translucent like the other
        overlays; the bottom edge stays above the host's reserved area. */
     .bar.on.float {
-      background: color-mix(in srgb, var(--wt-c-0e1220, #0e1220) 82%, transparent);
+      background: color-mix(in srgb, var(--ttg-c-0e1220, #0e1220) 82%, transparent);
       -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
       z-index: 45;
     }
-    .bar.on.float[edge='bottom'] { bottom: calc(var(--wt-host-inset-bottom, 0px) + var(--wt-panel-pad-bottom, 0px)); }
+    .bar.on.float[edge='bottom'] { bottom: calc(var(--ttg-host-inset-bottom, 0px) + var(--ttg-panel-pad-bottom, 0px)); }
     .bar[edge='top'] {
-      top: calc(var(--wt-toolbar-h, 44px) + var(--wt-host-inset-top, 0px)); left: var(--wt-host-inset-left, 0px); right: var(--wt-host-inset-right, 0px); height: var(--bar-thick, 200px);
+      top: calc(var(--ttg-toolbar-h, 44px) + var(--ttg-host-inset-top, 0px)); left: var(--ttg-host-inset-left, 0px); right: var(--ttg-host-inset-right, 0px); height: var(--bar-thick, 200px);
       border-width: 0 0 1px 0; flex-direction: row;
     }
     .bar[edge='bottom'] {
-      bottom: var(--wt-host-inset-bottom, 0px); left: var(--wt-host-inset-left, 0px); right: var(--wt-host-inset-right, 0px); height: var(--bar-thick, 200px);
+      bottom: var(--ttg-host-inset-bottom, 0px); left: var(--ttg-host-inset-left, 0px); right: var(--ttg-host-inset-right, 0px); height: var(--bar-thick, 200px);
       border-width: 1px 0 0 0; flex-direction: row;
     }
     .bar[edge='left'] {
-      left: var(--wt-host-inset-left, 0px); top: calc(var(--wt-toolbar-h, 44px) + var(--wt-host-inset-top, 0px)); bottom: var(--wt-host-inset-bottom, 0px); width: var(--bar-thick, 200px);
+      left: var(--ttg-host-inset-left, 0px); top: calc(var(--ttg-toolbar-h, 44px) + var(--ttg-host-inset-top, 0px)); bottom: var(--ttg-host-inset-bottom, 0px); width: var(--bar-thick, 200px);
       border-width: 0 1px 0 0; flex-direction: column;
     }
     /* Inside any MOUNTED sidebars, which keep the screen edge (index.html leaves the
        bar's gap between them and the terminal); a floating one still covers it. */
     .bar[edge='right'] {
-      right: calc(var(--wt-sidebar-dock-w, 0px) + var(--wt-host-inset-right, 0px)); top: calc(var(--wt-toolbar-h, 44px) + var(--wt-host-inset-top, 0px)); bottom: var(--wt-host-inset-bottom, 0px); width: var(--bar-thick, 200px);
+      right: calc(var(--ttg-sidebar-dock-w, 0px) + var(--ttg-host-inset-right, 0px)); top: calc(var(--ttg-toolbar-h, 44px) + var(--ttg-host-inset-top, 0px)); bottom: var(--ttg-host-inset-bottom, 0px); width: var(--bar-thick, 200px);
       border-width: 0 0 0 1px; flex-direction: column;
     }
 
@@ -186,10 +186,10 @@ export class WebtmuxPip extends LitElement {
        every previewed window in the paged grid (tile-grid-view.js), no dock or
        hide controls, no grip. */
     .bar[edge='region'] {
-      left: var(--wt-panel-x, 0px); top: var(--wt-panel-y, 0px);
-      width: var(--wt-panel-w, 0px); height: var(--wt-panel-h, 0px);
+      left: var(--ttg-panel-x, 0px); top: var(--ttg-panel-y, 0px);
+      width: var(--ttg-panel-w, 0px); height: var(--ttg-panel-h, 0px);
       border-width: 0; flex-direction: column; z-index: 40;
-      padding-bottom: var(--wt-panel-pad-bottom, 0px); box-sizing: border-box;
+      padding-bottom: var(--ttg-panel-pad-bottom, 0px); box-sizing: border-box;
     }
     .bar[edge='region'] .tbtn.corner, .bar[edge='region'] .tbtn.tobar { display: none; }
     /* Full screen (placement 'normal' under a host's panelFull, opened): the whole box
@@ -200,42 +200,42 @@ export class WebtmuxPip extends LitElement {
        iPhone a fixed element follows a layout viewport WebKit updates lazily). */
     .bar[edge='full'] {
       position: absolute;
-      left: var(--wt-full-l, 0px); top: var(--wt-full-t, 0px);
-      right: var(--wt-full-r, 0px); bottom: var(--wt-full-b, 0px);
+      left: var(--ttg-full-l, 0px); top: var(--ttg-full-t, 0px);
+      right: var(--ttg-full-r, 0px); bottom: var(--ttg-full-b, 0px);
       width: auto; height: auto; transform: none;
       border-width: 0; flex-direction: column; z-index: 190;
-      background: var(--wt-c-10142a, #10142a);
+      background: var(--ttg-c-10142a, #10142a);
     }
     .bar[edge='full'] .tbtn.corner, .bar[edge='full'] .tbtn.tobar { display: none; }
     .full-head {
       flex: 0 0 auto;
       display: flex; align-items: center; gap: 8px;
       min-height: 48px; padding: 0 4px 0 12px;
-      border-bottom: 1px solid var(--wt-c-0f3460, #0f3460);
-      background: var(--wt-c-16213e, #16213e);
+      border-bottom: 1px solid var(--ttg-c-0f3460, #0f3460);
+      background: var(--ttg-c-16213e, #16213e);
     }
     .full-title {
       flex: 1 1 auto; min-width: 0;
-      color: var(--wt-c-eaf0ff, #eaf0ff);
-      font: 600 16px/1.2 var(--wt-ui-font);
+      color: var(--ttg-c-eaf0ff, #eaf0ff);
+      font: 600 16px/1.2 var(--ttg-ui-font);
     }
     .full-close {
       flex: 0 0 auto; width: 44px; height: 44px; padding: 0;
       display: inline-flex; align-items: center; justify-content: center;
-      color: var(--wt-c-cfd8ff, #cfd8ff); background: transparent;
+      color: var(--ttg-c-cfd8ff, #cfd8ff); background: transparent;
       border: none; border-radius: 8px; font-size: 26px; line-height: 1; cursor: pointer;
     }
-    .full-close:active { background: var(--wt-c-0f3460, #0f3460); }
+    .full-close:active { background: var(--ttg-c-0f3460, #0f3460); }
     .bar .empty {
       margin: auto; padding: 16px; max-width: 32em; text-align: center;
-      color: var(--wt-c-8fa3c8, #8fa3c8); font-size: 13px; line-height: 1.5;
+      color: var(--ttg-c-8fa3c8, #8fa3c8); font-size: 13px; line-height: 1.5;
     }
 
     /* The resize GRIP: a thin strip along the bar's INNER edge (the one facing the
        terminal). Drag it to set the bar's thickness; double-click to reset it. It sits
        above the tiles so a tile's own drag (reorder / undock) never starts from it. */
     .grip { position: absolute; z-index: 3; background: transparent; touch-action: none; }
-    .grip:hover, .grip.active { background: rgba(var(--wt-c-7cc0ff-rgb, 124, 192, 255), 0.45); }
+    .grip:hover, .grip.active { background: rgba(var(--ttg-c-7cc0ff-rgb, 124, 192, 255), 0.45); }
     .bar[edge='top'] .grip    { left: 0; right: 0; bottom: -3px; height: 7px; cursor: ns-resize; }
     .bar[edge='bottom'] .grip { left: 0; right: 0; top: -3px; height: 7px; cursor: ns-resize; }
     .bar[edge='left'] .grip   { top: 0; bottom: 0; right: -3px; width: 7px; cursor: ew-resize; }
@@ -248,12 +248,12 @@ export class WebtmuxPip extends LitElement {
       position: fixed;
       z-index: 50;
       width: 360px;
-      background: var(--wt-c-12131f, #12131f);
-      border: 1px solid var(--wt-c-0f3460, #0f3460);
+      background: var(--ttg-c-12131f, #12131f);
+      border: 1px solid var(--ttg-c-0f3460, #0f3460);
       border-radius: 8px;
       box-shadow: 0 10px 34px rgba(0, 0, 0, 0.6);
       overflow: hidden;
-      font-family: var(--wt-ui-font);
+      font-family: var(--ttg-ui-font);
       /* The box no longer balloons on hover: hovering it previews the window in a real
          terminal region, which is bigger and doesn't cover what the box was over. The
          transition stays for the mini↔normal change below. */
@@ -264,27 +264,27 @@ export class WebtmuxPip extends LitElement {
        publishing the width it occupies, 0 when closed) and — new, now that both can be
        on screen at once — the space the docked BAR reserved. A PiP box that floats over
        the bar would be covering the one surface that was built not to cover anything. */
-    /* …and a native host's insets (--wt-host-inset-*, which also keep them out of a
+    /* …and a native host's insets (--ttg-host-inset-*, which also keep them out of a
        panel region and its hinge; see js/panel-region.js). */
     .pipbox[corner='tl'] {
-      top: calc(var(--wt-toolbar-h, 44px) + var(--wt-host-inset-top, 0px) + var(--wt-preview-top, 0px) + 12px);
-      left: calc(var(--wt-host-inset-left, 0px) + var(--wt-preview-left, 0px) + 16px);
+      top: calc(var(--ttg-toolbar-h, 44px) + var(--ttg-host-inset-top, 0px) + var(--ttg-preview-top, 0px) + 12px);
+      left: calc(var(--ttg-host-inset-left, 0px) + var(--ttg-preview-left, 0px) + 16px);
     }
     .pipbox[corner='tr'] {
-      top: calc(var(--wt-toolbar-h, 44px) + var(--wt-host-inset-top, 0px) + var(--wt-preview-top, 0px) + 12px);
-      right: calc(var(--wt-host-inset-right, 0px) + var(--wt-sidebar-w, 0px) + var(--wt-preview-right, 0px) + 16px);
+      top: calc(var(--ttg-toolbar-h, 44px) + var(--ttg-host-inset-top, 0px) + var(--ttg-preview-top, 0px) + 12px);
+      right: calc(var(--ttg-host-inset-right, 0px) + var(--ttg-sidebar-w, 0px) + var(--ttg-preview-right, 0px) + 16px);
     }
     .pipbox[corner='bl'] {
-      bottom: calc(var(--wt-host-inset-bottom, 0px) + var(--wt-preview-bottom, 0px) + 16px);
-      left: calc(var(--wt-host-inset-left, 0px) + var(--wt-preview-left, 0px) + 16px);
+      bottom: calc(var(--ttg-host-inset-bottom, 0px) + var(--ttg-preview-bottom, 0px) + 16px);
+      left: calc(var(--ttg-host-inset-left, 0px) + var(--ttg-preview-left, 0px) + 16px);
     }
     .pipbox[corner='br'] {
-      bottom: calc(var(--wt-host-inset-bottom, 0px) + var(--wt-preview-bottom, 0px) + 16px);
-      right: calc(var(--wt-host-inset-right, 0px) + var(--wt-sidebar-w, 0px) + var(--wt-preview-right, 0px) + 16px);
+      bottom: calc(var(--ttg-host-inset-bottom, 0px) + var(--ttg-preview-bottom, 0px) + 16px);
+      right: calc(var(--ttg-host-inset-right, 0px) + var(--ttg-sidebar-w, 0px) + var(--ttg-preview-right, 0px) + 16px);
     }
     /* A box narrower than its 360px when the space between the insets is (a phone, a
        half screen), so it never hangs past them. */
-    .pipbox.on { max-width: calc(100vw - var(--wt-host-inset-left, 0px) - var(--wt-host-inset-right, 0px) - var(--wt-sidebar-w, 0px) - 32px); }
+    .pipbox.on { max-width: calc(100vw - var(--ttg-host-inset-left, 0px) - var(--ttg-host-inset-right, 0px) - var(--ttg-sidebar-w, 0px) - 32px); }
 
     /* Self-preview HINT: a corner box holding the very window the FOCUSED pane is
        already showing is a live copy of what is right in front of you. We don't blank it
@@ -319,8 +319,8 @@ export class WebtmuxPip extends LitElement {
       position: relative;
       display: flex;
       flex-direction: column;
-      background: var(--wt-c-12131f, #12131f);
-      border: 1px solid var(--wt-c-0f3460, #0f3460);
+      background: var(--ttg-c-12131f, #12131f);
+      border: 1px solid var(--ttg-c-0f3460, #0f3460);
       border-radius: 6px;
       overflow: hidden;
       box-sizing: border-box;
@@ -340,7 +340,7 @@ export class WebtmuxPip extends LitElement {
     .bar[edge='bottom'] .ptile { flex: 0 0 calc(var(--bar-thick, 200px) * 1.5); height: 100%; }
     .bar[edge='left'] .ptile,
     .bar[edge='right'] .ptile { flex: 0 0 auto; height: calc(var(--bar-thick, 200px) * 0.75); width: 100%; }
-    .ptile.current { border-color: var(--wt-c-37d17a, #37d17a); }
+    .ptile.current { border-color: var(--ttg-c-37d17a, #37d17a); }
     /* A pinned service has no work state: no stoplight, no age. */
     .ptile.svc .pwork, .ptile.svc .work-age { display: none; }
     /* Shown in another view (view-identity.js): the dotted "elsewhere" look. */
@@ -359,8 +359,8 @@ export class WebtmuxPip extends LitElement {
     .ptile { touch-action: var(--tile-touch, none); -webkit-touch-callout: none; }
     .ptile.scrub-over::after {
       content: ''; position: absolute; inset: 0; z-index: 4; pointer-events: none;
-      border: 2px solid var(--wt-c-4a9eff, #4a9eff); border-radius: inherit;
-      box-shadow: inset 0 0 12px rgba(var(--wt-c-4a9eff-rgb, 74, 158, 255), 0.45);
+      border: 2px solid var(--ttg-c-4a9eff, #4a9eff); border-radius: inherit;
+      box-shadow: inset 0 0 12px rgba(var(--ttg-c-4a9eff-rgb, 74, 158, 255), 0.45);
     }
     .tiles.scrubbing .tbtn { opacity: 0 !important; pointer-events: none !important; }
 
@@ -388,8 +388,8 @@ export class WebtmuxPip extends LitElement {
       content: '';
       position: absolute;
       z-index: 4;
-      background: var(--wt-c-6ba8ff, #6ba8ff);
-      box-shadow: 0 0 7px rgba(var(--wt-c-6ba8ff-rgb, 107, 168, 255), 0.95);
+      background: var(--ttg-c-6ba8ff, #6ba8ff);
+      box-shadow: 0 0 7px rgba(var(--ttg-c-6ba8ff-rgb, 107, 168, 255), 0.95);
       pointer-events: none;
     }
     /* A row bar cuts vertically between tiles; a column bar cuts horizontally. */
@@ -408,16 +408,16 @@ export class WebtmuxPip extends LitElement {
     /* The bar says it is the target for the length of the drag — which is the whole
        instruction for a corner box being dragged, since until the pointer is over the
        bar there is no insertion line to read. */
-    .bar.dragging { border-color: var(--wt-c-4a7fd0, #4a7fd0); }
+    .bar.dragging { border-color: var(--ttg-c-4a7fd0, #4a7fd0); }
 
     .pframe {
       position: relative;
       flex: 1 1 auto;
       min-height: 0;
-      background: var(--wt-c-1a1a2e, #1a1a2e);
+      background: var(--ttg-c-1a1a2e, #1a1a2e);
       overflow: hidden;
       cursor: pointer;                 /* the whole preview is click-to-activate */
-      border-bottom: 1px solid var(--wt-c-0f3460, #0f3460);
+      border-bottom: 1px solid var(--ttg-c-0f3460, #0f3460);
     }
     /* A corner box keeps the classic fixed-height frame. */
     .pipbox .pframe { height: 216px; flex: none; transition: height 0.2s ease; }
@@ -444,8 +444,8 @@ export class WebtmuxPip extends LitElement {
     .stale-tag {
       position: absolute; inset: 0;
       display: flex; align-items: center; justify-content: center;
-      color: var(--wt-c-ffb4b4, #ffb4b4); font-size: 13px; letter-spacing: 0.04em;
-      text-shadow: 0 1px 4px var(--wt-c-000000, #000); pointer-events: none;
+      color: var(--ttg-c-ffb4b4, #ffb4b4); font-size: 13px; letter-spacing: 0.04em;
+      text-shadow: 0 1px 4px var(--ttg-c-000000, #000); pointer-events: none;
     }
 
     /* The label strip (.plabel, .idx, .name) and the stoplight in it (.pwork): one
@@ -474,9 +474,9 @@ export class WebtmuxPip extends LitElement {
       position: absolute;
       display: flex; align-items: center; justify-content: center;
       border-radius: 6px;
-      border: 2px solid rgba(var(--wt-c-a0bef5-rgb, 160, 190, 245), 0.85);
-      background: rgba(var(--wt-c-090d1c-rgb, 9, 13, 28), 0.9);
-      color: var(--wt-c-e2e9fb, #e2e9fb); cursor: pointer; line-height: 1; padding: 0;
+      border: 2px solid rgba(var(--ttg-c-a0bef5-rgb, 160, 190, 245), 0.85);
+      background: rgba(var(--ttg-c-090d1c-rgb, 9, 13, 28), 0.9);
+      color: var(--ttg-c-e2e9fb, #e2e9fb); cursor: pointer; line-height: 1; padding: 0;
       opacity: 0; pointer-events: none;
       transition: opacity 0.12s, transform 0.1s, border-color 0.12s, background 0.12s;
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
@@ -494,9 +494,9 @@ export class WebtmuxPip extends LitElement {
     .tbtn.tr { top: 8px; right: 8px; }
     .tbtn.bl { bottom: 8px; left: 8px; }
     .tbtn.br { bottom: 8px; right: 8px; }
-    .tbtn.corner:hover { transform: scale(1.15); border-color: var(--wt-c-7cc0ff, #7cc0ff); background: rgba(var(--wt-c-141c36-rgb, 20, 28, 54), 0.95); color: var(--wt-c-ffffff, #fff); }
-    .tbtn.corner.active { border-color: var(--wt-c-37d17a, #37d17a); color: var(--wt-c-37d17a, #37d17a); }
-    .tbtn.corner.active:hover { border-color: var(--wt-c-5be39a, #5be39a); color: var(--wt-c-ffffff, #fff); }
+    .tbtn.corner:hover { transform: scale(1.15); border-color: var(--ttg-c-7cc0ff, #7cc0ff); background: rgba(var(--ttg-c-141c36-rgb, 20, 28, 54), 0.95); color: var(--ttg-c-ffffff, #fff); }
+    .tbtn.corner.active { border-color: var(--ttg-c-37d17a, #37d17a); color: var(--ttg-c-37d17a, #37d17a); }
+    .tbtn.corner.active:hover { border-color: var(--ttg-c-5be39a, #5be39a); color: var(--ttg-c-ffffff, #fff); }
     /* Close (top centre) and back-to-the-bar (bottom centre): the two controls that are
        not about a corner get the two edges no corner button claims. */
     .tbtn.close, .tbtn.tobar {
@@ -505,8 +505,8 @@ export class WebtmuxPip extends LitElement {
     }
     .tbtn.close { top: 8px; border-color: rgba(233, 69, 96, 0.7); }
     .tbtn.tobar { bottom: 8px; }
-    .tbtn.close:hover { transform: translateX(-50%) scale(1.12); border-color: var(--wt-c-e94560, #e94560); background: var(--wt-c-e94560, #e94560); color: var(--wt-c-ffffff, #fff); }
-    .tbtn.tobar:hover { transform: translateX(-50%) scale(1.12); border-color: var(--wt-c-7cc0ff, #7cc0ff); background: rgba(var(--wt-c-141c36-rgb, 20, 28, 54), 0.95); color: var(--wt-c-ffffff, #fff); }
+    .tbtn.close:hover { transform: translateX(-50%) scale(1.12); border-color: var(--ttg-c-e94560, #e94560); background: var(--ttg-c-e94560, #e94560); color: var(--ttg-c-ffffff, #fff); }
+    .tbtn.tobar:hover { transform: translateX(-50%) scale(1.12); border-color: var(--ttg-c-7cc0ff, #7cc0ff); background: rgba(var(--ttg-c-141c36-rgb, 20, 28, 54), 0.95); color: var(--ttg-c-ffffff, #fff); }
 
     /* ---- bar chrome: a compact always-visible control cluster ---------------- */
     .barctl {
@@ -515,7 +515,7 @@ export class WebtmuxPip extends LitElement {
       align-items: center;
       gap: 4px;
       padding: 6px;
-      background: var(--wt-c-0b0f1c, #0b0f1c);
+      background: var(--ttg-c-0b0f1c, #0b0f1c);
     }
     .bar[edge='left'] .barctl,
     .bar[edge='right'] .barctl { flex-direction: row; flex-wrap: wrap; justify-content: center; }
@@ -526,14 +526,14 @@ export class WebtmuxPip extends LitElement {
       width: 28px; height: 28px;
       display: flex; align-items: center; justify-content: center;
       border-radius: 6px;
-      border: 1px solid var(--wt-c-0f3460, #0f3460);
-      background: var(--wt-c-1a1a2e, #1a1a2e); color: var(--wt-c-cccccc, #ccc);
+      border: 1px solid var(--ttg-c-0f3460, #0f3460);
+      background: var(--ttg-c-1a1a2e, #1a1a2e); color: var(--ttg-c-cccccc, #ccc);
       cursor: pointer; font-size: 15px; line-height: 1; padding: 0;
     }
-    .bbtn:hover { border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); }
-    .bbtn.active { border-color: var(--wt-c-37d17a, #37d17a); color: var(--wt-c-37d17a, #37d17a); }
-    .bbtn.hide { border-color: rgba(233, 69, 96, 0.5); color: var(--wt-c-f3a7b4, #f3a7b4); }
-    .bbtn.hide:hover { background: var(--wt-c-e94560, #e94560); color: var(--wt-c-ffffff, #fff); border-color: var(--wt-c-e94560, #e94560); }
+    .bbtn:hover { border-color: var(--ttg-c-4a9eff, #4a9eff); color: var(--ttg-c-ffffff, #fff); }
+    .bbtn.active { border-color: var(--ttg-c-37d17a, #37d17a); color: var(--ttg-c-37d17a, #37d17a); }
+    .bbtn.hide { border-color: rgba(233, 69, 96, 0.5); color: var(--ttg-c-f3a7b4, #f3a7b4); }
+    .bbtn.hide:hover { background: var(--ttg-c-e94560, #e94560); color: var(--ttg-c-ffffff, #fff); border-color: var(--ttg-c-e94560, #e94560); }
 
     /* ATTENTION FLASH on a thumbnail: the RING variant from alert-flash.js, drawn
        inset on the tile. A thumbnail is there to be read, so it is the one surface
@@ -547,12 +547,12 @@ export class WebtmuxPip extends LitElement {
        the label strip opens the tile's actions in words instead. Its target is the
        full 44px: the label's height plus the strip of frame above it, at the tile's
        bottom-right corner, where a tap would otherwise select. */
-    .plabel .wt-more {
+    .plabel .ttg-more {
       position: relative; z-index: 4;
       flex: 0 0 auto; align-self: stretch;
       width: 44px; margin: -5px -9px -5px -4px;
     }
-    .plabel .wt-more::before {
+    .plabel .ttg-more::before {
       content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 44px;
     }
     @media (hover: none), (pointer: coarse) {
@@ -560,22 +560,22 @@ export class WebtmuxPip extends LitElement {
     }
     /* The tile's drag handle on a touch screen (touch-drag.js), at the label's start;
        its target reaches up into the frame like the "⋯"'s. Only where tiles move. */
-    .plabel .wt-grip {
+    .plabel .ttg-grip {
       display: none;
       position: relative; z-index: 4;
       flex: 0 0 auto; align-self: stretch; align-items: center; justify-content: center;
       width: 40px; margin: -5px 2px -5px -9px;
-      font-size: 16px; line-height: 1; color: var(--wt-c-7cc0ff, #7cc0ff);
+      font-size: 16px; line-height: 1; color: var(--ttg-c-7cc0ff, #7cc0ff);
       touch-action: none; cursor: grab;
       -webkit-user-select: none; user-select: none;
     }
-    .plabel .wt-grip::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 44px; }
-    .plabel .wt-grip::after { content: ''; display: block; width: 10px; height: 16px; background-image: radial-gradient(circle, currentColor 1.7px, transparent 2.1px); background-size: 5px 5.334px; background-repeat: repeat; }
+    .plabel .ttg-grip::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 44px; }
+    .plabel .ttg-grip::after { content: ''; display: block; width: 10px; height: 16px; background-image: radial-gradient(circle, currentColor 1.7px, transparent 2.1px); background-size: 5px 5.334px; background-repeat: repeat; }
     /* On a touch screen the dock and hide buttons stand down: the bar's position is a
        tool (tools.pinnedBar) — in a host's tools menu, or the page's own tools tray —
        and the bar gives its whole length to the tiles (the user, 2026-11-17). Only
        where no tools list can be reached does the bar keep its own "⋯" (barmore). */
-    .barctl .wt-more.barmore { width: 44px; height: 44px; flex: 0 0 auto; }
+    .barctl .ttg-more.barmore { width: 44px; height: 44px; flex: 0 0 auto; }
     .barctl.only-more { display: none; }
     @media (hover: none), (pointer: coarse) {
       .barctl.only-more { display: flex; }
@@ -583,7 +583,7 @@ export class WebtmuxPip extends LitElement {
       .barctl:not(.with-more):not(.only-more) { display: none; }
     }
     @media (hover: none), (pointer: coarse) {
-      .plabel .wt-grip { display: inline-flex; }
+      .plabel .ttg-grip { display: inline-flex; }
     }
 
     /* TWO LINES on a pinned tile (the user, 2026-11-18: "not enough room to see the
@@ -593,12 +593,12 @@ export class WebtmuxPip extends LitElement {
        order on the second line) is as it was. The strip is 3 + 14 + 14 + 4 = 35px
        (was 25): the frame, which is flex:1, gives up the 10px. Last used tiles are the
        same component but draw no grip or "⋯", so they keep their one line. */
-    :host(:not(webtmux-last-used)) .plabel {
+    :host(:not(tmuxtogo-last-used)) .plabel {
       flex-wrap: wrap; gap: 0 7px; padding: 3px 9px 4px; line-height: 14px;
     }
-    :host(:not(webtmux-last-used)) .plabel .name { order: -1; flex: 0 0 100%; }
-    :host(:not(webtmux-last-used)) .plabel .wt-more { margin: -3px -9px -4px auto; }
-    :host(:not(webtmux-last-used)) .plabel .wt-grip { margin: -3px 2px -4px -9px; }
+    :host(:not(tmuxtogo-last-used)) .plabel .name { order: -1; flex: 0 0 100%; }
+    :host(:not(tmuxtogo-last-used)) .plabel .ttg-more { margin: -3px -9px -4px auto; }
+    :host(:not(tmuxtogo-last-used)) .plabel .ttg-grip { margin: -3px 2px -4px -9px; }
 
     /* ---- the tile grid (tile-grid-view.js): the bar's tiles, the region's and the full
        screen's, in fixed pages along the long side with the dots beside them. The
@@ -611,8 +611,8 @@ export class WebtmuxPip extends LitElement {
     }
     .tg-over > .ptile::after {
       content: ''; position: absolute; inset: 0; z-index: 4; pointer-events: none;
-      border: 2px solid var(--wt-c-4a9eff, #4a9eff); border-radius: inherit;
-      box-shadow: inset 0 0 12px rgba(var(--wt-c-4a9eff-rgb, 74, 158, 255), 0.45);
+      border: 2px solid var(--ttg-c-4a9eff, #4a9eff); border-radius: inherit;
+      box-shadow: inset 0 0 12px rgba(var(--ttg-c-4a9eff-rgb, 74, 158, 255), 0.45);
     }
     .tg-cell.tg-over { outline: none; }
     .tg-scrubbing .tbtn { opacity: 0 !important; pointer-events: none !important; }
@@ -709,11 +709,11 @@ export class WebtmuxPip extends LitElement {
     // A theme change (SplitManager._applyLook) recolours the tiles already made.
     this._onLook = () => { const t = xtermTheme(loadTheme()); for (const r of this._terms.values()) r.term.options.theme = t; };
     this._pollTimer = null;
-    // Per-window @wt_working, pushed by the SplitManager (the same map the recents
+    // Per-window @ttg_working, pushed by the SplitManager (the same map the recents
     // strip reads) so each tile can show its stoplight.
     this._working = new Map();
     // …and the two "how long" readings the recents tab's time-in-state badge is built
-    // from (@wt_working_since, #{window_activity}), plus which reading a click on a
+    // from (@ttg_working_since, #{window_activity}), plus which reading a click on a
     // tile's badge picked — the same per-window override the toolbar keeps.
     this._since = new Map();
     this._activity = new Map();
@@ -765,7 +765,7 @@ export class WebtmuxPip extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     this._cornerTaps.attach(this.renderRoot);
-    window.addEventListener('webtmux-look', this._onLook);
+    window.addEventListener('tmuxtogo-look', this._onLook);
     // A double tap on the resize grip resets the bar's size, as a double-click does.
     this._unDoubleTap?.();
     this._unDoubleTap = bindDoubleTap(this.renderRoot, (path) => (path.some((n) => n?.classList?.contains('grip'))
@@ -776,7 +776,7 @@ export class WebtmuxPip extends LitElement {
     super.disconnectedCallback();
     this._unDoubleTap?.();
     this._unDoubleTap = null;
-    window.removeEventListener('webtmux-look', this._onLook);
+    window.removeEventListener('tmuxtogo-look', this._onLook);
     this._tip.dispose();
     this._itemMenu.dispose();
     this._cornerTaps.detach();
@@ -953,7 +953,7 @@ export class WebtmuxPip extends LitElement {
   // the preview in the region (panel-host.js).
   _wanted() {
     if (this.placement !== 'parked') return;
-    try { window.dispatchEvent(new CustomEvent('webtmux-preview-wanted')); } catch (e) {}
+    try { window.dispatchEvent(new CustomEvent('tmuxtogo-preview-wanted')); } catch (e) {}
   }
 
   // The panel region changed size: re-grid and re-letterbox.
@@ -1164,8 +1164,8 @@ export class WebtmuxPip extends LitElement {
       select: (id) => { this._tip.leave(); this._activate(id); },
       placement: () => this.placement,
       // The grip is the drag's; the tile's own controls keep their taps.
-      ignorePress: (e) => !!e.target?.closest?.('.wt-grip'),
-      controlPress: (e) => !!e.target?.closest?.('.tbtn, .work-age, .wt-more'),
+      ignorePress: (e) => !!e.target?.closest?.('.ttg-grip'),
+      controlPress: (e) => !!e.target?.closest?.('.tbtn, .work-age, .ttg-more'),
       keysOn: () => this._keysOn(),
       // The panel's box (the region, full screen, the Last used overlay), which decides the
       // compact page dots (tile-grid.js dotsCompact, item 260); the docked bar reads the
@@ -1301,8 +1301,8 @@ export class WebtmuxPip extends LitElement {
           corner=${c}
         ><div class="tiles" data-slot=${c}></div></div>
       `)}
-      <div class="wt-tip"></div>
-      <div class="wt-imenu"></div>
+      <div class="ttg-tip"></div>
+      <div class="ttg-imenu"></div>
     `;
   }
 
@@ -1365,7 +1365,7 @@ export class WebtmuxPip extends LitElement {
   // or the page's tools tray. Only where neither can be reached does the bar draw one
   // "⋯" (barmore, _barMenu) with them.
   _barChrome() {
-    const more = this._toolsReachable() ? '' : html`<button class="wt-more barmore" type="button" aria-label="Pinned bar actions" aria-haspopup="menu"
+    const more = this._toolsReachable() ? '' : html`<button class="ttg-more barmore" type="button" aria-label="Pinned bar actions" aria-haspopup="menu"
       @click=${(ev) => { ev.stopPropagation(); this._barMenu(ev.currentTarget); }}>⋯</button>`;
     if (Array.isArray(this.hostSettings) && this.hostSettings.includes('preview')) {
       return more ? html`<div class="barctl only-more" @click=${(e) => e.stopPropagation()}>${more}</div>` : '';
@@ -1428,7 +1428,7 @@ export class WebtmuxPip extends LitElement {
   // gesture, and the bar's dragover handlers would read a grip drag as one). The
   // thickness is applied live — the bar, the reserved #app padding and the tiles'
   // letterboxing follow the pointer — and persisted ONCE, on release, so a drag is a
-  // single @wt_state write rather than one per mousemove.
+  // single @ttg_state write rather than one per mousemove.
 
   _onGripDown = (ev) => {
     if (ev.button !== 0) return;
@@ -1573,7 +1573,7 @@ export class WebtmuxPip extends LitElement {
   _gridPointerDown(e) {
     if (e.pointerType !== 'touch') return;
     const tile = e.composedPath?.().find((n) => n?.classList?.contains?.('ptile'));
-    if (!tile || !tile.draggable || e.target?.closest?.('.wt-grip')) return;
+    if (!tile || !tile.draggable || e.target?.closest?.('.ttg-grip')) return;
     tile.draggable = false;
     const back = (ev) => {
       if (ev.pointerId !== e.pointerId) return;
@@ -1810,10 +1810,10 @@ export class WebtmuxPip extends LitElement {
   // it opens, so it always offers the corners free at that moment.
   _paintMore(tile, id) {
     const label = tile.querySelector('.plabel');
-    if (!label || label.querySelector('.wt-more')) return;
+    if (!label || label.querySelector('.ttg-more')) return;
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'wt-more';
+    b.className = 'ttg-more';
     b.textContent = '⋯';
     b.setAttribute('aria-label', 'Actions for this pinned window');
     b.setAttribute('aria-haspopup', 'menu');
@@ -1825,7 +1825,7 @@ export class WebtmuxPip extends LitElement {
     // panel region, the full-screen grid) it reorders the whole set, a page turning
     // under a drag held at the grid's edge.
     const g = document.createElement('span');
-    g.className = 'wt-grip';
+    g.className = 'ttg-grip';
     g.setAttribute('role', 'button');
     g.setAttribute('aria-label', 'Drag to move this pinned window');
     bindGrip(g, tile, {
@@ -1874,8 +1874,8 @@ export class WebtmuxPip extends LitElement {
     const corner = (path) => path.find((n) => n?.classList?.contains('ptile') && !n.closest?.('.tg-cell')) || null;
     return {
       item: (path) => { const t = corner(path); return t ? { key: t.dataset.window, el: t } : null; },
-      ignore: (path) => path.some((n) => n?.classList?.contains('tg-host') || n?.classList?.contains('wt-grip')),
-      control: (path) => path.some((n) => n?.classList?.contains('tbtn') || n?.classList?.contains('work-age') || n?.classList?.contains('wt-more')),
+      ignore: (path) => path.some((n) => n?.classList?.contains('tg-host') || n?.classList?.contains('ttg-grip')),
+      control: (path) => path.some((n) => n?.classList?.contains('tbtn') || n?.classList?.contains('work-age') || n?.classList?.contains('ttg-more')),
       tileAt: (x, y) => this._tileUnder(x, y),
       panAxis: (key) => this._panOf(this._tileEl(key)?.parentElement),
       preview: {
@@ -1894,7 +1894,7 @@ export class WebtmuxPip extends LitElement {
       // lifts a draggable on a long press): no corner tile is draggable while it is down.
       pressing: (on) => {
         for (const t of this.renderRoot?.querySelectorAll('.pipbox .ptile') || []) {
-          if (on && t.draggable) { t.draggable = false; t._wtDrag = true; } else if (!on && t._wtDrag) { t.draggable = true; t._wtDrag = false; }
+          if (on && t.draggable) { t.draggable = false; t._ttgDrag = true; } else if (!on && t._ttgDrag) { t.draggable = true; t._ttgDrag = false; }
         }
       },
       over: (key) => {
@@ -2347,7 +2347,7 @@ export class WebtmuxPip extends LitElement {
 
   // ---- working stoplight -------------------------------------------------------
 
-  // Per-window @wt_working, pushed from the SplitManager on every layout refresh.
+  // Per-window @ttg_working, pushed from the SplitManager on every layout refresh.
   // Only repaints when something actually changed — this runs on the 500ms poll.
   // sinceMap/activityMap feed the time-in-state badge; its text is re-checked every
   // call (the clock moves even when no value does) but only written when it differs.
@@ -2430,7 +2430,7 @@ export class WebtmuxPip extends LitElement {
     const el = tile || this._tileEl(id);
     if (!el) return;
     const want = alertClass(this._alertFor(id), 'ring').split(' ').filter(Boolean);
-    for (const c of ['wt-alert-ring', 'wt-alert-off', 'wt-alert-wait']) {
+    for (const c of ['ttg-alert-ring', 'ttg-alert-off', 'ttg-alert-wait']) {
       el.classList.toggle(c, want.includes(c));
     }
     this._paintGlow(id, el);
@@ -2448,7 +2448,7 @@ export class WebtmuxPip extends LitElement {
     const el = tile || this._tileEl(id);
     if (!el) return;
     const g = this._glow || {};
-    el.classList.toggle('wt-preview-glow-ring',
+    el.classList.toggle('ttg-preview-glow-ring',
       glows({ id, previewId: g.windowId, source: g.source, own: SOURCE.TILE }));
   }
 
@@ -2613,7 +2613,7 @@ export class WebtmuxPip extends LitElement {
     }
   }
 
-  // Reserve edge space for the docked BAR by publishing --wt-preview-* on :root
+  // Reserve edge space for the docked BAR by publishing --ttg-preview-* on :root
   // (consumed as #app padding, and read back by the corner boxes so they clear it). A
   // floating corner box reserves nothing — that is the difference between the two.
   _applySpace() {
@@ -2621,12 +2621,12 @@ export class WebtmuxPip extends LitElement {
     if (this._on && this.placement === 'normal' && !this._fullOn && !this.barFloating && this._wins.some((w) => w.slot === BAR)) vars[this.edge] = this._thick + 'px';
     try {
       const s = document.documentElement.style;
-      s.setProperty('--wt-preview-top', vars.top);
-      s.setProperty('--wt-preview-bottom', vars.bottom);
-      s.setProperty('--wt-preview-left', vars.left);
-      s.setProperty('--wt-preview-right', vars.right);
+      s.setProperty('--ttg-preview-top', vars.top);
+      s.setProperty('--ttg-preview-bottom', vars.bottom);
+      s.setProperty('--ttg-preview-left', vars.left);
+      s.setProperty('--ttg-preview-right', vars.right);
     } catch (e) {}
   }
 }
 
-customElements.define('webtmux-pip', WebtmuxPip);
+customElements.define('tmuxtogo-pip', TmuxToGoPip);

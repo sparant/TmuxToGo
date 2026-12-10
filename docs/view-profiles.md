@@ -1,12 +1,12 @@
 # View profiles and saved state
 
-How webtmux remembers what you had open, per device kind, and keeps it across reloads, reconnects and restarts.
+How tmuxtogo remembers what you had open, per device kind, and keeps it across reloads, reconnects and restarts.
 
 ## State persistence
 
 ![Persistence replayed: with a split open, a full browser reload re-assembles every view, the recents strip, and prefs from state stored in the tmux server](../screenshots/state-persistence.gif)
 
-- Shared UI state lives in the tmux server itself (global options `@wt_state_<key>`, one per view profile, see *View profiles*), surviving reloads, reconnects, and webtmux restarts, and shared by every browser: sidebar prefs, renderer choice, Exposé/pinned/toolbar prefs, split view arrangement and windows, the recents strip, access recency, and the first view's window; the session order and the chosen save directory are shared by all profiles (`@wt_common_state`).
+- Shared UI state lives in the tmux server itself (global options `@ttg_state_<key>`, one per view profile, see *View profiles*), surviving reloads, reconnects, and tmuxtogo restarts, and shared by every browser: sidebar prefs, renderer choice, Exposé/pinned/toolbar prefs, split view arrangement and windows, the recents strip, access recency, and the first view's window; the session order and the chosen save directory are shared by all profiles (`@ttg_common_state`).
 - Per-tab state (focused view, split sizes) stays in the browser tab so two browsers don't fight over focus. A reload returns every view to the exact session+window it was on.
 
 ## View profiles
@@ -32,10 +32,10 @@ stop fighting over one set of pins and one recents bar.
 - **Names:** add `?viewProfile=work` to the URL to use `desktop-work` for that page only (the
   parameter is not remembered). A name is lower-case letters, digits and hyphens, up to 24, and
   starts with a letter or digit.
-- **In tmux:** each profile is the global option `@wt_state_<key>` (for example
-  `tmux show-options -gqv @wt_state_iphone-default`). The first time a key is used its option is
-  unset, so webtmux starts from a copy of another profile's state (or, failing that, the old
-  `@wt_state`) and writes it to its own option once. webtmux does not write `@wt_state` itself.
+- **In tmux:** each profile is the global option `@ttg_state_<key>` (for example
+  `tmux show-options -gqv @ttg_state_iphone-default`). The first time a key is used its option is
+  unset, so tmuxtogo starts from a copy of another profile's state (or, failing that, the old
+  `@ttg_state`) and writes it to its own option once. tmuxtogo does not write `@ttg_state` itself.
 - **Pick or create one:** the toolbar's mouse-and-text menu has a *view profile* block: the key in use,
   a list of the names this kind of device has used (`default` first) and a field with an *Add*
   button for a new name (free text is cleaned to a valid name; one that leaves nothing shows
@@ -43,9 +43,9 @@ stop fighting over one set of pins and one recents bar.
   page onto it; other pages of the same browser follow by themselves. A new profile starts as
   a copy of the one you picked it from. A page opened with `?viewProfile=` keeps that name and
   the picker is switched off there. There is no rename or copy.
-- **Delete a profile:** `tmux set-option -gu @wt_state_<key>`. The next page on that key starts again from
+- **Delete a profile:** `tmux set-option -gu @ttg_state_<key>`. The next page on that key starts again from
   a copy.
-- **Shared by every profile:** a small common blob, the global option `@wt_common_state`, holds
+- **Shared by every profile:** a small common blob, the global option `@ttg_common_state`, holds
   what describes the machine and the work rather than the device: the save directory, the order
   of sessions in the sidebar, and `profiles.keys`, the list of profile keys that have connected
   (key and the time last seen, refreshed once a day). The first page to load copies the session
@@ -68,12 +68,12 @@ sends again until they are in, by three rules (`resources/js/section-merge.js`):
    write, whole.
 
 The compare and the set are one `if-shell -F` in tmux (`pkg/tmux/stateswap.go`), so this
-holds with several webtmux processes on one tmux server.
+holds with several tmuxtogo processes on one tmux server.
 
 - **An older page** (no rev named in its writes) is stored only when its own rev is past the
   stored one, otherwise dropped; it then adopts the stored blob and merges.
 - **An older server** (no `stateSeq` in its layout) gets the writes it always got.
-- **An older webtmux process beside a newer one** on the same tmux server still writes
+- **An older tmuxtogo process beside a newer one** on the same tmux server still writes
   without the compare-and-swap, so it can replace a write made in the same instant.
 - A blob over about 16 KB does not fit tmux's command limit and is refused; the
   page keeps the change and tries again later.
@@ -82,6 +82,6 @@ holds with several webtmux processes on one tmux server.
 in pieces in a scratch option (`set-option -a`) and copied to its name in one step
 (`set-option -F`), and a longer paste buffer goes in on stdin (`load-buffer -`)
 (`pkg/tmux/largevalue.go`). This covers the state blobs and their compare-and-swap,
-`@wt_services` (still one line), the marks, the application rules, a session's new-window menu and
+`@ttg_services` (still one line), the marks, the application rules, a session's new-window menu and
 shared clips. Every tmux invocation runs with `-u`, so a POSIX locale prints stored text as it is,
 and tmux 3.4's added `\` before `$` is removed from JSON values (`pkg/tmuxtext`).

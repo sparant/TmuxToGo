@@ -261,7 +261,7 @@ function makeSidebar() {
   const m = make();
   const sb = m.sidebar;
   sb.pinned = false; sb.region = false; sb._peeking = false;
-  // The toolbar follows the sidebar's collapse (split-manager.js, 'webtmux-sidebar-collapsed').
+  // The toolbar follows the sidebar's collapse (split-manager.js, 'tmuxtogo-sidebar-collapsed').
   let v = sb.collapsed;
   Object.defineProperty(sb, 'collapsed', {
     get() { return v; },
@@ -489,11 +489,11 @@ function makeRegion() {
   sidebar.collapsed = true; sidebar.region = false; sidebar._peeking = false;
   // The real sidebar's collapse is reflected on the toolbar (state.sidebarOpen) and announced.
   let col = true;
-  Object.defineProperty(sidebar, 'collapsed', { get: () => col, set: (v) => { col = !!v; manager.toolbar.collapsed = col; win.fire('webtmux-sidebar-collapsed', { collapsed: col }); }, configurable: true });
+  Object.defineProperty(sidebar, 'collapsed', { get: () => col, set: (v) => { col = !!v; manager.toolbar.collapsed = col; win.fire('tmuxtogo-sidebar-collapsed', { collapsed: col }); }, configurable: true });
   ex.region = false;
   const open0 = ex.openOverlay, close0 = ex.closeOverlay;
-  ex.openOverlay = function (m) { if (this.open) { this.mode = m === 'queue' ? 'queue' : m === 'windows' ? 'windows' : this.mode; } else open0.call(this, m); win.fire('webtmux-expose-open', { open: true, mode: this.mode }); };
-  ex.closeOverlay = function () { if (!this.open) return; close0.call(this); win.fire('webtmux-expose-open', { open: false }); };
+  ex.openOverlay = function (m) { if (this.open) { this.mode = m === 'queue' ? 'queue' : m === 'windows' ? 'windows' : this.mode; } else open0.call(this, m); win.fire('tmuxtogo-expose-open', { open: true, mode: this.mode }); };
+  ex.closeOverlay = function () { if (!this.open) return; close0.call(this); win.fire('tmuxtogo-expose-open', { open: false }); };
   const lu = { shown: false, show() { this.shown = true; }, hide() { this.shown = false; }, overlayOpen: false };
   manager.ensureLastUsedPanel = () => { manager.lastUsedPanel = lu; return lu; };
   const ph = createPanelHost({ win });

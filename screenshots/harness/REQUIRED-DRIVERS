@@ -1,4 +1,4 @@
-# Drivers every page change must pass. worklist-tools/verify-page.sh (webtmux-ios) runs each of
+# Drivers every page change must pass. worklist-tools/verify-page.sh (tmuxtogo-ios) runs each of
 # these in addition to the drivers named on its command line, and fails "REQUIRED DRIVER MISSING"
 # when one listed here is not in the tree. One driver per line, each with its reason after "#".
 # Never remove a line to make a run pass: fix the page, or the driver, and say why.

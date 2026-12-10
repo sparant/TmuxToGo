@@ -37,15 +37,15 @@ const PROFILE = { toolbar: 'recents', hostControls: ALL, hostInput: true, hostFi
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 const msgs = (page) => page.evaluate(() => window.__hostMsgs || []);
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
-const findState = (page) => page.evaluate(() => window.webtmuxHost?.getState()?.find || null);
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
+const findState = (page) => page.evaluate(() => window.tmuxToGoHost?.getState()?.find || null);
 async function findUntil(page, pred, ms = 6000) {
   const t0 = Date.now();
   let f = null;
@@ -58,7 +58,7 @@ async function findUntil(page, pred, ms = 6000) {
 }
 // What the page draws of its own find: the toolbar's find field, its tray.
 const pageFind = (page) => page.evaluate(() => {
-  const tb = document.querySelector('webtmux-toolbar');
+  const tb = document.querySelector('tmuxtogo-toolbar');
   const field = tb?.shadowRoot?.querySelector('input.find, .find input, input[type="search"]');
   const r = field?.getBoundingClientRect();
   return { findVisible: !!tb?.findVisible, toolsOpen: !!tb?.toolsOpen, field: !!r && r.width > 0 && r.height > 0 };

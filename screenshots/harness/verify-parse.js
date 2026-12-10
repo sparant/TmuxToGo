@@ -31,9 +31,9 @@ const el = (tag) => (fn, arg) => page.evaluate(([t, f, a]) => {
   return eval(f)(node, node.shadowRoot, a);
 }, [tag, fn.toString(), arg]);
 
-const sidebar = el('webtmux-sidebar');
-const toolbar = el('webtmux-toolbar');
-const expose = el('webtmux-expose');
+const sidebar = el('tmuxtogo-sidebar');
+const toolbar = el('tmuxtogo-toolbar');
+const expose = el('tmuxtogo-expose');
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
 
 // tmux runs in THIS container on the harness's private socket, so the driver can
@@ -46,7 +46,7 @@ async function main() {
   // Renamed rather than created, so the window keeps a real running program (the
   // build loop) and therefore a real pane row to parse.
   tmux('rename-window', '-t', '=dev:2', '--', NASTY_WIN);
-  tmux('set-option', '-t', '=dev:2', '-w', '@wt_working', '1');
+  tmux('set-option', '-t', '=dev:2', '-w', '@ttg_working', '1');
   tmux('rename-session', '-t', '=scratch', '--', NASTY_SESS);
   // The pair a prefix match would confuse: killing "proj" must not touch "proj-2".
   tmux('new-session', '-d', '-s', 'proj');
@@ -143,7 +143,7 @@ async function main() {
   const row = rowInfo.row;
   check('the sidebar row shows the whole name', !!row,
     row ? JSON.stringify(row.text) : `rows: ${JSON.stringify(rowInfo.all)}`);
-  check('with the green stoplight its @wt_working asks for',
+  check('with the green stoplight its @ttg_working asks for',
     !!row && /\bon\b/.test(row.dot), row ? row.dot : '');
 
   await sidebar((n, rr, want) => {

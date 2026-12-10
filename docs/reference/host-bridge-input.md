@@ -88,7 +88,7 @@ Code: `resources/js/host-bridge.js`, the entry points in `split-manager.js` (`pa
   shared through tmux with every browser. `true` when pasted; `false` for a non-string or
   empty one, no pane, read-only, or before the page is up. Enter is not added: send
   `command('key', { key: 'Enter' })` after it to run the line.
-- *`getClips()`* on `window.webtmuxHost` returns the clipboard list (the copy buffers,
+- *`getClips()`* on `window.tmuxToGoHost` returns the clipboard list (the copy buffers,
   newest first, entries that hold text only) as
   `[{ "id": "7", "preview": "make test", "lines": 1, "chars": 9, "focused": true }]`:
   `preview` is the first 200 characters, `id` a string. *`getClip(id)`* returns that entry's

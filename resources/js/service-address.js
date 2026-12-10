@@ -7,7 +7,7 @@
 
 export const LOCATION_URL = '/_launcher/services/location';
 // The launcher's private-service sign-in; never a place to navigate to.
-const AUTH_PATH = '/__webtmux/service-auth';
+const AUTH_PATH = '/__tmuxtogo/service-auth';
 
 export function locationUrl(name, token) {
   const q = `name=${encodeURIComponent(name)}${token ? `&t=${encodeURIComponent(token)}` : ''}`;
@@ -66,8 +66,8 @@ export function scriptMessage(event, { frameWindow, service }) {
   if (!d || typeof d !== 'object' || typeof d.path !== 'string' || d.path.length > 4096) return null;
   if (!d.path.startsWith('/') || d.path.startsWith('//') || d.path.startsWith('/\\') || /[\u0000-\u0020\u007f]/.test(d.path)) return null;
   if (d.path.split(/[?#]/)[0] === AUTH_PATH) return null;
-  if (d.webtmux === 'location' && ['load', 'push', 'replace', 'pop'].includes(d.how)) return { kind: 'location', how: d.how, path: d.path };
-  if (d.webtmux === 'open' && service.fixLinks === true && Number.isInteger(d.port) && d.port > 0 && d.port <= 65535) return { kind: 'open', port: d.port, path: d.path };
+  if (d.tmuxtogo === 'location' && ['load', 'push', 'replace', 'pop'].includes(d.how)) return { kind: 'location', how: d.how, path: d.path };
+  if (d.tmuxtogo === 'open' && service.fixLinks === true && Number.isInteger(d.port) && d.port > 0 && d.port <= 65535) return { kind: 'open', port: d.port, path: d.path };
   return null;
 }
 

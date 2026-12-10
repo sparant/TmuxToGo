@@ -2,14 +2,14 @@
 // version-2 page (version 2 adds input, checked by verify-host-input.js; nothing here
 // changed but the version number and the three commands appended to the list).
 //
-// A fake native host — window.webkit.messageHandlers.webtmuxHost, installed before
-// the page loads, recording every message — and __webtmuxHostInit with the closed-
+// A fake native host — window.webkit.messageHandlers.tmuxToGoHost, installed before
+// the page loads, recording every message — and __tmuxToGoHostInit with the closed-
 // Duo profile (recents only, all four controls hosted). At phone width with touch
 // (402×874) and at desktop width (1400×860):
 //
 //   • hello arrives once, soon after load, with version 2, the five version-1 commands
 //     (then key, text, paste) and the
-//     state the toolbar drew; window.webtmuxHost is there;
+//     state the toolbar drew; window.tmuxToGoHost is there;
 //   • the recents profile hides exactly the hosted controls and keeps the strip;
 //   • every command changes the page and is answered in a state message: the
 //     sidebar, copy mode (asked of tmux), the tools tray, the status menu — the
@@ -62,7 +62,7 @@
 //   • a draft `^sleep 6` matches at level 1, span [0, 7], and the result is the draft's;
 //   • a draft that does not compile comes back as an error and the same result as with none;
 //   • no state message (nor hello) carries the command line; activeApp has a gen and (item 279)
-//     a source, "proc" here (webtmux shares tmux's /proc in the harness).
+//     a source, "proc" here (tmuxtogo shares tmux's /proc in the harness).
 //
 // BREAK=1 serves a stub host-bridge.js (no bridge): the driver must then fail.
 // BREAK=echo / BREAK=status / BREAK=blocked serve the page with that one addition cut
@@ -93,17 +93,17 @@ const CLOSED = { toolbar: 'recents', hostControls: ALL, insets: { top: 0, right:
 // does) with the time they arrived, and the time the DOM was ready.
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push({ at: performance.now(), m: JSON.parse(JSON.stringify(m)) }),
   } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
   document.addEventListener('DOMContentLoaded', () => { window.__dcl = performance.now(); });
 };
 
 // Where each hosted control is drawn, and whether it is really on screen.
 const SEL = { status: '.spin', tools: '.tbtn.fold', mode: '.mode', sidebar: '.sidebar-toggle' };
 const controls = (page) => page.evaluate((SEL) => {
-  const tb = document.querySelector('webtmux-toolbar');
+  const tb = document.querySelector('tmuxtogo-toolbar');
   const out = {};
   for (const [k, sel] of Object.entries(SEL)) {
     const b = tb.shadowRoot.querySelector(sel);
@@ -141,8 +141,8 @@ async function stateUntil(page, pred, ms = 4000) {
   }
   return s;
 }
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
-const setProfile = (page, p) => page.evaluate((p) => window.webtmuxHost?.setProfile(p), p);
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
+const setProfile = (page, p) => page.evaluate((p) => window.tmuxToGoHost?.setProfile(p), p);
 const truth = (page) => page.evaluate(() => {
   const m = window.splitManager, tb = m.toolbar;
   return {
@@ -169,7 +169,7 @@ async function truthUntil(page, pred, ms = 4000) {
 // (tool-form.js; toolbar._q) — the hosted status menu is one (status in hostControls),
 // whose panel's `mode` says its shape ('anchored' under the row's right end, 'sheet').
 const box = (page, sel) => page.evaluate((sel) => {
-  const tb = document.querySelector('webtmux-toolbar');
+  const tb = document.querySelector('tmuxtogo-toolbar');
   const el0 = tb._q ? tb._q(sel) : tb.shadowRoot.querySelector(sel);
   // A form shown alone: measure its whole panel (header and ×), not the menu inside it.
   const el = el0?.closest?.('.panel') || el0;
@@ -270,7 +270,7 @@ async function hostedRun(browser, label, opts, touch, errors) {
   const t0 = await truth(page);
   check(`${label}: …and it is the page's state`, st.sidebarOpen === t0.sidebarOpen && st.copyMode === t0.copyMode && st.toolsOpen === t0.toolsOpen,
     `${JSON.stringify(st)} vs ${JSON.stringify(t0)}`);
-  check(`${label}: window.webtmuxHost is version 2`, await page.evaluate(() => window.webtmuxHost?.version === 2));
+  check(`${label}: window.tmuxToGoHost is version 2`, await page.evaluate(() => window.tmuxToGoHost?.version === 2));
 
   // ---- the recents profile ----
   let c = await controls(page);
@@ -324,7 +324,7 @@ async function hostedRun(browser, label, opts, touch, errors) {
   check(`${label}: …and the ⋯ button stays hidden`, !c.tools.shown);
   await page.screenshot({ path: `/src/screenshots/verify/host-${label}-tools.png` });
   const expose = await page.evaluate(() => {
-    const b = document.querySelector('webtmux-toolbar').shadowRoot.querySelector('button[aria-label="Exposé — all windows"]');
+    const b = document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelector('button[aria-label="Exposé — all windows"]');
     const r = b?.getBoundingClientRect();
     return r ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null;
   });
@@ -440,20 +440,20 @@ async function browserRun(browser, label, opts, errors) {
   // A plain browser: no handler. Try every door a URL, an init object or storage
   // might open.
   const tryInit = () => {
-    window.__webtmuxHostInit = { v: 1, profile: { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'] } };
-    try { localStorage.setItem('webtmuxHost', JSON.stringify({ toolbar: 'recents', hostControls: ['mode'] })); } catch { /* ignore */ }
+    window.__tmuxToGoHostInit = { v: 1, profile: { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'] } };
+    try { localStorage.setItem('tmuxToGoHost', JSON.stringify({ toolbar: 'recents', hostControls: ['mode'] })); } catch { /* ignore */ }
     // A handler without postMessage is no handler.
-    window.webkit = { messageHandlers: { webtmuxHost: {} } };
+    window.webkit = { messageHandlers: { tmuxToGoHost: {} } };
   };
   const { ctx, page } = await newPage(browser, opts, { fn: tryInit }, errors);
-  await page.goto(URL + '?toolbar=recents&hostControls=status,tools,mode,sidebar&webtmuxHost=1#host', { waitUntil: 'domcontentloaded' });
+  await page.goto(URL + '?toolbar=recents&hostControls=status,tools,mode,sidebar&tmuxToGoHost=1#host', { waitUntil: 'domcontentloaded' });
   await sleep(3500);
   const g = await page.evaluate(() => ({
-    hasGlobal: 'webtmuxHost' in window,
-    insetVars: ['top', 'right', 'bottom', 'left'].map((s) => getComputedStyle(document.documentElement).getPropertyValue(`--wt-host-inset-${s}`).trim()),
-    profile: document.querySelector('webtmux-toolbar').hostProfile ?? null,
+    hasGlobal: 'tmuxToGoHost' in window,
+    insetVars: ['top', 'right', 'bottom', 'left'].map((s) => getComputedStyle(document.documentElement).getPropertyValue(`--ttg-host-inset-${s}`).trim()),
+    profile: document.querySelector('tmuxtogo-toolbar').hostProfile ?? null,
   }));
-  check(`${label}, no handler: no window.webtmuxHost`, !g.hasGlobal);
+  check(`${label}, no handler: no window.tmuxToGoHost`, !g.hasGlobal);
   check(`${label}, no handler: no profile reaches the toolbar`, g.profile === null, JSON.stringify(g.profile));
   check(`${label}, no handler: the inset variables stay 0`, g.insetVars.every((v) => v === '0px'), JSON.stringify(g.insetVars));
   const c = await controls(page);
@@ -478,7 +478,7 @@ const overlaps = (a, b) => !!a && !!b && a.x < b.x + b.width - 0.5 && b.x < a.x 
 // page background (html, body) is a control or a cell under the rectangle.
 const geo = (page, rects = []) => page.evaluate((rects) => {
   const R = (r) => ({ x: Math.round(r.left * 10) / 10, y: Math.round(r.top * 10) / 10, width: Math.round(r.width * 10) / 10, height: Math.round(r.height * 10) / 10 });
-  const tb = document.querySelector('webtmux-toolbar');
+  const tb = document.querySelector('tmuxtogo-toolbar');
   const t = window.splitManager.focusedUnit.terminal;
   const scrEl = t.element.querySelector('.xterm-screen');
   const scr = scrEl.getBoundingClientRect();
@@ -516,7 +516,7 @@ const geo = (page, rects = []) => page.evaluate((rects) => {
     cellH: cell.height,
     rows: t.rows, cols: t.cols, screens, hits,
     blockedAttr: document.documentElement.hasAttribute('data-wt-blocked'),
-    vars: ['--wt-toolbar-h', '--wt-host-inset-top', '--wt-host-inset-right', '--wt-host-inset-bottom', '--wt-host-inset-left', '--wt-blk-body-top', '--wt-blk-maxw']
+    vars: ['--ttg-toolbar-h', '--ttg-host-inset-top', '--ttg-host-inset-right', '--ttg-host-inset-bottom', '--ttg-host-inset-left', '--ttg-blk-body-top', '--ttg-blk-maxw']
       .map((k) => css.getPropertyValue(k).trim()),
     inline: document.documentElement.getAttribute('style') || '',
   };
@@ -525,7 +525,7 @@ const geo = (page, rects = []) => page.evaluate((rects) => {
 // Every on-screen button or tab in the toolbar (not the hidden ones), with where it
 // is and whether a tap there lands on it.
 const toolbarControls = (page) => page.evaluate(() => {
-  const tb = document.querySelector('webtmux-toolbar');
+  const tb = document.querySelector('tmuxtogo-toolbar');
   const out = [];
   for (const el of tb.shadowRoot.querySelectorAll('button, .rtab:not(.spare) button.tab, .spin, [role="button"]')) {
     const r = el.getBoundingClientRect();
@@ -564,9 +564,9 @@ const lastOf = async (page, type) => {
   for (let i = all.length - 1; i >= 0; i--) if (all[i].m.type === type) return all[i].m;
   return null;
 };
-const fbox = (page, sel, inShadowOf = 'webtmux-toolbar') => page.evaluate(([sel, host]) => {
+const fbox = (page, sel, inShadowOf = 'tmuxtogo-toolbar') => page.evaluate(([sel, host]) => {
   const root = host ? document.querySelector(host)?.shadowRoot : document;
-  const tbEl = host === 'webtmux-toolbar' ? document.querySelector(host) : null;
+  const tbEl = host === 'tmuxtogo-toolbar' ? document.querySelector(host) : null;
   // The toolbar's forms shown alone (the hosted status menu) are found through _q.
   const el0 = tbEl?._q ? tbEl._q(sel) : root?.querySelector(sel);
   const el = el0?.closest?.('.panel') || el0;
@@ -621,8 +621,8 @@ async function additionsRun(browser, errors) {
     && JSON.stringify(h?.layout?.terminal) === JSON.stringify({ x: 0, y: 82, width: 466, height: 480 })
     && h?.layout?.blocked?.[0]?.terminal === 'top' && h.layout.blocked[0].toolbar === 'beside', JSON.stringify(h?.layout));
   check(`${label}: getProfile() and getLayout() agree with hello`,
-    await page.evaluate((w) => JSON.stringify(window.webtmuxHost.getProfile()) === JSON.stringify(w), want)
-    && JSON.stringify(await page.evaluate(() => window.webtmuxHost.getLayout())) === JSON.stringify(h?.layout));
+    await page.evaluate((w) => JSON.stringify(window.tmuxToGoHost.getProfile()) === JSON.stringify(w), want)
+    && JSON.stringify(await page.evaluate(() => window.tmuxToGoHost.getLayout())) === JSON.stringify(h?.layout));
   const nBefore = (await msgs(page)).length;
   await setProfile(page, { ...BLOCKED, blocked: [{ x: 382, y: -30, width: 200, height: 112 }, { x: 5, y: 5, width: 0, height: 9 }, 'x'], hostControls: ['tools', 'nope', 'status', 'mode', 'sidebar'] });
   const pm = await lastOf(page, 'profile');
@@ -695,7 +695,7 @@ async function additionsRun(browser, errors) {
   // backdrop (and not the menu, which grows as tmux's settings arrive) is hit.
   await sleep(600);
   const out = await page.evaluate(() => {
-    const sr = document.querySelector('webtmux-toolbar').shadowRoot;
+    const sr = document.querySelector('tmuxtogo-toolbar').shadowRoot;
     for (let y = innerHeight - 20; y > 100; y -= 20) {
       for (const x of [innerWidth - 12, 12, innerWidth / 2]) {
         if (sr.elementFromPoint(x, y)?.classList.contains('label-backdrop')) return { x: Math.round(x), y: Math.round(y) };
@@ -876,7 +876,7 @@ async function sidebarModeRun(browser, label, opts, touch, profile, errors) {
     await setProfile(page, FLOATING);
     const echo = (await msgs(page)).filter((x) => x.m.type === 'profile').at(-1)?.m;
     check(`${label}, floating: the profile echo and getProfile() carry sidebar: 'floating'`,
-      echo?.profile?.sidebar === 'floating' && (await page.evaluate(() => window.webtmuxHost.getProfile().sidebar)) === 'floating', JSON.stringify(echo?.profile));
+      echo?.profile?.sidebar === 'floating' && (await page.evaluate(() => window.tmuxToGoHost.getProfile().sidebar)) === 'floating', JSON.stringify(echo?.profile));
     l = await lookUntil(page, (x) => x.overlay && !x.pinned);
     check(`${label}, floating: float + auto-hide are forced`, l.overlay && !l.pinned, JSON.stringify(l));
     check(`${label}, floating: …and the saved settings are not written`, l.saved.overlay === false && l.saved.pinned === true, JSON.stringify(l.saved));
@@ -981,15 +981,15 @@ async function composeRun(browser, errors) {
     JSON.stringify({ features: hello?.features, commands: hello?.commands }));
   check(`${label}: hello.profile has pasteToHost false`, hello?.profile?.pasteToHost === false, JSON.stringify(hello?.profile));
 
-  const clipsBefore = await page.evaluate(() => window.webtmuxHost.getClips());
+  const clipsBefore = await page.evaluate(() => window.tmuxToGoHost.getClips());
   check(`${label}: getClips() is a list of { id, preview, lines, chars, focused }`, Array.isArray(clipsBefore)
     && clipsBefore.every((c) => typeof c.id === 'string' && typeof c.preview === 'string' && typeof c.lines === 'number'
       && typeof c.chars === 'number' && typeof c.focused === 'boolean'), JSON.stringify(clipsBefore).slice(0, 200));
   if (clipsBefore.length) {
-    const t = await page.evaluate((id) => window.webtmuxHost.getClip(id), clipsBefore[0].id);
+    const t = await page.evaluate((id) => window.tmuxToGoHost.getClip(id), clipsBefore[0].id);
     check(`${label}: getClip(id) has the clip's whole text`, typeof t === 'string' && t.startsWith(clipsBefore[0].preview.slice(0, 20)));
   }
-  check(`${label}: getClip of an unknown id is null`, await page.evaluate(() => window.webtmuxHost.getClip('no-such-clip')) === null);
+  check(`${label}: getClip of an unknown id is null`, await page.evaluate(() => window.tmuxToGoHost.getClip('no-such-clip')) === null);
 
   // The shell window (dev:editor; the others run programs).
   try { tmux('select-window', '-t', 'dev:editor'); } catch { /* ignore */ }
@@ -999,7 +999,7 @@ async function composeRun(browser, errors) {
   await sleep(300);
   await cmd(page, 'key', { key: 'Enter' });
   await sleep(1500);
-  const view = await page.evaluate(() => window.webtmuxHost.getViewText());
+  const view = await page.evaluate(() => window.tmuxToGoHost.getViewText());
   let shown = '';
   try { shown = tmux('capture-pane', '-p', '-t', 'dev:editor'); } catch { /* ignore */ }
   const lines = shown.split('\n');
@@ -1007,7 +1007,7 @@ async function composeRun(browser, errors) {
     && lines.some((l) => l.trim() === A) && lines.some((l) => l.trim() === B), `pasted=${pasted} tail=${JSON.stringify(lines.filter((l) => l.trim()).slice(-6))}`);
   check(`${label}: getViewText() has what the terminal shows`, (view?.text || '').includes(A), JSON.stringify((view?.text || '').split('\n').slice(-4)));
   check(`${label}: getViewText() is the live terminal's text`, view?.kind === 'terminal' && typeof view.text === 'string', JSON.stringify(view).slice(0, 120));
-  const clipsAfter = await page.evaluate(() => window.webtmuxHost.getClips());
+  const clipsAfter = await page.evaluate(() => window.tmuxToGoHost.getClips());
   check(`${label}: the draft is not added to the clipboard list`, clipsAfter.length === clipsBefore.length
     && !clipsAfter.some((c) => c.preview.includes(A)), `${clipsBefore.length} → ${clipsAfter.length}`);
 
@@ -1021,12 +1021,12 @@ async function composeRun(browser, errors) {
   const pastes = (await msgs(page)).filter((x) => x.m.type === 'paste');
   check(`${label}: the page's Paste posts { type: 'paste', text: null } to the host`, pastes.length === n0 + 1 && pastes[pastes.length - 1].m.text === null,
     JSON.stringify(pastes.map((x) => x.m)));
-  check(`${label}: …and opens no paste box of its own`, await page.evaluate(() => !document.querySelector('.paste-box, webtmux-paste-box')));
+  check(`${label}: …and opens no paste box of its own`, await page.evaluate(() => !document.querySelector('.paste-box, tmuxtogo-paste-box')));
   if (clipsBefore.length) {
-    const want = await page.evaluate((id) => window.webtmuxHost.getClip(id), clipsBefore[0].id);
+    const want = await page.evaluate((id) => window.tmuxToGoHost.getClip(id), clipsBefore[0].id);
     const entryId = await page.evaluate(() => {
       // The ring's own id for the newest entry (the list's ids are its ids as strings).
-      const c = window.webtmuxHost.getClips();
+      const c = window.tmuxToGoHost.getClips();
       return c.length ? c[0].id : null;
     });
     await page.evaluate((id) => window.splitManager.pasteBuffer(isNaN(Number(id)) ? id : Number(id)), entryId);
@@ -1036,7 +1036,7 @@ async function composeRun(browser, errors) {
   }
   await setProfile(page, { ...CLOSED, hostInput: true });
   const prevented = await page.evaluate(() => {
-    const ev = new CustomEvent('webtmux-host-paste', { cancelable: true, detail: { text: 'x' } });
+    const ev = new CustomEvent('tmuxtogo-host-paste', { cancelable: true, detail: { text: 'x' } });
     window.dispatchEvent(ev);
     return ev.defaultPrevented;
   });
@@ -1059,7 +1059,7 @@ async function blockedNoneRun(browser, errors) {
   const insetBlk = await geo(page);
   const same = (a, b) => JSON.stringify({ ...a, hits: 0 }) === JSON.stringify({ ...b, hits: 0 });
   check(`${label}: blocked: [] changes nothing (toolbar, cells, variables, inline style, no attribute)`,
-    same(plain, empty) && !empty.blockedAttr && !/--wt-blk-|--wt-toolbar-h/.test(empty.inline), JSON.stringify({ plain, empty }));
+    same(plain, empty) && !empty.blockedAttr && !/--ttg-blk-|--ttg-toolbar-h/.test(empty.inline), JSON.stringify({ plain, empty }));
   check(`${label}: a rectangle wholly inside an inset changes nothing either`, same(inset, insetBlk) && !insetBlk.blockedAttr, JSON.stringify({ inset, insetBlk }));
   const hello = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
   check(`${label}: hello.layout without blocked rectangles is the plain layout`,
@@ -1083,7 +1083,7 @@ async function traceRun(browser, errors) {
   check(`${label}: hello lists appTrace and sequenceGroups, and the commands`, !!hello && hello.features.includes('appTrace')
     && hello.features.includes('sequenceGroups') && hello.commands.includes('appTrace') && hello.commands.includes('setSequenceGroups'));
   check(`${label}: the state says sleep runs, with a gen`, st?.activeApp?.key === 'sleep' && Number.isInteger(st?.activeApp?.gen), JSON.stringify(st?.activeApp));
-  // Item 279: the state says which signal named it. Here webtmux shares tmux's /proc, so the
+  // Item 279: the state says which signal named it. Here tmuxtogo shares tmux's /proc, so the
   // command line ("proc"; "ps" where there is no /proc); only key, label, gen and source cross.
   check(`${label}: the state says the app came from the command line (source proc/ps), and nothing else`,
     ['proc', 'ps'].includes(st?.activeApp?.source)
@@ -1122,7 +1122,7 @@ async function traceRun(browser, errors) {
     && e.tr?.result?.via === a.tr?.result?.via, JSON.stringify(e.tr));
 
   const states = (await msgs(page)).filter((x) => x.m.type === 'state' || x.m.type === 'hello').map((x) => JSON.stringify(x.m.state));
-  const getState = JSON.stringify(await page.evaluate(() => window.webtmuxHost.getState()));
+  const getState = JSON.stringify(await page.evaluate(() => window.tmuxToGoHost.getState()));
   check(`${label}: no state message, hello or getState carries the command line`,
     states.length > 0 && ![...states, getState].some((j) => j.includes('sleep 600') || j.includes('timeout 600')), `${states.length} states`);
   await ctx.close();
@@ -1158,19 +1158,19 @@ async function serviceInstancesRun(browser, errors) {
   check(`${label}: a name that is not a service ref is refused`, await cmd(page, 'openService', { name: 'tmux:@1' }) === false);
   // The terminal now shows the instance (as a native view of it would): the app sees service:<name>.
   await page.evaluate((id) => { window.splitManager._itemOf = () => ({ id: `svcinst:${id}` }); }, inst[0]);
-  const st = await page.evaluate(() => window.webtmuxHost.getState());
+  const st = await page.evaluate(() => window.tmuxToGoHost.getState());
   check(`${label}: focusedItem is service:hbsvc, never svcinst:`, st.focusedItem === 'service:hbsvc', String(st.focusedItem));
   await cmd(page, 'toggleSidebar');
   const sent = await stateUntil(page, (x) => x.focusedItem === 'service:hbsvc', 4000);
   check(`${label}: …in the state message too`, sent?.focusedItem === 'service:hbsvc', String(sent?.focusedItem));
   check(`${label}: no message to the app names a svcinst ref`, !JSON.stringify((await msgs(page)).map((x) => x.m)).includes('svcinst:'));
   // An app that declares support gets the instance ref as it is.
-  const echoed = await page.evaluate(() => { window.webtmuxHost.setProfile({ ...JSON.parse(JSON.stringify(window.webtmuxHost.getProfile())), serviceInstances: true }); return window.webtmuxHost.getProfile().serviceInstances; });
-  const st2 = await page.evaluate(() => window.webtmuxHost.getState());
+  const echoed = await page.evaluate(() => { window.tmuxToGoHost.setProfile({ ...JSON.parse(JSON.stringify(window.tmuxToGoHost.getProfile())), serviceInstances: true }); return window.tmuxToGoHost.getProfile().serviceInstances; });
+  const st2 = await page.evaluate(() => window.tmuxToGoHost.getState());
   check(`${label}: with profile serviceInstances the profile echoes it and focusedItem is svcinst:<id>`, echoed === true && st2.focusedItem === `svcinst:${inst[0]}`, String(st2.focusedItem));
   // Open and close by id (item 292): the state lists the live instances, the commands take their ids.
   const second = await page.evaluate(() => window.splitManager.services.instances.create('hbsvc')?.id);
-  const listed = await page.evaluate(() => window.webtmuxHost.getState().serviceInstances);
+  const listed = await page.evaluate(() => window.tmuxToGoHost.getState().serviceInstances);
   check(`${label}: state.serviceInstances lists both instances as { id: svcinst:<id>, service, name, order }`,
     Array.isArray(listed) && listed.length === 2 && listed[0].id === `svcinst:${inst[0]}` && listed[1].id === `svcinst:${second}`
     && listed.every((i, k) => i.service === 'hbsvc' && typeof i.name === 'string' && i.name && i.order === k), JSON.stringify(listed));
@@ -1181,7 +1181,7 @@ async function serviceInstancesRun(browser, errors) {
     && await cmd(page, 'openServiceInstance', { id: 'svcinst:nope' }) === false);
   const lastOpen = (await msgs(page)).filter((x) => x.m.type === 'openService').pop()?.m;
   check(`${label}: with the flag the openService post names the shown instance`, lastOpen?.instance === `svcinst:${second}`, JSON.stringify(lastOpen));
-  const stShown = await page.evaluate(() => window.webtmuxHost.getState());
+  const stShown = await page.evaluate(() => window.tmuxToGoHost.getState());
   check(`${label}: focusedItem is the shown instance while the app's region shows it`, stShown.focusedItem === `svcinst:${second}`, String(stShown.focusedItem));
   const svcRow = stShown.services.find((x) => x.name === 'hbsvc');
   check(`${label}: state.services carries remotePort and localPort`, svcRow?.remotePort === 3000 && svcRow?.localPort === 18191, JSON.stringify(svcRow));
@@ -1201,7 +1201,7 @@ async function serviceInstancesRun(browser, errors) {
     okSide === true && (await msgs(page)).filter((x) => x.m.type === 'closeService').length === nClose + 1
     && kept.shown === null && kept.has && kept.last && kept.expose, JSON.stringify(kept));
   check(`${label}: …and stepping the same instance aside again does nothing`, await cmd(page, 'stepAsideServiceInstance', { id: `svcinst:${second}` }) === false);
-  const stillListed = await page.evaluate(() => window.webtmuxHost.getState().serviceInstances.length);
+  const stillListed = await page.evaluate(() => window.tmuxToGoHost.getState().serviceInstances.length);
   check(`${label}: …the state still lists both instances`, stillListed === 2, String(stillListed));
   const okClose = await cmd(page, 'closeServiceInstance', { id: `svcinst:${inst[0]}` });
   const after = await stateUntil(page, (x) => Array.isArray(x.serviceInstances) && x.serviceInstances.length === 1, 4000);

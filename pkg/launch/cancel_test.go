@@ -121,7 +121,7 @@ func wantCancelled(t *testing.T, err error) {
 
 func TestCancelDuringTheChecksumFetch(t *testing.T) {
 	withGlobals(t, "v0.3.0", "v9.9.9", "")
-	sums := strings.Repeat("a", 64) + "  webtmux-linux-amd64\n"
+	sums := strings.Repeat("a", 64) + "  tmuxtogo-linux-amd64\n"
 	s := newStallServer(t, "/SHA256SUMS", func(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 	}, []byte(sums[:20]), len(sums))
@@ -146,8 +146,8 @@ func TestCancelDuringTheBinaryDownload(t *testing.T) {
 	const size = 12 << 20
 	binary := make([]byte, size)
 	sum := sha256.Sum256(binary)
-	sums := hex.EncodeToString(sum[:]) + "  webtmux-linux-amd64\n"
-	s := newStallServer(t, "/webtmux-linux-amd64", func(w http.ResponseWriter, r *http.Request) {
+	sums := hex.EncodeToString(sum[:]) + "  tmuxtogo-linux-amd64\n"
+	s := newStallServer(t, "/tmuxtogo-linux-amd64", func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/SHA256SUMS") {
 			w.Write([]byte(sums))
 			return
@@ -230,13 +230,13 @@ func TestCancelDuringTheReleaseDateQuestion(t *testing.T) {
 // caller's diagnosis but never enters the cache, so the next run fetches it
 // afresh instead of reusing bad bytes.
 func TestAMismatchedDownloadIsNotCached(t *testing.T) {
-	good, bad := []byte("the real webtmux"), []byte("something else")
+	good, bad := []byte("the real tmuxtogo"), []byte("something else")
 	sum := sha256.Sum256(good)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/SHA256SUMS"):
-			fmt.Fprintf(w, "%s  webtmux-linux-amd64\n", hex.EncodeToString(sum[:]))
-		case strings.HasSuffix(r.URL.Path, "/webtmux-linux-amd64"):
+			fmt.Fprintf(w, "%s  tmuxtogo-linux-amd64\n", hex.EncodeToString(sum[:]))
+		case strings.HasSuffix(r.URL.Path, "/tmuxtogo-linux-amd64"):
 			w.Write(bad)
 		default:
 			http.NotFound(w, r)
@@ -244,7 +244,7 @@ func TestAMismatchedDownloadIsNotCached(t *testing.T) {
 	}))
 	defer srv.Close()
 	cache := t.TempDir()
-	rs := &releaseSource{owner: "o", repo: "webtmux", version: "v1", cacheDir: filepath.Join(cache, "v1"), client: srv.Client(), urlBase: srv.URL}
+	rs := &releaseSource{owner: "o", repo: "tmuxtogo", version: "v1", cacheDir: filepath.Join(cache, "v1"), client: srv.Client(), urlBase: srv.URL}
 	ctx := context.Background()
 	if _, err := rs.Digest(ctx, "linux-amd64"); err != nil {
 		t.Fatal(err)

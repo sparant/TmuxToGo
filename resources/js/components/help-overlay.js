@@ -131,7 +131,7 @@ const contains = (o, i) => o.left <= i.left + 1 && o.top <= i.top + 1 && o.right
 
 const pad = (r, p) => ({ left: r.left - p, top: r.top - p, right: r.right + p, bottom: r.bottom + p });
 
-class WebtmuxHelp extends LitElement {
+class TmuxToGoHelp extends LitElement {
   static properties = {
     mode: { type: String, reflect: true },
   };
@@ -143,39 +143,39 @@ class WebtmuxHelp extends LitElement {
       inset: 0;
       z-index: 990;
       pointer-events: none;
-      font-family: var(--wt-ui-font);
-      --hl: var(--wt-c-ffd479, #ffd479);
+      font-family: var(--ttg-ui-font);
+      --hl: var(--ttg-c-ffd479, #ffd479);
     }
     :host([mode]) { display: block; }
     svg.layer { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-    .dim { fill: rgba(var(--wt-c-040712-rgb, 4, 7, 18), 0.66); }
+    .dim { fill: rgba(var(--ttg-c-040712-rgb, 4, 7, 18), 0.66); }
     .outline { fill: none; stroke: var(--hl); stroke-width: 1.5; }
     .outline.sec { stroke-dasharray: 5 4; }
     .outline.open { stroke-width: 2; stroke-dasharray: none; }
     .arrow { stroke: var(--hl); stroke-width: 1.5; fill: none; }
     .head { fill: var(--hl); }
-    .arrow.hot { stroke: var(--wt-c-fff3d1, #fff3d1); stroke-width: 2.5; }
-    .outline.hotline { stroke: var(--wt-c-fff3d1, #fff3d1); stroke-width: 3; stroke-dasharray: none; }
+    .arrow.hot { stroke: var(--ttg-c-fff3d1, #fff3d1); stroke-width: 2.5; }
+    .outline.hotline { stroke: var(--ttg-c-fff3d1, #fff3d1); stroke-width: 3; stroke-dasharray: none; }
     .tbadge circle { fill: var(--hl); }
-    .tbadge text { fill: var(--wt-c-1a1a2e, #1a1a2e); font: 700 10px var(--wt-ui-font); }
+    .tbadge text { fill: var(--ttg-c-1a1a2e, #1a1a2e); font: 700 10px var(--ttg-ui-font); }
     .badge {
       display: inline-block; min-width: 16px; height: 16px; margin-right: 6px; border-radius: 8px;
-      background: var(--hl); color: var(--wt-c-1a1a2e, #1a1a2e); font-size: 10px; font-weight: 700;
+      background: var(--hl); color: var(--ttg-c-1a1a2e, #1a1a2e); font-size: 10px; font-weight: 700;
       text-align: center; line-height: 16px; vertical-align: 1px;
     }
     /* The note for the control under the pointer: heavier, brighter, wider — and
        carrying the app's own hover hint, which this layer otherwise hides. */
     .note.hot {
-      width: 320px; border: 2px solid var(--wt-c-fff3d1, #fff3d1); background: var(--wt-c-111a33, #111a33);
+      width: 320px; border: 2px solid var(--ttg-c-fff3d1, #fff3d1); background: var(--ttg-c-111a33, #111a33);
       box-shadow: 0 0 0 3px rgba(255, 212, 121, 0.25), 0 8px 24px rgba(0, 0, 0, 0.6);
       z-index: 2;
     }
-    .note.hot .title { color: var(--wt-c-fff3d1, #fff3d1); font-size: 13.5px; }
-    .note.hot .text { color: var(--wt-c-dfe6f5, #dfe6f5); }
+    .note.hot .title { color: var(--ttg-c-fff3d1, #fff3d1); font-size: 13.5px; }
+    .note.hot .text { color: var(--ttg-c-dfe6f5, #dfe6f5); }
     .tip {
-      margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--wt-c-2c4f86, #2c4f86);
-      color: var(--wt-c-e8eefc, #e8eefc); white-space: pre-line; overflow-wrap: anywhere;
-      font: 11.5px/1.45 var(--wt-ui-font);
+      margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--ttg-c-2c4f86, #2c4f86);
+      color: var(--ttg-c-e8eefc, #e8eefc); white-space: pre-line; overflow-wrap: anywhere;
+      font: 11.5px/1.45 var(--ttg-ui-font);
     }
 
     .note {
@@ -184,10 +184,10 @@ class WebtmuxHelp extends LitElement {
       width: 240px;
       padding: 7px 10px 8px;
       border-radius: 7px;
-      background: var(--wt-c-0b1020, #0b1020);
+      background: var(--ttg-c-0b1020, #0b1020);
       border: 1px solid var(--hl);
       box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
-      color: var(--wt-c-dfe6f5, #dfe6f5);
+      color: var(--ttg-c-dfe6f5, #dfe6f5);
       font-size: 12px;
       line-height: 1.4;
     }
@@ -201,30 +201,30 @@ class WebtmuxHelp extends LitElement {
     .note.compact { width: max-content; max-width: 220px; padding: 4px 9px; }
     .note.unplaced { visibility: hidden; left: 0; top: 0; }
     .title { color: var(--hl); font-weight: 600; font-size: 12.5px; }
-    .text { margin-top: 2px; color: var(--wt-c-b9c4dc, #b9c4dc); }
-    .more { margin-top: 3px; color: var(--wt-c-8fa0c4, #8fa0c4); font-size: 11px; font-style: italic; }
+    .text { margin-top: 2px; color: var(--ttg-c-b9c4dc, #b9c4dc); }
+    .more { margin-top: 3px; color: var(--ttg-c-8fa0c4, #8fa0c4); font-size: 11px; font-style: italic; }
     .keys { margin-top: 5px; display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; align-items: baseline; }
     .chips { display: flex; gap: 3px; white-space: nowrap; }
-    .kd { color: var(--wt-c-c8d3ea, #c8d3ea); font-size: 11.5px; }
+    .kd { color: var(--ttg-c-c8d3ea, #c8d3ea); font-size: 11.5px; }
     kbd {
-      background: var(--wt-c-1a1a2e, #1a1a2e);
-      border: 1px solid var(--wt-c-2c4f86, #2c4f86);
+      background: var(--ttg-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--ttg-c-2c4f86, #2c4f86);
       border-bottom-width: 2px;
       border-radius: 4px;
       padding: 0 5px;
-      color: var(--wt-c-9fc4ff, #9fc4ff);
-      font-family: var(--wt-code-font);
+      color: var(--ttg-c-9fc4ff, #9fc4ff);
+      font-family: var(--ttg-code-font);
       font-size: 11px;
     }
 
     .note.intro.compact { width: max-content; max-width: 440px; padding: 4px 10px; }
     .note.intro { width: 330px; border-width: 2px; padding: 11px 14px 12px; }
     .intro h2 { margin: 0 0 6px; color: var(--hl); font-size: 15px; letter-spacing: 0.02em; }
-    .intro p { margin: 5px 0 0; color: var(--wt-c-c7d1e8, #c7d1e8); }
-    .intro .dismiss { margin-top: 10px; display: flex; align-items: center; gap: 10px; color: var(--wt-c-ffe7b0, #ffe7b0); }
+    .intro p { margin: 5px 0 0; color: var(--ttg-c-c7d1e8, #c7d1e8); }
+    .intro .dismiss { margin-top: 10px; display: flex; align-items: center; gap: 10px; color: var(--ttg-c-ffe7b0, #ffe7b0); }
     .intro button {
       pointer-events: auto;
-      background: var(--hl); color: var(--wt-c-1a1a2e, #1a1a2e); border: 0; border-radius: 5px;
+      background: var(--hl); color: var(--ttg-c-1a1a2e, #1a1a2e); border: 0; border-radius: 5px;
       padding: 3px 12px; font-weight: 600; font-size: 12px; cursor: pointer;
     }
   `];
@@ -320,8 +320,8 @@ class WebtmuxHelp extends LitElement {
   showFirstRun() {
     if (seenBefore()) return;
     // A browser under automation (the screenshot/gif harness) would get it on
-    // every fresh context and photobomb each still; '#wt-help' asks for it anyway.
-    if (navigator.webdriver && !location.hash.includes('wt-help')) return;
+    // every fresh context and photobomb each still; '#ttg-help' asks for it anyway.
+    if (navigator.webdriver && !location.hash.includes('ttg-help')) return;
     // Not at phone width (phone-width.js): ⌃⌥? still shows it there.
     if (!helpShowsFirstRun()) return;
     this.hold.showSticky();
@@ -458,7 +458,7 @@ class WebtmuxHelp extends LitElement {
     const hov = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
     let tip = '';
     for (const host of [m.toolbar, m.sidebar, m.expose, m.pip]) {
-      const t = (host?.renderRoot || host?.shadowRoot)?.querySelector('.wt-tip.show');
+      const t = (host?.renderRoot || host?.shadowRoot)?.querySelector('.ttg-tip.show');
       if (t && t.textContent.trim()) { tip = t.textContent.trim(); break; }
     }
     if (!tip) tip = (el.getAttribute('title') || '').trim();
@@ -585,11 +585,11 @@ class WebtmuxHelp extends LitElement {
     const sticky = this.mode === 'sticky';
     if (this._touch) return this._touchIntro(cls, key, pos, compact, sticky, mods);
     if (compact) {
-      return html`<div class=${cls} data-key=${key} style=${pos}><span class="title">webtmux help</span>
+      return html`<div class=${cls} data-key=${key} style=${pos}><span class="title">tmuxtogo help</span>
         <span class="more"> · ${sticky ? html`tap ${mods} to dismiss` : html`let go of ${mods} to hide`} · all keys ${mods}<kbd>K</kbd></span></div>`;
     }
     return html`<div class=${cls} data-key=${key} style=${pos}>
-      <h2>webtmux help</h2>
+      <h2>tmuxtogo help</h2>
       ${sticky ? html`<p>Hold ${mods} for a moment — with no other key — any time, and this help appears. It stays while you hold them.</p>`
         : html`<p>Showing while ${mods} is held. Let go to hide.</p>`}
       <p>Move the pointer toward any outlined part of the screen to see what each piece does and its keys.</p>
@@ -604,11 +604,11 @@ class WebtmuxHelp extends LitElement {
   _touchIntro(cls, key, pos, compact, sticky, mods) {
     const close = sticky ? 'Tap anywhere to dismiss' : html`Let go of ${mods} to hide`;
     if (compact) {
-      return html`<div class=${cls} data-key=${key} style=${pos}><span class="title">webtmux help</span>
+      return html`<div class=${cls} data-key=${key} style=${pos}><span class="title">tmuxtogo help</span>
         <span class="more"> · ${close}</span></div>`;
     }
     return html`<div class=${cls} data-key=${key} style=${pos}>
-      <h2>webtmux help</h2>
+      <h2>tmuxtogo help</h2>
       <p>The outlined parts of the screen are explained in the notes beside them.</p>
       <p>With a keyboard attached, hold ${mods} to bring this back; ${mods}<kbd>K</kbd> lists every shortcut.</p>
       ${sticky ? html`<div class="dismiss">${close} <button @click=${() => this._dismiss()} aria-label="Dismiss help">Got it</button></div>`
@@ -674,4 +674,4 @@ function curve({ from, to }) {
   return `M${from.x},${from.y} Q${cx},${cy} ${to.x},${to.y}`;
 }
 
-customElements.define('webtmux-help', WebtmuxHelp);
+customElements.define('tmuxtogo-help', TmuxToGoHelp);

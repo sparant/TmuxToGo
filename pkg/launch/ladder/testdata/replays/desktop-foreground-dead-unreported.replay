@@ -1,5 +1,5 @@
 name: desktop-foreground-dead-unreported
-source: webtmux pkg/launch/supervise_test.go TestForegroundReturnReconnectsADeadUnreportedConnectionAtOnce (supervisor before the ladder)
+source: tmuxtogo pkg/launch/supervise_test.go TestForegroundReturnReconnectsADeadUnreportedConnectionAtOnce (supervisor before the ladder)
 break: no-deadline
 why: back in the foreground with a connection that died while suspended and that nothing reported; it never answers, so only the check's deadline finds it
 rungs: listener ssh remote

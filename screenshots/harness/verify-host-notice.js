@@ -22,10 +22,10 @@ const ALL = ['status', 'tools', 'mode', 'sidebar'];
 const TEXT = 'That window is not available here.';
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 const msgs = (page) => page.evaluate(() => window.__hostMsgs || []);
 const line = (page) => page.evaluate(() => {

@@ -3,7 +3,7 @@
 //
 // The dropdown already had one destination question ("save the pane's buffer
 // where?") and answering it needed a whole module of careful English, because
-// webtmux and tmux need not share a filesystem and a confident wrong answer is
+// tmuxtogo and tmux need not share a filesystem and a confident wrong answer is
 // worse than none (see save-target.js). File transfer inherits that problem and
 // adds a second one on top: there are now TWO machines in play in every sentence,
 // and they are not the two the save section talks about.
@@ -14,10 +14,10 @@
 // "Upload" and "Download" alone are exactly the words that feel obvious to
 // whoever wrote them and are a coin flip to everybody else: upload to WHERE, from
 // WHICH of the machines you are looking at? A person who has ssh'd somewhere and
-// opened webtmux over the tunnel has at least two machines on screen and no way
+// opened tmuxtogo over the tunnel has at least two machines on screen and no way
 // to tell which one a bare arrow means.
 //
-// webtmux itself is deliberately never named as an endpoint even though every
+// tmuxtogo itself is deliberately never named as an endpoint even though every
 // byte passes through it. It is plumbing. Naming it would add a third machine to
 // a sentence that is already asking the reader to hold two.
 //
@@ -115,7 +115,7 @@ export function transferUrl(base, kind, params = {}) {
 // The directory a transfer should start from, per the server's SaveEnv.
 //
 // baseDir, not paneDir. They are the same directory in the ordinary deployment,
-// and where they differ (webtmux in a container reaching the host through a
+// and where they differ (tmuxtogo in a container reaching the host through a
 // mapping) baseDir is the one that exists for the process doing the reading —
 // so prefilling paneDir would hand the user a path that looks right, matches
 // their shell, and fails.
@@ -148,7 +148,7 @@ export function transferHint(info) {
   if (info.blocked || info.chosenError) {
     return {
       level: 'warn',
-      text: `webtmux has no directory it shares with ${THERE}, so it cannot read or write files there yet. `
+      text: `tmuxtogo has no directory it shares with ${THERE}, so it cannot read or write files there yet. `
         + 'Name one in the box above and transfers become available too.',
     };
   }
@@ -160,7 +160,7 @@ export function transferHint(info) {
     // directories, or the message reads as a refusal rather than an explanation.
     return {
       level: 'warn',
-      text: `⚠ webtmux reaches ${THERE} only through ${where}${info.paneDir ? `, not ${info.paneDir}` : ''}`
+      text: `⚠ tmuxtogo reaches ${THERE} only through ${where}${info.paneDir ? `, not ${info.paneDir}` : ''}`
         + `. Transfers are limited to what is inside it. ${tail}`,
     };
   }
@@ -171,7 +171,7 @@ export function transferHint(info) {
 // so a refusal lands HERE, beside the path that caused it, rather than as a
 // navigation to an error page in a tab the user then has to come back from.
 export function probeBanner(probe) {
-  if (!probe) return { state: 'err', text: 'No answer from webtmux.' };
+  if (!probe) return { state: 'err', text: 'No answer from tmuxtogo.' };
   if (!probe.ok) return { state: 'err', text: probe.error || 'That path could not be read.' };
   const size = formatBytes(probe.bytes);
   if (probe.isDir) {
@@ -194,7 +194,7 @@ export function probeBanner(probe) {
 // everything worked, nothing worked, or most of it worked and these are the ones
 // that didn't.
 export function uploadBanner(out) {
-  if (!out) return { state: 'err', text: 'No answer from webtmux.' };
+  if (!out) return { state: 'err', text: 'No answer from tmuxtogo.' };
   const landed = out.files
     ? `${out.files} file${out.files === 1 ? '' : 's'} (${formatBytes(out.bytes)}) → ${out.dir}`
     : '';

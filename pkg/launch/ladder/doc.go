@@ -1,9 +1,9 @@
-// Package ladder owns connection recovery for both webtmux launchers (the
-// desktop webtmux-launch and the iPhone app's launcher, which vendors this
+// Package ladder owns connection recovery for both tmuxtogo launchers (the
+// desktop tmuxtogo-launch and the iPhone app's launcher, which vendors this
 // package): one fixed ladder of rungs, each with one check that has a
 // deadline and one rebuild.
 //
-// The rules (plan-connection-ladder.md in webtmux-ios, item 98):
+// The rules (plan-connection-ladder.md in tmuxtogo-ios, item 98):
 //
 //   - Every event starts a run from rung 1.
 //   - A run checks each rung in order. At the first failed check it rebuilds
@@ -22,7 +22,7 @@
 // an injectable Clock, keeps one operation in flight per rung (single
 // flight), and feeds results back by run id.
 //
-// Rungs 1–3 (listener, SSH, remote webtmux) are the launcher's own; a host
+// Rungs 1–3 (listener, SSH, remote tmuxtogo) are the launcher's own; a host
 // supplies further rungs (the app's page document, page sockets, view) on top.
 // "Running" is the state reached when every rung is verified, not a rung.
 package ladder

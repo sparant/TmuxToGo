@@ -6,26 +6,26 @@ import (
 )
 
 const sampleProbe = `Welcome to Ubuntu! motd noise here
-WTL_OS=Linux
-WTL_ARCH=x86_64
-WTL_HOME=/home/dev
-WTL_USER=dev
-WTL_TMUX=/usr/bin/tmux
-WTL_TMUXVER=tmux 3.4
-WTL_DISTRO=debian
-WTL_CACHE=webtmux-abc123def456
-WTL_CACHE=attach-0011223344.sh
-WTL_SESSION=main
-WTL_SESSION=scratch
-WTL_LINGER=no
-WTL_KILLUSER=KillUserProcesses=yes
-WTL_SELFPIDNS=pid:[4026531836]
-WTL_PID=4242
-WTL_CMDLINE=4242 /home/dev/.cache/webtmux/webtmux-abc123def456 -w -a 127.0.0.1 -p 8099 --path /sekrit/ --no-auth /home/dev/.cache/webtmux/attach.sh
-WTL_ENVIRON=4242 WEBTMUX_SESSION=main
-WTL_EXESHA=4242 ` + "aa" + `
-WTL_PIDNS=4242 pid:[4026531836]
-WTL_ETIME=4242 7200
+TTGL_OS=Linux
+TTGL_ARCH=x86_64
+TTGL_HOME=/home/dev
+TTGL_USER=dev
+TTGL_TMUX=/usr/bin/tmux
+TTGL_TMUXVER=tmux 3.4
+TTGL_DISTRO=debian
+TTGL_CACHE=tmuxtogo-abc123def456
+TTGL_CACHE=attach-0011223344.sh
+TTGL_SESSION=main
+TTGL_SESSION=scratch
+TTGL_LINGER=no
+TTGL_KILLUSER=KillUserProcesses=yes
+TTGL_SELFPIDNS=pid:[4026531836]
+TTGL_PID=4242
+TTGL_CMDLINE=4242 /home/dev/.cache/tmuxtogo/tmuxtogo-abc123def456 -w -a 127.0.0.1 -p 8099 --path /sekrit/ --no-auth /home/dev/.cache/tmuxtogo/attach.sh
+TTGL_ENVIRON=4242 TMUXTOGO_SESSION=main
+TTGL_EXESHA=4242 ` + "aa" + `
+TTGL_PIDNS=4242 pid:[4026531836]
+TTGL_ETIME=4242 7200
 `
 
 func TestParseProbe(t *testing.T) {
@@ -39,7 +39,7 @@ func TestParseProbe(t *testing.T) {
 	if len(p.Sessions) != 2 || p.Sessions[0] != "main" {
 		t.Fatalf("sessions: %v", p.Sessions)
 	}
-	if !p.hasCached("webtmux-abc123def456") || p.hasCached("webtmux-nope") {
+	if !p.hasCached("tmuxtogo-abc123def456") || p.hasCached("tmuxtogo-nope") {
 		t.Fatalf("cache listing: %v", p.CacheDirs)
 	}
 	if len(p.Instances) != 1 {
@@ -57,11 +57,11 @@ func TestParseProbe(t *testing.T) {
 	}
 }
 
-// The probe asks each running webtmux's own file which build it is.
+// The probe asks each running tmuxtogo's own file which build it is.
 func TestParseProbeReadsTheRunningBuild(t *testing.T) {
 	out := sampleProbe +
-		"WTL_EXEVER=4242 webtmux version local commit c4a9ae0 built 2026-10-21_07:00:00 \n" +
-		"WTL_EXEMTIME=4242 1790000000\n"
+		"TTGL_EXEVER=4242 tmuxtogo version local commit c4a9ae0 built 2026-10-21_07:00:00 \n" +
+		"TTGL_EXEMTIME=4242 1790000000\n"
 	i := parseProbe(out).Instances[0]
 	if i.Build.Version != "local" || i.Build.Commit != "c4a9ae0" || day(i.Build.Built) != "2026-10-21" {
 		t.Errorf("build: %+v", i.Build)
@@ -71,7 +71,7 @@ func TestParseProbeReadsTheRunningBuild(t *testing.T) {
 	}
 	// An exe that would not run (or a probe from an older launcher) leaves
 	// both empty rather than inventing anything.
-	i = parseProbe(sampleProbe + "WTL_EXEVER=4242 \nWTL_EXEMTIME=4242 \n").Instances[0]
+	i = parseProbe(sampleProbe + "TTGL_EXEVER=4242 \nTTGL_EXEMTIME=4242 \n").Instances[0]
 	if i.Build.known() || !i.ExeMTime.IsZero() {
 		t.Errorf("empty answers should stay empty: %+v %v", i.Build, i.ExeMTime)
 	}
@@ -84,7 +84,7 @@ func TestProbeDurabilityWarningIsAdvisory(t *testing.T) {
 		t.Fatal("KillUserProcesses=yes with no linger should warn")
 	}
 	// Least-imposing option first: never lead with enable-linger.
-	if strings.Index(w, "run a webtmux yourself") > strings.Index(w, "enable-linger") {
+	if strings.Index(w, "run a tmuxtogo yourself") > strings.Index(w, "enable-linger") {
 		t.Errorf("options are in the wrong order:\n%s", w)
 	}
 
@@ -141,9 +141,9 @@ func TestTmuxInstallHint(t *testing.T) {
 }
 
 func TestContainerizedInstanceSoftensReporting(t *testing.T) {
-	out := strings.ReplaceAll(sampleProbe, "WTL_PIDNS=4242 pid:[4026531836]", "WTL_PIDNS=4242 pid:[4026532999]")
+	out := strings.ReplaceAll(sampleProbe, "TTGL_PIDNS=4242 pid:[4026531836]", "TTGL_PIDNS=4242 pid:[4026532999]")
 	out = strings.ReplaceAll(out, "-a 127.0.0.1", "-a 0.0.0.0")
-	out += "WTL_CGROUP=4242 0::/docker/9f8e7d6c5b4a3210deadbeef\n"
+	out += "TTGL_CGROUP=4242 0::/docker/9f8e7d6c5b4a3210deadbeef\n"
 	p := parseProbe(out)
 	i := p.Instances[0]
 	if !i.Containerized {
@@ -161,23 +161,23 @@ func TestContainerizedInstanceSoftensReporting(t *testing.T) {
 	}
 }
 
-// The launcher installs webtmux content-addressed, so a deployed instance's
-// process name is webtmux-<sha> — an exact-match pgrep finds nothing and adopt
+// The launcher installs tmuxtogo content-addressed, so a deployed instance's
+// process name is tmuxtogo-<sha> — an exact-match pgrep finds nothing and adopt
 // mode silently never fires. Locked down because the failure is invisible: it
 // looks exactly like "no instance is running".
 func TestProbeMatchesContentAddressedProcessNames(t *testing.T) {
-	if strings.Contains(probeScript, "pgrep -x webtmux") {
-		t.Error("probe uses an exact-match pgrep; it would miss every webtmux-<sha> it deployed")
+	if strings.Contains(probeScript, "pgrep -x tmuxtogo") {
+		t.Error("probe uses an exact-match pgrep; it would miss every tmuxtogo-<sha> it deployed")
 	}
-	if !strings.Contains(probeScript, "'^webtmux'") {
-		t.Error("probe should match the webtmux prefix")
+	if !strings.Contains(probeScript, "'^tmuxtogo'") {
+		t.Error("probe should match the tmuxtogo prefix")
 	}
 	// Matching the prefix means our own launcher would match too, on a box
 	// where someone runs it.
-	if !strings.Contains(probeScript, "webtmux-launch*") {
-		t.Error("probe must exclude webtmux-launch from adoption candidates")
+	if !strings.Contains(probeScript, "tmuxtogo-launch*") {
+		t.Error("probe must exclude tmuxtogo-launch from adoption candidates")
 	}
-	if !strings.Contains(probeScript, `awk '$2 ~ /^webtmux/`) {
+	if !strings.Contains(probeScript, `awk '$2 ~ /^tmuxtogo/`) {
 		t.Error("the pgrep-less fallback must use the same prefix rule")
 	}
 }
@@ -194,7 +194,7 @@ func TestProbeFindsTmuxOffTheBarePath(t *testing.T) {
 	// The session list has to use the discovered tmux too, or a tmux off the
 	// bare PATH silently makes every box look like it has no sessions — and the
 	// launcher would report "creating session" over an existing one.
-	if !strings.Contains(probeScript, `"$wtl_tmux" list-sessions`) {
+	if !strings.Contains(probeScript, `"$ttgl_tmux" list-sessions`) {
 		t.Error("the session list still calls bare tmux")
 	}
 }
@@ -202,7 +202,7 @@ func TestProbeFindsTmuxOffTheBarePath(t *testing.T) {
 func TestLoginLineSplitsOnFirstColon(t *testing.T) {
 	cases := map[string]string{
 		"admin:altctl254": "user admin, password altctl254",
-		"webtmux:a:b":     "user webtmux, password a:b",
+		"tmuxtogo:a:b":     "user tmuxtogo, password a:b",
 		"justapassword":   "password justapassword",
 	}
 	for in, want := range cases {
@@ -212,15 +212,15 @@ func TestLoginLineSplitsOnFirstColon(t *testing.T) {
 	}
 }
 
-// webtmux's flag is --url-path (it was --path / -m before v0.3.0). Reading a
+// tmuxtogo's flag is --url-path (it was --path / -m before v0.3.0). Reading a
 // running instance's command line accepts both spellings and both forms, since
 // an instance started by an older build still says --path.
 func TestInstanceReadsUrlPathAndTheOldPath(t *testing.T) {
 	for _, argv := range [][]string{
-		{"webtmux", "--url-path", "/new/"},
-		{"webtmux", "--url-path=/new/"},
-		{"webtmux", "--path", "/new/"},
-		{"webtmux", "-m", "/new/"},
+		{"tmuxtogo", "--url-path", "/new/"},
+		{"tmuxtogo", "--url-path=/new/"},
+		{"tmuxtogo", "--path", "/new/"},
+		{"tmuxtogo", "-m", "/new/"},
 	} {
 		i := &instance{Cmdline: argv}
 		i.parse("")

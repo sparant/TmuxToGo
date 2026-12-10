@@ -1,5 +1,5 @@
 name: desktop-page-gone
-source: plan-desktop-page-recovery-225.md (webtmux-ios) Lane B, task B.4; WORKLIST item 225
+source: plan-desktop-page-recovery-225.md (tmuxtogo-ios) Lane B, task B.4; WORKLIST item 225
 break: silent-page-fails-rung
 why: a tab that freezes mid-check is dropped from the launcher's registry; it does not fail rung 4, and the ladder reaches running
 rungs: listener ssh remote page-sockets

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"webtmux/pkg/launchauth"
+	"tmuxtogo/pkg/launchauth"
 )
 
 // loginPath is relative to the URL path prefix.
@@ -41,11 +41,11 @@ func (server *Server) wrapSessionAuth(handler http.Handler) http.Handler {
 	})
 }
 
-const signedOutPage = `<!doctype html><meta charset="utf-8"><title>webtmux — not signed in</title>
+const signedOutPage = `<!doctype html><meta charset="utf-8"><title>tmuxtogo — not signed in</title>
 <body style="font:16px system-ui;margin:3em;max-width:40em">
 <h1>Not signed in</h1>
-<p>This webtmux was started by <code>webtmux-launch</code>, which signs the browser in with a
-one-time login when it opens it. Run <code>webtmux-launch --login</code> with the same
+<p>This tmuxtogo was started by <code>tmuxtogo-launch</code>, which signs the browser in with a
+one-time login when it opens it. Run <code>tmuxtogo-launch --login</code> with the same
 target to open a new login.</p>`
 
 // loginRedirect continues to the terminal from a page on our own origin. A 303
@@ -53,7 +53,7 @@ target to open a new login.</p>`
 // redirected request is cross-site and a SameSite=Strict cookie would not be
 // sent on it. A navigation started by this page is same-site, so it is.
 var loginRedirect = template.Must(template.New("login").Parse(`<!doctype html><meta charset="utf-8">
-<meta http-equiv="refresh" content="0;url={{.}}"><title>webtmux</title>
+<meta http-equiv="refresh" content="0;url={{.}}"><title>tmuxtogo</title>
 <script>location.replace({{.}})</script>`))
 
 // handleLogin redeems a one-time token from the launcher's login page for a
@@ -100,12 +100,12 @@ func (server *Server) handleLogin(pathPrefix string, redeemer *launchauth.Redeem
 	}
 }
 
-// loopbackHosts are the names a browser uses for a loopback-bound webtmux.
+// loopbackHosts are the names a browser uses for a loopback-bound tmuxtogo.
 var loopbackHosts = []string{"127.0.0.1", "localhost", "::1"}
 
 // allowedHosts is the Host header policy: nil means accept any.
 //
-// A loopback-only webtmux is only ever reached as 127.0.0.1/localhost, so any
+// A loopback-only tmuxtogo is only ever reached as 127.0.0.1/localhost, so any
 // other Host is a DNS-rebinding page (evil.example resolving to 127.0.0.1)
 // trying to read it as same-origin. On a public bind the names it is reached
 // by are unknowable, so nothing is enforced unless --allowed-hosts says so.
@@ -160,7 +160,7 @@ func (server *Server) wrapHostCheck(handler http.Handler) http.Handler {
 }
 
 // sameOrigin is the default WebSocket origin check: the page that opens the
-// socket must have been served by this webtmux. Browsers always send Origin on
+// socket must have been served by this tmuxtogo. Browsers always send Origin on
 // a WebSocket handshake, so a missing one is a non-browser client — not a
 // cross-site page — and is left to authentication.
 func sameOrigin(r *http.Request) bool {

@@ -4,7 +4,7 @@ How to find, switch between and keep an eye on your tmux windows: the help overl
 
 ## Help Overlay — Discover Everything
 
-Hold `Ctrl+Option` (`Ctrl+Alt` off a Mac) for a second, with no other key, and webtmux dims the terminal and points at every part of its UI with an arrow, a short note and the keys that drive it.
+Hold `Ctrl+Option` (`Ctrl+Alt` off a Mac) for a second, with no other key, and tmuxtogo dims the terminal and points at every part of its UI with an arrow, a short note and the keys that drive it.
 
 ![The help overlay in action: the terminal dimmed, the recents strip outlined, and arrows from notes to each part of a tab — the options menu, stoplight, time in state, the tab itself and its hover ×, each with its keys](../screenshots/help-overlay.jpg)
 
@@ -41,13 +41,13 @@ A UI replacement for tmux Prefix+W: create, delete, reorder and move windows and
 
   - The command is typed into a normal shell, so Ctrl-C leaves you at the prompt, up-arrow reruns it, and the window outlives it.
   - Double-click a "+" to edit its command, hover for the full command, × removes it, `+…` adds one.
-  - The menu lives on the tmux session (`@wt_newcmds`, JSON): shared by every browser, survives reloads and restarts, and scriptable.
+  - The menu lives on the tmux session (`@ttg_newcmds`, JSON): shared by every browser, survives reloads and restarts, and scriptable.
   - A session made with "+" inherits its parent's menu and its name with an index (`editors` → `editors (1)`).
 
 <img src="../screenshots/sidebar-newcmds.jpg" alt="A session with three kinds of new window — + shell, + secure and + claude — the hovered one showing its × and the +… row for adding another" width="21%">
 
 - Session and window order persists.
-- **side | bottom**, at the foot of the sidebar, swaps it for a bar along the bottom of webtmux: window tabs plus touch-sized tmux keys (^B, split, new window), on a row of its own rather than over the terminal. Its **Side** button comes back. The choice is kept per browser.
+- **side | bottom**, at the foot of the sidebar, swaps it for a bar along the bottom of tmuxtogo: window tabs plus touch-sized tmux keys (^B, split, new window), on a row of its own rather than over the terminal. Its **Side** button comes back. The choice is kept per browser.
 - **Below the windows** the sidebar lists every capture and every mark, grouped by window and whatever session you are looking at; in the all-windows view each window's go beneath its row instead. The [clipboard](copy-capture-find.md#copy-buffers) is always the last section. See [Captures, find and marks](copy-capture-find.md#captures-find-and-marks).
 
 ## Toolbar and Recent Tabs
@@ -82,7 +82,7 @@ A tab flashes amber when its window has stopped working, and an arrow flashes wh
   - Recents persist across reloads.
 - Attention arrow (→) at the end of the strip counts and flashes for windows that need you but are visible nowhere; clicking it opens the most recent one for preview.
 - Folded, the toolbar is just the status gear, the recents tabs, ⋯, and at the right edge, from the edge in: ☰ the **sidebar** and the **NORMAL/COPY** pill — the focused pane's mode, flipped with a click (`Ctrl+Option+[`), with a count once the [clipboard](copy-capture-find.md#copy-buffers) holds more than one buffer.
-- **⋯ More tools**, just left of NORMAL/COPY, folds the rest away, and webtmux always starts with them folded, so on a laptop the recents strip has the room. One click shows them and another folds them — the button stays where it is, so it toggles under a still pointer. The tools open to its left:
+- **⋯ More tools**, just left of NORMAL/COPY, folds the rest away, and tmuxtogo always starts with them folded, so on a laptop the recents strip has the room. One click shows them and another folds them — the button stays where it is, so it toggles under a still pointer. The tools open to its left:
   - ⌨ the **keyboard shortcuts** list (`Ctrl+Option+K`) and **Recent ▾**, the strip's options, at the left end;
   - the **find** field (`Ctrl+Option+S`, which also puts the tools out), there whenever the focused pane is in copy mode or a capture is focused — see [Captures, find and marks](copy-capture-find.md#captures-find-and-marks);
   - ⊞ split (or `Ctrl+Option+V` for the [split chooser](#split-views-not-tmux-panes)), Exposé, the ≣ **Capture and View**, ⤓ **Save Buffer**, ⇄ **Transfer Files**, ⛁ scrollback size, ◳ pin the focused window, 👁 **show / hide pinned windows** (`Ctrl+Option+H`, while any are pinned);
@@ -159,11 +159,11 @@ Keep an eye on specific windows while you work in others, and jump to them quick
   - **Corner PiP boxes** float, one window per corner, up to four — over a bar still holding others.
 - Hovering a tile (bar or corner) offers the free corners, a way back to the bar, and close. Its label names the window like a recents tab (`session — window N: name`, led by its stoplight dot).
 - **Drag tiles to arrange the bar.** It keeps your order and never reshuffles; dropping a corner box onto the bar docks it at that spot. The order is shared state, so it survives reloads and every browser sees it.
-- **Where Pinned owns an area** — the full-screen grid on a phone-sized host screen and a host's panel region (the half of a foldable) — the pinned windows are **pages of fixed tiles**, not a grid stretched to however many are pinned. The grid follows the area, with Exposé's adaptive rule: 2×2 on a phone-sized screen, 2×3 in a half that is taller than wide, 3×2 in a wider half, 3×3 in anything bigger. More pins go on further pages: swipe sideways, tap a page dot, or drag along the dots, as in the Last used panel. Fewer pins leave empty cells. A rotation keeps webtmux with the pin you were looking at. The bar and the corner boxes are unchanged.
+- **Where Pinned owns an area** — the full-screen grid on a phone-sized host screen and a host's panel region (the half of a foldable) — the pinned windows are **pages of fixed tiles**, not a grid stretched to however many are pinned. The grid follows the area, with Exposé's adaptive rule: 2×2 on a phone-sized screen, 2×3 in a half that is taller than wide, 3×2 in a wider half, 3×3 in anything bigger. More pins go on further pages: swipe sideways, tap a page dot, or drag along the dots, as in the Last used panel. Fewer pins leave empty cells. A rotation keeps tmuxtogo with the pin you were looking at. The bar and the corner boxes are unchanged.
 - Dock the bar to any edge with its buttons. On a touch screen the bar draws no buttons and
   gives its whole length to the tiles: while the docked bar is on screen beside the terminal,
   the tools carry **Pinned bar position** — *Move to top / bottom / left / right* (the current
-  edge ticked) and *Reset bar size* (while it is not the default) — in webtmux's tools tray
+  edge ticked) and *Reset bar size* (while it is not the default) — in tmuxtogo's tools tray
   (▤ ▾), or in the iPhone app's tools menu; *Hide pinned windows* is the tools' existing
   entry. Only where no tools list can be reached does the bar keep a **⋯** with the same
   choices. The same choice is the *Pinned bar position* setting. Docked left or right the bar takes its width
@@ -190,7 +190,7 @@ Keep an eye on specific windows while you work in others, and jump to them quick
 
 - It's temporary: move away or press Escape to go back; click or Enter commits.
 - **On a touch screen, the windows list selects on a tap and previews on a hold.** A tap on a window row or session tab switches to it at once (in the full-screen list, and closes the list); a touch-and-hold on it is the hover — the row is outlined, its preview shows (a window in the focused view) with its hint ("preview — tap to switch, tap anywhere else to dismiss"), its pin and × and a grip appear — and from there a tap on it switches, a hold on another item moves there, a tap anywhere else (or Esc) goes back and does nothing else. The "+" entries and the clipboard, marks and captures keep the older idiom: a tap outlines the item and shows its preview and hint, a second tap switches, copies or opens it. Scrolling the list arms nothing. An armed item shows its hover controls at touch size — a window row its pin and ×, a session tab, buffer, mark or capture its × — and its "⋯" for the rest (Rename…); they act with the item staying armed.
-- **On a touch screen, drag by the grip (six dots).** A held window row, session tab or recents tab and every pinned tile shows a grip; put a finger on it and drag — exactly what a mouse drag does there: rows reorder, or link into another session dropped on its tab; sessions reorder; recents tabs reorder, or go into a view dropped on it; pinned tiles reorder in the bar, come back from a corner into it, and reorder in the full-screen Pinned grid and the split's Pinned panel too — hold a dragged tile at the grid's left or right edge and webtmux turns, so a pin can move to another page. Hold it near the edge of the list, strip or bar and it scrolls that way. Escape or a second finger cancels. Everywhere else a finger still scrolls the list and pans the strip, and never starts a drag.
+- **On a touch screen, drag by the grip (six dots).** A held window row, session tab or recents tab and every pinned tile shows a grip; put a finger on it and drag — exactly what a mouse drag does there: rows reorder, or link into another session dropped on its tab; sessions reorder; recents tabs reorder, or go into a view dropped on it; pinned tiles reorder in the bar, come back from a corner into it, and reorder in the full-screen Pinned grid and the split's Pinned panel too — hold a dragged tile at the grid's left or right edge and tmuxtogo turns, so a pin can move to another page. Hold it near the edge of the list, strip or bar and it scrolls that way. Escape or a second finger cancels. Everywhere else a finger still scrolls the list and pans the strip, and never starts a drag.
 - **On a touch screen, an item's hover controls are behind its "⋯"** (a window or session in the windows list, a clipboard buffer, a mark or capture, a pinned tile, a split view's head, and one "⋯" at the end of the recents strip). It opens a menu headed by the item's name with a close button, then one row per action — Pin/Unpin, Rename, Kill window… — destructive ones last in red. It always fits on screen: a popup beside the "⋯" where there is room, a sheet along the bottom on a narrow screen, a grid of buttons when the screen is short (landscape, the keyboard up), and it stays clear of the app's camera cut-out; when even that is too small its rows scroll under the fixed header. A tap outside it or Escape closes it.
 - **On a touch screen, scrub the pinned tiles:** put a finger down on a tile and slide it across the others — the focused view previews whichever window is under your finger. Lifting the finger ends the preview and the view goes back to what it showed; to switch, tap the tile — a quick tap anywhere on it (its name strip too) just switches. If a preview is ever left showing, a tap anywhere off the tiles puts it away and does nothing else (it does not reach the terminal, focus it or switch to the previewed window); a tap on another tile switches to that one, and Escape also ends it.
 - The previewed view wears a throbbing cyan frame, and every other control for the same window — its tab, its sidebar row, its pinned tile — glows on the same beat. A window another view already shows is not previewed over the focused view: that view throbs instead, and picking the window moves the focus there.
@@ -204,7 +204,7 @@ Keep an eye on specific windows while you work in others, and jump to them quick
 
 - **The frame means "the keys go here".** The cyan frame is drawn on the view (a lone one too) while the keyboard focus is inside it, dashed while the focused sidebar row or tab is previewing it, and not at all while the keys are in the sidebar, a field or a menu (in a split the focused view keeps the frame dimmed then). One rule, `resources/js/focus-ring.js`; checked by `test/focus-ring.test.mjs`, `test/focus-ring-guard.test.mjs` and the required driver `verify-terminal-focus-ring.js`.
 
-| | tmux pane (`Prefix %` / `Prefix "`) | webtmux split view (`Ctrl+Alt+%` / `Ctrl+Alt+"`) |
+| | tmux pane (`Prefix %` / `Prefix "`) | tmuxtogo split view (`Ctrl+Alt+%` / `Ctrl+Alt+"`) |
 |---|---|---|
 | What it divides | One tmux window | The browser page |
 | Switching windows | The panes go with the window | Only the focused view changes |
@@ -232,4 +232,4 @@ The keys mirror tmux's (`%`, `"`, `O`, `;`, `X`), but with Ctrl+Alt they act on 
 <img src="../screenshots/capture-infra.jpg" alt="Live capture buffers at work: Exposé tiles painted from the shared per-window capture cache" width="65%">
 
 - Switching windows paints the last known screen of the window instantly while the live feed catches up. The same cache paints Exposé tiles, pinned tiles and hover previews.
-- An idle webtmux costs next to nothing on the wire: a window that printed nothing is not re-sent, and when only a window's activity clock moved, only the clock is sent.
+- An idle tmuxtogo costs next to nothing on the wire: a window that printed nothing is not re-sent, and when only a window's activity clock moved, only the clock is sent.

@@ -55,7 +55,7 @@ test('the right Option, or both, keep composing', () => {
 });
 
 test('left alone: Control, Command, no Alt, a composition, keys outside the table, other events', () => {
-  assert.equal(leftOptionBytes(key('KeyT', { ctrlKey: true }), LEFT, ON), null, 'a ⌃⌥ chord is webtmux\'s');
+  assert.equal(leftOptionBytes(key('KeyT', { ctrlKey: true }), LEFT, ON), null, 'a ⌃⌥ chord is tmuxtogo\'s');
   assert.equal(leftOptionBytes(key('KeyC', { metaKey: true }), LEFT, ON), null, 'anything with Command');
   assert.equal(leftOptionBytes(key('KeyF', { altKey: false, key: 'f' }), LEFT, ON), null);
   assert.equal(leftOptionBytes(key('KeyF', { isComposing: true }), LEFT, ON), null);

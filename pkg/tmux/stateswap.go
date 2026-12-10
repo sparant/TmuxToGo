@@ -2,7 +2,7 @@ package tmux
 
 // Compare-and-swap of a server-global option, atomic in the tmux server (item 308).
 //
-// Several webtmux processes can front one tmux server (webtmux-launch runs one per
+// Several tmuxtogo processes can front one tmux server (tmuxtogo-launch runs one per
 // port), so a lock in this process cannot order two writes of a state blob. tmux can:
 // it is one thread, and a client's command list, with the commands an `if-shell -F`
 // puts after itself, runs without another client's commands in between. So the compare
@@ -18,10 +18,10 @@ package tmux
 import (
 	"strings"
 
-	"webtmux/pkg/tmuxtext"
+	"tmuxtogo/pkg/tmuxtext"
 )
 
-const casWon = "wt-cas-won"
+const casWon = "ttg-cas-won"
 
 // ExactGlobalOption reads a global (-g) user option holding JSON byte for byte (""
 // when unset), which CompareAndSetGlobalOption's `old` must be.

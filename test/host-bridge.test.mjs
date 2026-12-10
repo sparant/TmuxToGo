@@ -95,26 +95,26 @@ test('a profile keeps known values and drops unknown ones', () => {
 
 test('without the host handler nothing is installed', () => {
   for (const win of [{}, { webkit: {} }, { webkit: { messageHandlers: {} } },
-    { webkit: { messageHandlers: { webtmuxHost: {} } } },
-    { webkit: { messageHandlers: { wtios: { postMessage() {} } } } },
-    { __webtmuxHostInit: { v: 1, profile: { toolbar: 'recents' } } }]) {
+    { webkit: { messageHandlers: { tmuxToGoHost: {} } } },
+    { webkit: { messageHandlers: { ttgios: { postMessage() {} } } } },
+    { __tmuxToGoHostInit: { v: 1, profile: { toolbar: 'recents' } } }]) {
     assert.equal(findHandler(win), null);
     assert.equal(installHostBridge(win), null);
-    assert.equal('webtmuxHost' in win, false);
+    assert.equal('tmuxToGoHost' in win, false);
   }
 });
 
-test('with the handler, window.webtmuxHost is the one global and is read-only', () => {
+test('with the handler, window.tmuxToGoHost is the one global and is read-only', () => {
   const h = recorder();
-  const win = { webkit: { messageHandlers: { webtmuxHost: h } }, document: { documentElement: fakeRoot() } };
+  const win = { webkit: { messageHandlers: { tmuxToGoHost: h } }, document: { documentElement: fakeRoot() } };
   const bridge = installHostBridge(win);
   assert.ok(bridge);
-  assert.equal(win.webtmuxHost.version, 2);
-  assert.equal(typeof win.webtmuxHost.setProfile, 'function');
-  assert.equal(typeof win.webtmuxHost.command, 'function');
-  assert.throws(() => { win.webtmuxHost = null; }, TypeError);
-  assert.throws(() => { win.webtmuxHost.command = () => true; }, TypeError);
-  assert.ok(win.webtmuxHost);
+  assert.equal(win.tmuxToGoHost.version, 2);
+  assert.equal(typeof win.tmuxToGoHost.setProfile, 'function');
+  assert.equal(typeof win.tmuxToGoHost.command, 'function');
+  assert.throws(() => { win.tmuxToGoHost = null; }, TypeError);
+  assert.throws(() => { win.tmuxToGoHost.command = () => true; }, TypeError);
+  assert.ok(win.tmuxToGoHost);
   assert.equal(h.msgs.length, 0, 'nothing is posted before the page is up');
 });
 
@@ -153,7 +153,7 @@ test('the init profile is on the toolbar and the root before hello', async () =>
   assert.equal(toolbar.hostProfile.toolbar, 'recents');
   assert.deepEqual(toolbar.hostProfile.hostControls, ['status', 'tools', 'mode', 'sidebar']);
   assert.deepEqual(root.vars, {
-    '--wt-host-inset-top': '4px', '--wt-host-inset-right': '8px', '--wt-host-inset-bottom': '0px', '--wt-host-inset-left': '0px',
+    '--ttg-host-inset-top': '4px', '--ttg-host-inset-right': '8px', '--ttg-host-inset-bottom': '0px', '--ttg-host-inset-left': '0px',
   });
 });
 
@@ -398,7 +398,7 @@ test('setProfile replaces the profile live and returns true', () => {
   assert.equal(b.setProfile({ toolbar: 'full' }), true);
   assert.deepEqual(toolbar.hostProfile.hostControls, [], 'missing fields go back to their defaults');
   assert.equal(toolbar.hostProfile.toolbar, 'full');
-  assert.equal(root.vars['--wt-host-inset-right'], '0px');
+  assert.equal(root.vars['--ttg-host-inset-right'], '0px');
   assert.equal(b.setProfile({ toolbar: 'recents', hostControls: ['status', 'sidebar'] }), true);
   assert.deepEqual(toolbar.hostProfile.hostControls, ['status', 'sidebar']);
   assert.equal(b.setProfile('recents'), false);
@@ -416,18 +416,18 @@ test('setProfile before the page is up is applied when it comes up', () => {
 
 test('the installed global drives the same bridge', async () => {
   const h = recorder();
-  const win = { webkit: { messageHandlers: { webtmuxHost: h } }, document: { documentElement: fakeRoot() } };
+  const win = { webkit: { messageHandlers: { tmuxToGoHost: h } }, document: { documentElement: fakeRoot() } };
   const bridge = installHostBridge(win);
   const { manager, toolbar } = fakePage();
   bridge.attach(manager);
   await tick();
   assert.equal(h.msgs[0].type, 'hello');
-  assert.equal(win.webtmuxHost.command('toggleTools'), true);
+  assert.equal(win.tmuxToGoHost.command('toggleTools'), true);
   assert.equal(toolbar.toolsOpen, true);
-  assert.equal(win.webtmuxHost.command('nope'), false);
-  assert.equal(win.webtmuxHost.setProfile({ toolbar: 'recents' }), true);
+  assert.equal(win.tmuxToGoHost.command('nope'), false);
+  assert.equal(win.tmuxToGoHost.setProfile({ toolbar: 'recents' }), true);
   assert.equal(toolbar.hostProfile.toolbar, 'recents');
-  assert.equal(win.webtmuxHost.getState().toolsOpen, true);
+  assert.equal(win.tmuxToGoHost.getState().toolsOpen, true);
   // The real scheduler: the state arrives within a frame or the fallback timer.
   await new Promise((r) => setTimeout(r, 150));
   assert.equal(h.msgs.at(-1).type, 'state');
@@ -932,10 +932,10 @@ test('theme: a theme stored by another tab is applied through the manager, then 
 
 test('theme: the installed bridge reads this browser\'s stored theme and follows the look and storage events', async () => {
   const h = recorder();
-  const store = new Map([['webtmux-appearance', 'light'], ['webtmux-theme-light', 'light']]);
+  const store = new Map([['tmuxtogo-appearance', 'light'], ['tmuxtogo-theme-light', 'light']]);
   const listeners = {};
   const win = {
-    webkit: { messageHandlers: { webtmuxHost: h } }, document: { documentElement: fakeRoot() },
+    webkit: { messageHandlers: { tmuxToGoHost: h } }, document: { documentElement: fakeRoot() },
     localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
     addEventListener: (t, fn) => { (listeners[t] ||= []).push(fn); },
   };
@@ -946,14 +946,14 @@ test('theme: the installed bridge reads this browser\'s stored theme and follows
   bridge.attach(manager);
   await tick();
   assert.equal(h.msgs[0].theme.name, 'light');
-  store.set('webtmux-appearance', 'dark'); store.set('webtmux-theme-dark', 'classic');
-  listeners['webtmux-look'].forEach((fn) => fn());
+  store.set('tmuxtogo-appearance', 'dark'); store.set('tmuxtogo-theme-dark', 'classic');
+  listeners['tmuxtogo-look'].forEach((fn) => fn());
   await new Promise((r) => setTimeout(r, 150));
   assert.equal(h.msgs.filter((m) => m.type === 'theme').at(-1).theme.name, 'classic');
-  store.set('webtmux-appearance', 'light'); store.set('webtmux-theme-light', 'linen');
-  listeners.storage.forEach((fn) => fn({ key: 'webtmux-font-size' }));
+  store.set('tmuxtogo-appearance', 'light'); store.set('tmuxtogo-theme-light', 'linen');
+  listeners.storage.forEach((fn) => fn({ key: 'tmuxtogo-font-size' }));
   assert.equal(looks, 0, 'another key: not applied');
-  listeners.storage.forEach((fn) => fn({ key: 'webtmux-theme-light' }));
+  listeners.storage.forEach((fn) => fn({ key: 'tmuxtogo-theme-light' }));
   assert.equal(looks, 1);
   await new Promise((r) => setTimeout(r, 150));
   assert.equal(h.msgs.filter((m) => m.type === 'theme').at(-1).theme.name, 'linen');
@@ -963,7 +963,7 @@ test('theme: the installed bridge reports the theme the page applied, not one me
   const h = recorder();
   const root = { ...fakeRoot(), dataset: { termTheme: 'classic' } };
   const win = {
-    webkit: { messageHandlers: { webtmuxHost: h } }, document: { documentElement: root },
+    webkit: { messageHandlers: { tmuxToGoHost: h } }, document: { documentElement: root },
     localStorage: { getItem: () => 'light', setItem() {}, removeItem() {} },
   };
   const bridge = installHostBridge(win);
@@ -1064,14 +1064,14 @@ test('views: without a views source nothing changes (no feature, no field, no me
   assert.equal(b.focusView('b', '@3'), false);
 });
 
-test('views: the installed bridge answers the page\'s webtmux-focus-view event', async () => {
+test('views: the installed bridge answers the page\'s tmuxtogo-focus-view event', async () => {
   const h = recorder();
   const listeners = {};
   const win = {
-    webkit: { messageHandlers: { webtmuxHost: h } },
+    webkit: { messageHandlers: { tmuxToGoHost: h } },
     document: { documentElement: fakeRoot() },
     addEventListener: (name, fn) => { listeners[name] = fn; },
-    __webtmuxHostInit: { v: 1, profile: { focusView: true } },
+    __tmuxToGoHostInit: { v: 1, profile: { focusView: true } },
   };
   const bridge = installHostBridge(win);
   const { manager } = fakePage();
@@ -1080,7 +1080,7 @@ test('views: the installed bridge answers the page\'s webtmux-focus-view event',
   await tick();
   assert.ok(h.msgs[0].features.includes('views'), 'the real page has a views source');
   let prevented = false;
-  listeners['webtmux-focus-view']({ detail: { view: 'b', window: '@3' }, preventDefault: () => { prevented = true; } });
+  listeners['tmuxtogo-focus-view']({ detail: { view: 'b', window: '@3' }, preventDefault: () => { prevented = true; } });
   assert.ok(prevented, 'handled: the page shows no notice');
   assert.deepEqual(h.msgs.at(-1), { type: 'focusView', view: 'b', window: '@3' });
 });
@@ -1108,7 +1108,7 @@ test('toolbarHidden: only true hides; the tools and the status menu do not open 
 // ---- overlayState: setExpose, setPreviewShown, state.exposeOpen ---------------------
 
 // Exposé and the preview as far as the bridge drives them: the real Exposé posts
-// webtmux-expose-open, which installHostBridge turns into overlayChanged().
+// tmuxtogo-expose-open, which installHostBridge turns into overlayChanged().
 const overlays = (b, { count = 0, hidden = false } = {}) => ({
   expose: {
     open: false, opened: 0, closed: 0,
@@ -1188,7 +1188,7 @@ test('setPreviewShown in a panel region brings the preview in, and hiding it emp
 // ---- lastUsedOverlay: setLastUsed, state.lastUsedOpen ---------------------------------
 
 // The "Last used" element as far as the bridge drives it (the real one announces
-// webtmux-last-used-open, which installHostBridge turns into overlayChanged()).
+// tmuxtogo-last-used-open, which installHostBridge turns into overlayChanged()).
 const lastUsedFake = (b) => ({
   overlayOpen: false, shown: 0,
   showOverlay() { this.overlayOpen = true; this.shown++; b?.overlayChanged(); },
@@ -1360,24 +1360,24 @@ test('hello.viewProfile is the profile the bridge was given, copied', async () =
 test('theme: a look change from another device of the profile is posted once applied; the stored theme is the profile\'s', async () => {
   const { stateStore } = await import('../resources/js/state-store.js');
   const h = recorder();
-  const local = new Map([['webtmux-theme', 'light']]);
+  const local = new Map([['tmuxtogo-theme', 'light']]);
   const listeners = {};
   const root = fakeRoot();
   const win = {
-    webkit: { messageHandlers: { webtmuxHost: h } }, document: { documentElement: root },
+    webkit: { messageHandlers: { tmuxToGoHost: h } }, document: { documentElement: root },
     localStorage: { getItem: (k) => (local.has(k) ? local.get(k) : null), setItem: (k, v) => local.set(k, v), removeItem: (k) => local.delete(k) },
     addEventListener: (t, fn) => { (listeners[t] ||= []).push(fn); },
   };
-  stateStore.load({ rev: 1, look: { migrated: 1, 'webtmux-theme': 'classic' } });
+  stateStore.load({ rev: 1, look: { migrated: 1, 'tmuxtogo-theme': 'classic' } });
   const bridge = installHostBridge(win);
   bridge.attach(fakePage().manager);
   await tick();
-  assert.equal(h.msgs[0].theme.name, 'webtmux', 'the profile\'s saved classic is migrated to webtmux, not this window\'s localStorage');
+  assert.equal(h.msgs[0].theme.name, 'tmuxtogo', 'the profile\'s saved classic is migrated to tmuxtogo, not this window\'s localStorage');
   // Another device picks linen; the page applies it (split-manager _followLook →
-  // _applyLook marks <html> and dispatches webtmux-look).
-  stateStore.load({ rev: 2, look: { migrated: 1, 'webtmux-theme': 'linen' } });
+  // _applyLook marks <html> and dispatches tmuxtogo-look).
+  stateStore.load({ rev: 2, look: { migrated: 1, 'tmuxtogo-theme': 'linen' } });
   root.dataset = { ...(root.dataset || {}), termTheme: 'linen' };
-  listeners['webtmux-look'].forEach((fn) => fn());
+  listeners['tmuxtogo-look'].forEach((fn) => fn());
   await new Promise((r) => setTimeout(r, 150));
   const themes = h.msgs.filter((m) => m.type === 'theme');
   assert.equal(themes.length, 1);
@@ -1704,7 +1704,7 @@ test('sequenceGroups state field and activeApp.gen; no command line in the state
   for (const g of [-1, 1.5, '2', null]) assert.deepEqual(activePaneApp({ activePaneApp: { key: 'a', gen: g } }), { key: 'a', label: 'a' });
 });
 
-test('fieldKeyboard: a positive finite number is kept, anything else is 0 (webtmux-ios item 152)', () => {
+test('fieldKeyboard: a positive finite number is kept, anything else is 0 (tmuxtogo-ios item 152)', () => {
   assert.equal(normalizeProfile({ fieldKeyboard: 291.5 }).fieldKeyboard, 291.5);
   for (const v of [undefined, null, 0, -4, NaN, Infinity, '300', true]) assert.equal(normalizeProfile({ fieldKeyboard: v }).fieldKeyboard, 0);
 });
@@ -1713,7 +1713,7 @@ test('fieldKeyboard: a positive finite number is kept, anything else is 0 (webtm
 
 test('proseText: the host flag turns Smart (and marks) on under a native host, off without it', async () => {
   const { createProseMode } = await import('../resources/js/prose-mode.js');
-  const store = new Map([['webtmux-prose-text', 'smart']]);   // a stored desktop choice: ignored under a host
+  const store = new Map([['tmuxtogo-prose-text', 'smart']]);   // a stored desktop choice: ignored under a host
   const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
   const mode = createProseMode({ storage, search: '?prose=1', host: () => false });
   const h = recorder();

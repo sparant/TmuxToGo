@@ -33,11 +33,11 @@ function check(name, ok, detail = '') {
 
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
 const tb = (fn, arg) => page.evaluate(([f, a]) => {
-  const n = document.querySelector('webtmux-toolbar');
+  const n = document.querySelector('tmuxtogo-toolbar');
   return eval(f)(n, n.shadowRoot, a);
 }, [fn.toString(), arg]);
 const chooser = () => page.evaluate(() => {
-  const c = document.querySelector('webtmux-split-chooser');
+  const c = document.querySelector('tmuxtogo-split-chooser');
   const p = c?.shadowRoot?.querySelector('.panel');
   const r = p?.getBoundingClientRect();
   return {

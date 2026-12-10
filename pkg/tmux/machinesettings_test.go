@@ -21,12 +21,12 @@ func globalOpt(f *fakeServer, name string) string {
 const svcJSON = `[{"name":"web","port":8080}]`
 
 func TestSettingsFileEnv(t *testing.T) {
-	t.Setenv("WEBTMUX_SEQUENCES_FILE", "/x/seq.json")
-	t.Setenv("WEBTMUX_SETTINGS_FILE", "")
+	t.Setenv("TMUXTOGO_SEQUENCES_FILE", "/x/seq.json")
+	t.Setenv("TMUXTOGO_SETTINGS_FILE", "")
 	if got := SettingsFile(); got != "/x/seq.json" {
 		t.Errorf("alias: %q", got)
 	}
-	t.Setenv("WEBTMUX_SETTINGS_FILE", "/x/set.json")
+	t.Setenv("TMUXTOGO_SETTINGS_FILE", "/x/set.json")
 	if got := SettingsFile(); got != "/x/set.json" {
 		t.Errorf("override: %q", got)
 	}

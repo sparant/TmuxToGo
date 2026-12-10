@@ -42,8 +42,8 @@ const expectFixed = (name, fixed, detail) => check(BREAK ? `[break] ${name}: the
 
 const fakeHost = () => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
-  window.__webtmuxHostInit = { v: 1, profile: { toolbar: 'recents', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 } } };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
+  window.__tmuxToGoHostInit = { v: 1, profile: { toolbar: 'recents', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 } } };
   // A visibility the driver can set (headless Chromium is always visible).
   window.__vis = 'visible';
   Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: () => window.__vis });
@@ -135,7 +135,7 @@ async function cases(kind, pane, win) {
   await fresh();
   await page.evaluate(cutDown);
   await sleep(300);
-  const ok = await page.evaluate(() => window.webtmuxHost.command('redraw'));
+  const ok = await page.evaluate(() => window.tmuxToGoHost.command('redraw'));
   await sleep(2000);
   m = await mismatch();
   expectFixed(`${kind}: command('redraw') answers true and repairs a cut-down view`, ok === true && m.bad === 0, `answered ${ok}; ${describe(m)}`);
@@ -149,7 +149,7 @@ async function main() {
   page.on('pageerror', (e) => console.log('PAGE ERROR:', e.message));
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await sleep(5000);
-  check('setup: hosted page with one view', await page.evaluate(() => !!window.webtmuxHost && window.splitManager.units.length === 1));
+  check('setup: hosted page with one view', await page.evaluate(() => !!window.tmuxToGoHost && window.splitManager.units.length === 1));
 
   tmux(`new-window -t dev: -n rr`);
   await sleep(1500);

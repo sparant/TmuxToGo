@@ -104,14 +104,14 @@ test('a region in the middle of the page cuts the terminals on its larger side',
 test('layoutVars: inset and panel variables in px', () => {
   const L = regionLayout(BOOK, { insets: Z, panelRegion: BOOK_REGION, hinge: BOOK_HINGE });
   assert.deepEqual(layoutVars(L), {
-    '--wt-host-inset-top': '0px', '--wt-host-inset-right': '0px',
-    '--wt-host-inset-bottom': '480px', '--wt-host-inset-left': '0px',
-    '--wt-panel-x': '0px', '--wt-panel-y': '481px', '--wt-panel-w': '669px', '--wt-panel-h': '470px',
-    '--wt-panel-pad-bottom': '0px',
+    '--ttg-host-inset-top': '0px', '--ttg-host-inset-right': '0px',
+    '--ttg-host-inset-bottom': '480px', '--ttg-host-inset-left': '0px',
+    '--ttg-panel-x': '0px', '--ttg-panel-y': '481px', '--ttg-panel-w': '669px', '--ttg-panel-h': '470px',
+    '--ttg-panel-pad-bottom': '0px',
   });
   const off = layoutVars(regionLayout(BOOK, { insets: { top: 5, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null }));
-  assert.equal(off['--wt-host-inset-top'], '5px');
-  assert.equal(off['--wt-panel-h'], '0px');
+  assert.equal(off['--ttg-host-inset-top'], '5px');
+  assert.equal(off['--ttg-panel-h'], '0px');
 });
 
 test('tileGrid: picks the column count with the biggest tiles', () => {
@@ -311,24 +311,24 @@ test('blocked: random rectangles never leave a cell or the toolbar under one', (
 test('blockedVars: the terminal area as insets, the row, the body and #app', () => {
   const v = blockedVars(CLOSED, blk(CLOSED, [CAMERA]));
   assert.deepEqual(v, {
-    '--wt-host-inset-top': '0px', '--wt-host-inset-right': '0px', '--wt-host-inset-bottom': '0px', '--wt-host-inset-left': '0px',
-    '--wt-toolbar-h': '82px',
-    '--wt-blk-body-top': '0px', '--wt-blk-body-right': '0px', '--wt-blk-body-bottom': '0px', '--wt-blk-body-left': '0px',
-    '--wt-blk-bar-left': '0px', '--wt-blk-bar-right': '84px',
-    '--wt-blk-app-top': '0px', '--wt-blk-app-left': '0px', '--wt-blk-app-right': '0px',
-    '--wt-blk-top': '82px', '--wt-blk-right': '0px', '--wt-blk-left': '0px',
-    '--wt-blk-maxw': '466px', '--wt-blk-floor': '0px',
+    '--ttg-host-inset-top': '0px', '--ttg-host-inset-right': '0px', '--ttg-host-inset-bottom': '0px', '--ttg-host-inset-left': '0px',
+    '--ttg-toolbar-h': '82px',
+    '--ttg-blk-body-top': '0px', '--ttg-blk-body-right': '0px', '--ttg-blk-body-bottom': '0px', '--ttg-blk-body-left': '0px',
+    '--ttg-blk-bar-left': '0px', '--ttg-blk-bar-right': '84px',
+    '--ttg-blk-app-top': '0px', '--ttg-blk-app-left': '0px', '--ttg-blk-app-right': '0px',
+    '--ttg-blk-top': '82px', '--ttg-blk-right': '0px', '--ttg-blk-left': '0px',
+    '--ttg-blk-maxw': '466px', '--ttg-blk-floor': '0px',
   });
   assert.deepEqual(BLOCKED_VARS, Object.keys(v));
   // A middle cut-out: the row stays 44 px; things hung under it start at the terminal.
   const m = blockedVars(CLOSED, blk(CLOSED, [{ x: 200, y: 250, width: 40, height: 40 }]));
-  assert.equal(m['--wt-toolbar-h'], '44px');
-  assert.equal(m['--wt-host-inset-top'], '246px', '44 + 246 = 290, the terminal\'s top');
-  assert.equal(m['--wt-blk-app-top'], '246px');
+  assert.equal(m['--ttg-toolbar-h'], '44px');
+  assert.equal(m['--ttg-host-inset-top'], '246px', '44 + 246 = 290, the terminal\'s top');
+  assert.equal(m['--ttg-blk-app-top'], '246px');
   const s = blockedVars(CLOSED, blk(CLOSED, [{ x: 429, y: 200, width: 37, height: 37 }]));
-  assert.equal(s['--wt-host-inset-right'], '37px');
-  assert.equal(s['--wt-blk-app-right'], '37px');
-  assert.equal(s['--wt-blk-maxw'], '429px');
+  assert.equal(s['--ttg-host-inset-right'], '37px');
+  assert.equal(s['--ttg-blk-app-right'], '37px');
+  assert.equal(s['--ttg-blk-maxw'], '429px');
 });
 
 // ---- the toolbar row in the region (toolbarPlace 'panel') --------------------------
@@ -367,9 +367,9 @@ test('toolbarVars: the row, a zero toolbar height for the terminal side, the tra
   const L = regionLayout(LAPTOP, { insets: Z, panelRegion: { x: 495, y: 0, width: 372, height: 635 }, hinge: LAPTOP_HINGE, toolbarPlace: 'panel' });
   const v = toolbarVars(LAPTOP, L);
   assert.deepEqual(v, {
-    '--wt-bar-x': '495px', '--wt-bar-y': '0px', '--wt-bar-w': '372px', '--wt-bar-h': '44px',
-    '--wt-toolbar-h': '0px',
-    '--wt-tray-top': '44px', '--wt-tray-right': '84px', '--wt-tray-maxw': '372px', '--wt-tray-maxh': '575px',
+    '--ttg-bar-x': '495px', '--ttg-bar-y': '0px', '--ttg-bar-w': '372px', '--ttg-bar-h': '44px',
+    '--ttg-toolbar-h': '0px',
+    '--ttg-tray-top': '44px', '--ttg-tray-right': '84px', '--ttg-tray-maxw': '372px', '--ttg-tray-maxh': '575px',
   });
   assert.deepEqual(Object.keys(v), [...TOOLBAR_VARS]);
   assert.equal(toolbarVars(LAPTOP, regionLayout(LAPTOP, { insets: Z, panelRegion: LAPTOP_REGION, hinge: null })), null);
@@ -379,7 +379,7 @@ test('a region run down into the bottom inset: the panel fills it, its content k
   const L = regionLayout(BOOK, { insets: { top: 82, right: 0, bottom: 34, left: 0 }, panelRegion: { x: 0, y: 496, width: 585, height: 455 }, hinge: BOOK_HINGE });
   assert.deepEqual(L.panel, { x: 0, y: 496, width: 585, height: 455 }, 'to the screen edge');
   assert.equal(L.padBottom, 34);
-  assert.equal(layoutVars(L)['--wt-panel-pad-bottom'], '34px');
+  assert.equal(layoutVars(L)['--ttg-panel-pad-bottom'], '34px');
   const inside = regionLayout(BOOK, { insets: { top: 82, right: 0, bottom: 34, left: 0 }, panelRegion: { x: 0, y: 496, width: 585, height: 421 }, hinge: BOOK_HINGE });
   assert.equal(inside.padBottom, 0, 'a region kept above the inset: nothing (as before)');
   const withRow = regionLayout(BOOK, { insets: { top: 0, right: 0, bottom: 34, left: 0 }, panelRegion: { x: 0, y: 496, width: 585, height: 455 }, hinge: BOOK_HINGE, toolbarPlace: 'panel' });
@@ -429,12 +429,12 @@ test('toolbarPlace span behaves as terminals with the region above or below, wit
 test('toolbarVars with span: the row, the tray under its right end, the menu down to the lower bottom', () => {
   const L = regionLayout(LAPTOP, { insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: { x: 481, y: 0, width: 470, height: 600 }, hinge: LAPTOP_HINGE, toolbarPlace: 'span' });
   const v = toolbarVars(LAPTOP, L);
-  assert.equal(v['--wt-bar-x'], '0px');
-  assert.equal(v['--wt-bar-w'], '951px');
-  assert.equal(v['--wt-toolbar-h'], '0px');
-  assert.equal(v['--wt-tray-top'], '44px');
-  assert.equal(v['--wt-tray-right'], '0px');
-  assert.equal(v['--wt-tray-maxh'], `${669 - 44 - 16}px`, 'the terminal side reaches lower than the region');
+  assert.equal(v['--ttg-bar-x'], '0px');
+  assert.equal(v['--ttg-bar-w'], '951px');
+  assert.equal(v['--ttg-toolbar-h'], '0px');
+  assert.equal(v['--ttg-tray-top'], '44px');
+  assert.equal(v['--ttg-tray-right'], '0px');
+  assert.equal(v['--ttg-tray-maxh'], `${669 - 44 - 16}px`, 'the terminal side reaches lower than the region');
 });
 
 test('toolbarHidden: no row in the region or across the split; the panel or the terminals have its room', () => {

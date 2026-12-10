@@ -9,10 +9,10 @@ import (
 	"time"
 )
 
-// The per-machine settings file (item 288): one JSON file on the machine webtmux runs on,
+// The per-machine settings file (item 288): one JSON file on the machine tmuxtogo runs on,
 // kept outside any container so a rebuild does not lose it. Default
-// ~/.config/webtmux/settings.json; $WEBTMUX_SETTINGS_FILE overrides it, and
-// $WEBTMUX_SEQUENCES_FILE still works as an alias. Keys:
+// ~/.config/tmuxtogo/settings.json; $TMUXTOGO_SETTINGS_FILE overrides it, and
+// $TMUXTOGO_SEQUENCES_FILE still works as an alias. Keys:
 //
 //	applications, seqGroups, appRules (mirror)  apprules.go, applications.go
 //	sequences, groups                           seqstore.go
@@ -20,28 +20,28 @@ import (
 //
 // plus, per application, "prose": the application's prose override ("mono": Always monospace;
 // absent: it follows the Smart text switch; items 288, 302, applications.go). Any other key is
-// kept as written whenever webtmux rewrites the file.
+// kept as written whenever tmuxtogo rewrites the file.
 //
 // When settings.json is absent and a sequences.json sits beside it, that file is read in its
 // place and settings.json is written (with its keys, unknown ones included) at the next write;
 // sequences.json is left where it is.
 //
-// The tmux options @wt_app_rules and @wt_services are the LIVE COPIES of what the file holds.
-// Launchers read @wt_services over SSH, so they need no access to the file.
+// The tmux options @ttg_app_rules and @ttg_services are the LIVE COPIES of what the file holds.
+// Launchers read @ttg_services over SSH, so they need no access to the file.
 
 // SettingsFile is the settings file path ("" when there is no home and no override).
 func SettingsFile() string {
-	if p := os.Getenv("WEBTMUX_SETTINGS_FILE"); p != "" {
+	if p := os.Getenv("TMUXTOGO_SETTINGS_FILE"); p != "" {
 		return p
 	}
-	if p := os.Getenv("WEBTMUX_SEQUENCES_FILE"); p != "" {
+	if p := os.Getenv("TMUXTOGO_SEQUENCES_FILE"); p != "" {
 		return p
 	}
 	h, err := os.UserHomeDir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(h, ".config", "webtmux", "settings.json")
+	return filepath.Join(h, ".config", "tmuxtogo", "settings.json")
 }
 
 // legacyPath is the old file read in place of an absent settings.json ("" when none applies).
@@ -188,7 +188,7 @@ func compactList(list string) string {
 }
 
 // SetServices writes the services list to the settings file first, then rewrites the live
-// copy @wt_services from it. list is the validated JSON array text.
+// copy @ttg_services from it. list is the validated JSON array text.
 func (c *Controller) SetServices(list string) error {
 	if err := ServerServices.Set(list); err != nil {
 		return err
@@ -196,7 +196,7 @@ func (c *Controller) SetServices(list string) error {
 	return c.SetGlobalOption(ServicesOption, compactList(list))
 }
 
-// mirrorServices keeps @wt_services equal to the file's list: it writes the option whenever
+// mirrorServices keeps @ttg_services equal to the file's list: it writes the option whenever
 // the list changed (so the first call after a start restores it), and when the file has no
 // list it adopts what the option holds. Called from the layout's rules pass.
 func (c *Controller) mirrorServices() {

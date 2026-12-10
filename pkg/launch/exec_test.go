@@ -2,7 +2,7 @@ package launch
 
 // Process-backed test doubles for the supervisor tests: a Transport whose
 // commands run in this machine's sh, and attempts that are processes. They
-// stand in for the command-line launcher's ssh transport (webtmux-launch's
+// stand in for the command-line launcher's ssh transport (tmuxtogo-launch's
 // ssh.go), which the library cannot import.
 
 import (

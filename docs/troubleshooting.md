@@ -6,9 +6,9 @@ Symptom, cause, fix. For anything not here, run the launcher with `--verbose` an
 
 The stoplights need a one-time setup on the machine that runs tmux (the launcher can do it for you). See [Stoplights and work alerts](stoplights.md).
 
-## webtmux refuses to start on a network address
+## tmuxtogo refuses to start on a network address
 
-webtmux serves plain HTTP only on this machine (`127.0.0.1`), because the login and every keystroke would cross the network unencrypted. Reach it through an SSH tunnel, through `webtmux-launch`, or put HTTPS in front of it. See [Reaching webtmux from other machines](running.md#reaching-webtmux-from-other-machines).
+tmuxtogo serves plain HTTP only on this machine (`127.0.0.1`), because the login and every keystroke would cross the network unencrypted. Reach it through an SSH tunnel, through `tmuxtogo-launch`, or put HTTPS in front of it. See [Reaching tmuxtogo from other machines](running.md#reaching-tmuxtogo-from-other-machines).
 
 ## The link light is orange or red, or the terminal is silent
 
@@ -16,7 +16,7 @@ Orange means a request is waiting on tmux, or the connection is being opened aga
 
 ## Switching windows, saving and other controls are greyed out
 
-webtmux was started without `-w`, so it is watch-only. See [Watch-only mode](running.md#watch-only-mode).
+tmuxtogo was started without `-w`, so it is watch-only. See [Watch-only mode](running.md#watch-only-mode).
 
 ## The terminal shows only part of a window
 
@@ -24,13 +24,13 @@ tmux sizes a window to the last device that typed, so a window a bigger computer
 
 ## Which build is running
 
-Press `Ctrl+Option+B` (`Ctrl+Alt+B`) to show the build chip, which names the commit the running binary was built from. The launcher also prints a note when the webtmux it adopted is not the build it would have installed (see [Which build is running](launcher.md#which-build-is-running)).
+Press `Ctrl+Option+B` (`Ctrl+Alt+B`) to show the build chip, which names the commit the running binary was built from. The launcher also prints a note when the tmuxtogo it adopted is not the build it would have installed (see [Which build is running](launcher.md#which-build-is-running)).
 
 ![The hidden build-id chip (Ctrl+Alt+B) revealing the commit the running binary was built from](../screenshots/build-reliability.jpg)
 
 ## The launcher cannot connect
 
-If `ssh <target>` does not work from a terminal, `webtmux-launch <target>` will not either: fix ssh first (keys, host name, `~/.ssh/config`). The target needs only `ssh` and `tmux`; see [Install](install.md).
+If `ssh <target>` does not work from a terminal, `tmuxtogo-launch <target>` will not either: fix ssh first (keys, host name, `~/.ssh/config`). The target needs only `ssh` and `tmux`; see [Install](install.md).
 
 ## Copying from a program does not reach my clipboard
 

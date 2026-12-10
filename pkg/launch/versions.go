@@ -1,6 +1,6 @@
 package launch
 
-// Which webtmux build is which.
+// Which tmuxtogo build is which.
 //
 // Three builds can be in play on any launch: the one running on the target, the
 // one this launcher was released with (the tag it installs by default), and the
@@ -15,7 +15,7 @@ package launch
 //   - running build differs: connect to it as is, and say which build the
 //     launcher wanted and which one (built when) is running.
 //   - nothing running: install the launcher's own tag (resolveBinary already
-//     does; --webtmux-version overrides it).
+//     does; --tmuxtogo-version overrides it).
 //   - a newer release exists: say so and recommend updating (update.go).
 
 import (
@@ -25,7 +25,7 @@ import (
 	"time"
 )
 
-// buildID is what is known about one webtmux build. Any field may be empty.
+// buildID is what is known about one tmuxtogo build. Any field may be empty.
 type buildID struct {
 	Version string    // "v0.3.0", "local", "v0.3.0-16-gc4a9ae0", "dev"
 	Commit  string    // short commit hash
@@ -42,10 +42,10 @@ var describeCommit = regexp.MustCompile(`-g([0-9a-f]{7,40})(-dirty)?$`)
 
 func isTag(v string) bool { return tagPattern.MatchString(v) }
 
-// parseBuildID reads `webtmux --version` output, with its lines joined by
+// parseBuildID reads `tmuxtogo --version` output, with its lines joined by
 // spaces:
 //
-//	webtmux version v0.4.0 commit 1a2b3c4 built 2026-10-21_08:44:00
+//	tmuxtogo version v0.4.0 commit 1a2b3c4 built 2026-10-21_08:44:00
 //
 // Builds before v0.4.0 print only the first line.
 func parseBuildID(s string) buildID {
@@ -126,8 +126,8 @@ func wantedBuild(version string) (buildID, bool) {
 		return buildID{}, false
 	}
 	b := buildID{Version: version}
-	if version == DefaultWebtmuxVersion {
-		b.Commit = DefaultWebtmuxCommit
+	if version == DefaultTmuxToGoVersion {
+		b.Commit = DefaultTmuxToGoCommit
 	}
 	return b, true
 }
@@ -148,8 +148,8 @@ func runningLine(b buildID, withCommit bool, released, fileTime time.Time) strin
 	return s + ", date unknown"
 }
 
-// versionMismatchNote is printed when the running webtmux is not the build this
-// launcher wanted. The connection goes ahead regardless: the running webtmux is
+// versionMismatchNote is printed when the running tmuxtogo is not the build this
+// launcher wanted. The connection goes ahead regardless: the running tmuxtogo is
 // someone's deliberate setup, and the tmux state behind it is the same either
 // way.
 func versionMismatchNote(wanted, running string, inst *instance, where string, adv advisor) []string {

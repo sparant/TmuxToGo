@@ -67,8 +67,8 @@ async function newPage(browser, step, errors) {
   const ctx = await browser.newContext(opts);
   await ctx.addInitScript((profile) => {
     window.__hostMsgs = [];
-    window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-    window.__webtmuxHostInit = { v: 1, profile };
+    window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+    window.__tmuxToGoHostInit = { v: 1, profile };
   }, step.profile);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -116,7 +116,7 @@ const pinIds = (page, ids) => page.evaluate(([ids]) => {
 // re-laid for it (state: its kind, and in a region its box the region's size).
 async function apply(page, rev, name, sizeFirst) {
   const step = STEPS[name];
-  const send = () => page.evaluate((v) => window.webtmuxHost.view(v), viewFor(rev, step));
+  const send = () => page.evaluate((v) => window.tmuxToGoHost.view(v), viewFor(rev, step));
   if (sizeFirst) { await page.setViewportSize(step.vp); await send(); } else { await send(); await page.setViewportSize(step.vp); }
   const want = step.region ? 'grid' : 'bar';
   const r = await until(async () => {
@@ -138,7 +138,7 @@ async function poseCase(browser, bname, errors, { dot, sizeFirst, through }) {
   const { ctx, page } = await newPage(browser, STEPS.book, errors);
   try {
     let rev = 0;
-    await page.evaluate((v) => window.webtmuxHost.view(v), viewFor(++rev, STEPS.book));
+    await page.evaluate((v) => window.tmuxToGoHost.view(v), viewFor(++rev, STEPS.book));
     await pinIds(page, WINS.slice(1, 10));
     let r = await until(async () => { const x = await read(page); return x.ok && x.kind === 'grid' && x.pages.flat().length === 9 && x.dots.length === x.pages.length && x.pages.length > dot ? x : null; }, 8000) || await read(page);
     if (!r.ok || r.pages.length <= dot) { check(`${L}: book half, 9 pins with pages and dots`, false, JSON.stringify(r)); return; }

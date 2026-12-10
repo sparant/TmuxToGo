@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"webtmux/pkg/launch/ladder"
+	"tmuxtogo/pkg/launch/ladder"
 )
 
 // A forward that answered and then stops answering is declared dead after
@@ -68,7 +68,7 @@ func TestWatchHealthToleratesAnIsolatedFailure(t *testing.T) {
 	}
 }
 
-// 401 is a live webtmux asking for basic auth, not a failure.
+// 401 is a live tmuxtogo asking for basic auth, not a failure.
 func TestAnswersCountsUnauthorizedAsUp(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
@@ -251,7 +251,7 @@ type fgTransport struct {
 
 func (f *fgTransport) Prewarm(ctx context.Context) { f.prewarms.Add(1) }
 
-// resumeRig runs a supervisor against an HTTP server standing in for webtmux.
+// resumeRig runs a supervisor against an HTTP server standing in for tmuxtogo.
 // The server hangs (never answers) for requests while deadAttempt equals the
 // current attempt number: a connection that died while the app was suspended,
 // with nothing reported yet. Passive detection is off (an hour between health

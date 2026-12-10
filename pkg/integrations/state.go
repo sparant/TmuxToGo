@@ -11,9 +11,9 @@ import (
 
 // The machine's state file records what has been applied and what the user
 // declined ("never on this machine"), so the phone and the desktop agree.
-const stateRel = ".local/state/webtmux/integrations.json"
+const stateRel = ".local/state/tmuxtogo/integrations.json"
 
-// MachineState is the content of ~/.local/state/webtmux/integrations.json.
+// MachineState is the content of ~/.local/state/tmuxtogo/integrations.json.
 type MachineState struct {
 	Applied  map[string]AppliedRecord `json:"applied"`
 	Declined []string                 `json:"declined"`

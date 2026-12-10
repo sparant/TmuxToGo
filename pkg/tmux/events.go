@@ -54,7 +54,7 @@ const (
 // geometry (%layout-change covers split, kill-pane, resize and zoom), the active
 // window or pane, a pane entering or leaving a mode, sessions (created, killed,
 // renamed, a client moving between them — our own phone's client included), paste
-// buffers, and the subscriptions below (options, @wt_working, pane programs).
+// buffers, and the subscriptions below (options, @ttg_working, pane programs).
 var refreshNotes = map[string]bool{
 	"%layout-change":           true,
 	"%window-add":              true,
@@ -193,7 +193,7 @@ type execConn struct {
 func (c *execConn) read(r io.Reader) {
 	defer close(c.lines)
 	sc := bufio.NewScanner(r)
-	// A subscription line carries a whole option value (@wt_state can be large).
+	// A subscription line carries a whole option value (@ttg_state can be large).
 	sc.Buffer(make([]byte, 64*1024), 16*1024*1024)
 	for sc.Scan() {
 		select {
@@ -238,14 +238,14 @@ func (c *execConn) Close() {
 // %subscription-changed only when the value differs. They cover what changes
 // without any notification:
 //
-//   - wt-panes: each pane of the session's pid, current command and the app key
+//   - ttg-panes: each pane of the session's pid, current command and the app key
 //     its title names (titleKeyFormat: tmux matches the title rules itself, so a
 //     spinner in the title changes nothing) — a program starting, ending or
 //     setting its title in a pane, the app key's trigger (app recognition runs
 //     only when one of these changes; see recogniseActive) — and its
 //     alternate-screen and mouse flags, which the page's prose font reads (item 278);
-//   - wt-working: every window's @wt_working light, in every session;
-//   - wt-state: the shared options a layout carries (UI state blobs, scrollback
+//   - ttg-working: every window's @ttg_working light, in every session;
+//   - ttg-state: the shared options a layout carries (UI state blobs, scrollback
 //     marks, the clipboard ring, the application rules).
 //
 // Paste buffers are NOT subscribed (see checkBuffers): tmux 3.2a's server exits
@@ -258,9 +258,9 @@ func (c *Controller) subscriptions() []string {
 		st.WriteString("#{" + o + "}|")
 	}
 	return []string{
-		"wt-panes::#{W:#{P:#{pane_id}.#{pane_pid}.#{pane_current_command}." + titleKeyFormat() + ".#{alternate_on}#{mouse_any_flag}#{rectangle_toggle};}}",
-		"wt-working::#{S:#{W:#{window_id}=#{@wt_working}.#{@wt_working_since};}}",
-		"wt-state::" + st.String(),
+		"ttg-panes::#{W:#{P:#{pane_id}.#{pane_pid}.#{pane_current_command}." + titleKeyFormat() + ".#{alternate_on}#{mouse_any_flag}#{rectangle_toggle};}}",
+		"ttg-working::#{S:#{W:#{window_id}=#{@ttg_working}.#{@ttg_working_since};}}",
+		"ttg-state::" + st.String(),
 	}
 }
 
@@ -352,7 +352,7 @@ const DefaultBufferCheck = time.Second
 
 // checkBuffers reports whether tmux's paste buffer list differs from the one the
 // layout carries. tmux older than 3.4 sends no %paste-buffer-changed or -deleted,
-// so there a buffer set outside webtmux would wait for the safety refresh (item
+// so there a buffer set outside tmuxtogo would wait for the safety refresh (item
 // 304). The rule: until the control client has announced a paste buffer once, the
 // watcher lists them itself.
 func (w *LayoutWatcher) checkBuffers() bool {
@@ -390,7 +390,7 @@ func (w *LayoutWatcher) refresh(reason string) {
 }
 
 // target is the session the control client sits on: the connection's LOGICAL
-// session (Layout.SessionBase), never a webtmux web-* grouped shadow.
+// session (Layout.SessionBase), never a tmuxtogo web-* grouped shadow.
 //
 // A shadow is armed with destroy-unattached, and a control client does not count
 // as attached: tmux destroys the shadow when the region's real client leaves,
@@ -479,7 +479,7 @@ func (w *LayoutWatcher) Run(ctx context.Context) {
 	}
 	// follow keeps the control client on the session the connection is viewing,
 	// so %layout-change (sent only for the client's own session's windows) and the
-	// wt-panes subscription describe the panes the client shows.
+	// ttg-panes subscription describe the panes the client shows.
 	follow := func() {
 		if conn == nil {
 			return

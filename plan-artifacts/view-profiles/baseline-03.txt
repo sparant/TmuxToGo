@@ -1,4 +1,4 @@
-baseline for plan-webtmux-view-profiles-03-look, taken 2026-11-18 on feat/vp-look at a512786 (no look edits)
+baseline for plan-tmuxtogo-view-profiles-03-look, taken 2026-11-18 on feat/vp-look at a512786 (no look edits)
 node --test test/: 1473 tests, 1473 pass, 0 fail
 drivers (verify-page.sh, one container each):
 verify-chrome-themes.js PASS

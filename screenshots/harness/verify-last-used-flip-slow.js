@@ -56,10 +56,10 @@ const WINDOW = 600;
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push({ at: performance.now(), m: JSON.parse(JSON.stringify(m)) }),
   } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
   // Hold every incoming terminal message back by __wsDelay ms, keeping their order.
   window.__wsDelay = 0;
   const Real = window.WebSocket;
@@ -111,7 +111,7 @@ async function main() {
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await sleep(3500);
 
-  const step = (args) => page.evaluate((a) => window.webtmuxHost?.command('lastUsedStep', a), args);
+  const step = (args) => page.evaluate((a) => window.tmuxToGoHost?.command('lastUsedStep', a), args);
   const delay = (ms) => page.evaluate((d) => { window.__wsDelay = d; }, ms);
   const placements = await page.evaluate(() => window.splitManager._placements.map((p) => ({ id: p.id, session: p.session, name: p.name })));
   const byName = (n) => placements.find((p) => p.name === n);
@@ -322,7 +322,7 @@ async function main() {
   // 9. the previews opened as the overlay (setLastUsed) stay open with no input for 10 s:
   // the closed phone's profile, the same with panelFull, a flat landscape screen
   {
-    const prof = await page.evaluate(() => window.webtmuxHost.getProfile());
+    const prof = await page.evaluate(() => window.tmuxToGoHost.getProfile());
     const cases = [
       ['closed', { width: 382, height: 678 }, { ...prof, panelFull: false }],
       ['closed, panelFull', { width: 382, height: 678 }, { ...prof, panelFull: true }],
@@ -330,9 +330,9 @@ async function main() {
     ];
     for (const [label, vp, p] of cases) {
       await page.setViewportSize(vp);
-      await page.evaluate((x) => window.webtmuxHost.setProfile(x), p);
+      await page.evaluate((x) => window.tmuxToGoHost.setProfile(x), p);
       await sleep(800);
-      const ok = await page.evaluate(() => window.webtmuxHost.command('setLastUsed', true));
+      const ok = await page.evaluate(() => window.tmuxToGoHost.command('setLastUsed', true));
       await sleep(10000);
       const l = await look();
       const st = await page.evaluate(() => { const all = window.__hostMsgs; for (let i = all.length - 1; i >= 0; i--) if (all[i].m.state) return all[i].m.state; return null; });
@@ -342,7 +342,7 @@ async function main() {
       check(`9: ${label}: …Escape closes it`, !(await look()).on);
     }
     await page.setViewportSize({ width: 382, height: 678 });
-    await page.evaluate((x) => window.webtmuxHost.setProfile(x), { ...prof, panelFull: false });
+    await page.evaluate((x) => window.tmuxToGoHost.setProfile(x), { ...prof, panelFull: false });
     await sleep(800);
   }
 

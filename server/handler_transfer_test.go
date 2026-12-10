@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"webtmux/pkg/tmux"
+	"tmuxtogo/pkg/tmux"
 )
 
 // End-to-end tests for the two file-transfer routes.
@@ -27,15 +27,15 @@ import (
 // files to someone who is not even allowed to type.
 
 // transferServer builds a Server wired for transfers, with `dir` as the one
-// declared root (see webtty/savepath.go: WEBTMUX_SAVE_DIR is how an operator
+// declared root (see webtty/savepath.go: TMUXTOGO_SAVE_DIR is how an operator
 // says "this directory is shared", and the container flag stops the process's
 // own home and cwd from joining the allowlist behind the test's back).
 func transferServer(t *testing.T, dir string, permitWrite bool) *Server {
 	t.Helper()
-	t.Setenv("WEBTMUX_IN_CONTAINER", "1")
-	t.Setenv("WEBTMUX_SAVE_DIR", dir)
-	t.Setenv("WEBTMUX_HOME", dir)
-	t.Setenv("WEBTMUX_PATH_MAP", "")
+	t.Setenv("TMUXTOGO_IN_CONTAINER", "1")
+	t.Setenv("TMUXTOGO_SAVE_DIR", dir)
+	t.Setenv("TMUXTOGO_HOME", dir)
+	t.Setenv("TMUXTOGO_PATH_MAP", "")
 	return &Server{
 		options: &Options{PermitWrite: permitWrite},
 		// Non-nil is all the gate asks. No window id is sent by these tests, so it
@@ -84,7 +84,7 @@ func TestTransferDownloadFile(t *testing.T) {
 		t.Errorf("Content-Disposition = %q", cd)
 	}
 	// A .html out of someone's home directory served as text/html would run as a
-	// same-origin page on the webtmux that served it.
+	// same-origin page on the tmuxtogo that served it.
 	if ct := rec.Header().Get("Content-Type"); ct != "application/octet-stream" {
 		t.Errorf("Content-Type = %q, want application/octet-stream", ct)
 	}

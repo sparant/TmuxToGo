@@ -20,7 +20,7 @@ function check(name, ok, detail = '') {
 const mgr = (page, fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
 const seen = (page) => mgr(page, (m) => {
   const acc = [...m.captureCache.accessed.entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0]);
-  const tb = document.querySelector('webtmux-toolbar');
+  const tb = document.querySelector('tmuxtogo-toolbar');
   return {
     strip: m.recentItems.map((e) => `${e.session || ''}:${e.id}`).join(' '),
     tabs: (tb.recent || []).map((e) => e.id).join(' '),

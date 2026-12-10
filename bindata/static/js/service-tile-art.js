@@ -37,7 +37,7 @@ export function paintServiceArt(frame, shot) {
     set(art, {
       background: `linear-gradient(135deg, hsl(${h} 45% 22%), hsl(${(h + 40) % 360} 45% 12%))`,
       display: 'flex', 'flex-direction': 'column', 'align-items': 'center', 'justify-content': 'center',
-      gap: '4px', padding: '6%', 'text-align': 'center', color: '#eee', font: '13px var(--wt-ui-font)',
+      gap: '4px', padding: '6%', 'text-align': 'center', color: '#eee', font: '13px var(--ttg-ui-font)',
     });
     const mk = (cls, text, css) => {
       const e = doc.createElement('div');

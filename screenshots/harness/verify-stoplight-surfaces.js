@@ -27,8 +27,8 @@ function check(name, ok, detail = '') {
 
 const tmux = (...args) => execFileSync('tmux', ['-S', SOCK, ...args], { encoding: 'utf8' });
 const setWork = (win, val) => {
-  tmux('set-option', '-t', win, '-w', '@wt_working', val);
-  tmux('set-option', '-t', win, '-w', '@wt_working_since', String(Math.floor(Date.now() / 1000) - 7 * 60));
+  tmux('set-option', '-t', win, '-w', '@ttg_working', val);
+  tmux('set-option', '-t', win, '-w', '@ttg_working_since', String(Math.floor(Date.now() / 1000) - 7 * 60));
 };
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
 
@@ -84,8 +84,8 @@ async function main() {
 
   const read = () => page.evaluate(([look, ids, mirror]) => {
     const L = eval(look);
-    const tb = document.querySelector('webtmux-toolbar').shadowRoot;
-    const pip = document.querySelector('webtmux-pip').shadowRoot;
+    const tb = document.querySelector('tmuxtogo-toolbar').shadowRoot;
+    const pip = document.querySelector('tmuxtogo-pip').shadowRoot;
     const out = {};
     for (const [name, id] of Object.entries(ids)) {
       const tab = [...tb.querySelectorAll('.rtab')].find((t) => t.querySelector('.wname')?.textContent.includes(mirror[name]));
@@ -126,7 +126,7 @@ async function main() {
   await sleep(2500);
   const ex = await page.evaluate(([look, ids]) => {
     const L = eval(look);
-    const el = document.querySelector('webtmux-expose');
+    const el = document.querySelector('tmuxtogo-expose');
     const out = {};
     for (const [name, id] of Object.entries(ids)) {
       const rec = [...(el._tiles?.values?.() || [])].find((t) => t.windowId === id);

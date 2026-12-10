@@ -19,8 +19,8 @@ const BASE = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'si
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 async function newPage(browser, profile, errors) {
@@ -50,11 +50,11 @@ const open = (page) => page.evaluate(() => {
   const m = window.splitManager;
   m.toolbar.toolsOpen = true;
   m.toolbar.splitMenuOpen = true;
-  window.webtmuxHost.command('toggleSidebar', { section: 'marks' });
+  window.tmuxToGoHost.command('toggleSidebar', { section: 'marks' });
 });
 // A profile change may close the split menu; it is opened again to read its labels.
 const flip = async (page, hw) => {
-  await page.evaluate((p) => window.webtmuxHost.setProfile(p), { ...BASE, hardwareKeyboard: hw });
+  await page.evaluate((p) => window.tmuxToGoHost.setProfile(p), { ...BASE, hardwareKeyboard: hw });
   await sleep(300);
   await page.evaluate(() => { window.splitManager.toolbar.toolsOpen = true; window.splitManager.toolbar.splitMenuOpen = true; });
 };
@@ -81,7 +81,7 @@ async function run(browser, errors, name, profile, expectHints) {
   r = await run(browser, errors, 'A2 field false', { ...BASE, hardwareKeyboard: false }, false);
   await r.ctx.close();
   r = await run(browser, errors, 'B field true', { ...BASE, hardwareKeyboard: true }, true);
-  const echo = await r.page.evaluate(() => window.webtmuxHost.getProfile().hardwareKeyboard);
+  const echo = await r.page.evaluate(() => window.tmuxToGoHost.getProfile().hardwareKeyboard);
   check('B: profile echoes hardwareKeyboard true', echo === true, String(echo));
   await flip(r.page, false); await sleep(600);
   let l = await look(r.page);

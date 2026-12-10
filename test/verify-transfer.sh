@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end check of the two file-transfer routes against a REAL running
-# webtmux with a REAL tmux session behind it.
+# tmuxtogo with a REAL tmux session behind it.
 #
 # The Go tests call the handlers directly, which proves the logic but says
 # nothing about the things only a booted server can get wrong: whether the routes
@@ -9,7 +9,7 @@
 # `unzip` will open.
 #
 # Run inside a container that has tmux, curl, unzip and the built binary:
-#   docker run --rm -v $PWD:/src -w /src webtmux-verify:latest bash test/verify-transfer.sh
+#   docker run --rm -v $PWD:/src -w /src tmuxtogo-verify:latest bash test/verify-transfer.sh
 set -u
 
 PORT=8091
@@ -34,20 +34,20 @@ echo "upload me"  > "$NEAR/report.txt"
 mkdir -p "$NEAR/tree/src"
 echo "nested upload" > "$NEAR/tree/src/util.js"
 
-# WEBTMUX_SAVE_DIR is the operator declaring "this directory is shared", which is
+# TMUXTOGO_SAVE_DIR is the operator declaring "this directory is shared", which is
 # the only thing that makes any path reachable. Everything outside it must stay
 # unreachable, and that is what most of the checks below are about.
-export WEBTMUX_SAVE_DIR="$FAR" WEBTMUX_HOME="$FAR" WEBTMUX_IN_CONTAINER=1
-export WEBTMUX_SOCKET=/tmp/wt-xfer.sock WEBTMUX_SESSION=xfer
+export TMUXTOGO_SAVE_DIR="$FAR" TMUXTOGO_HOME="$FAR" TMUXTOGO_IN_CONTAINER=1
+export TMUXTOGO_SOCKET=/tmp/ttg-xfer.sock TMUXTOGO_SESSION=xfer
 
-tmux -S "$WEBTMUX_SOCKET" kill-server 2>/dev/null
-tmux -S "$WEBTMUX_SOCKET" new-session -d -s xfer -c "$FAR" -x 80 -y 24
+tmux -S "$TMUXTOGO_SOCKET" kill-server 2>/dev/null
+tmux -S "$TMUXTOGO_SOCKET" new-session -d -s xfer -c "$FAR" -x 80 -y 24
 sleep 0.5
 
-./webtmux-test -w -p $PORT -a 127.0.0.1 -c "$CRED" \
-  tmux -S "$WEBTMUX_SOCKET" attach -t xfer > /tmp/xfer-server.log 2>&1 &
+./tmuxtogo-test -w -p $PORT -a 127.0.0.1 -c "$CRED" \
+  tmux -S "$TMUXTOGO_SOCKET" attach -t xfer > /tmp/xfer-server.log 2>&1 &
 SV=$!
-trap 'kill $SV 2>/dev/null; tmux -S "$WEBTMUX_SOCKET" kill-server 2>/dev/null' EXIT
+trap 'kill $SV 2>/dev/null; tmux -S "$TMUXTOGO_SOCKET" kill-server 2>/dev/null' EXIT
 
 for _ in $(seq 1 40); do
   curl -fsS -u "$CRED" -o /dev/null "$BASE/" && break
@@ -56,7 +56,7 @@ done
 if ! curl -fsS -u "$CRED" -o /dev/null "$BASE/"; then
   echo "server never came up"; tail -20 /tmp/xfer-server.log; exit 1
 fi
-echo "webtmux up on :$PORT"
+echo "tmuxtogo up on :$PORT"
 
 echo
 echo "-- the routes are behind the same auth as the page --"

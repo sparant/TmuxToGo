@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"webtmux/pkg/tmux"
+	"tmuxtogo/pkg/tmux"
 )
 
 func screenEntry(id, session string, index int, name string, rows ...string) tmux.CaptureEntry {

@@ -26,8 +26,8 @@ test('soft is the default theme and unknown names fall back to it', () => {
   assert.deepEqual(THEME_ORDER.sort(), Object.keys(THEMES).sort());
 });
 
-test('webtmux keeps the old colours (it was called classic)', () => {
-  const t = xtermTheme('webtmux');
+test('tmuxtogo keeps the old colours (it was called classic)', () => {
+  const t = xtermTheme('tmuxtogo');
   assert.equal(t.background, '#000000');
   assert.equal(t.foreground, '#eaeaea');
 });
@@ -47,8 +47,8 @@ test('classic is green on black with a full palette', () => {
   assert.ok(luminance(t.brightBlack) > 0.15, 'dim text stays readable');
 });
 
-test('groups: dark soft/webtmux/classic/powershell, light light/cream/linen/parchment; defaults soft and cream', () => {
-  assert.deepEqual(DARK_THEMES, ['soft', 'webtmux', 'classic', 'powershell']);
+test('groups: dark soft/tmuxtogo/classic/powershell, light light/cream/linen/parchment; defaults soft and cream', () => {
+  assert.deepEqual(DARK_THEMES, ['soft', 'tmuxtogo', 'classic', 'powershell']);
   assert.deepEqual(LIGHT_THEMES, ['light', 'cream', 'linen', 'parchment']);
   assert.equal(DARK_THEME_DEFAULT, 'soft');
   assert.equal(LIGHT_THEME_DEFAULT, 'cream');
@@ -91,20 +91,20 @@ test('loadTheme is the effective theme: live OS and host changes, storage of the
     saveDarkTheme('soft', s); assert.equal(s.m.has(DARK_THEME_KEY), false);
     saveLightTheme('cream', s); assert.equal(s.m.has(LIGHT_THEME_KEY), false);
     saveTheme('linen', s); assert.equal(s.m.get(LIGHT_THEME_KEY), 'linen', 'saveTheme files a theme under its group');
-    saveTheme('webtmux', s); assert.equal(s.m.get(DARK_THEME_KEY), 'webtmux');
+    saveTheme('tmuxtogo', s); assert.equal(s.m.get(DARK_THEME_KEY), 'tmuxtogo');
     assert.equal(saveDarkTheme('linen', s), 'soft', 'a light theme is not a dark pick');
   } finally { setSystemDark(null); setHostAppearance(null); }
 });
 
 test('migration: the legacy single theme splits into darkTheme / lightTheme, appearance untouched', () => {
-  assert.deepEqual(splitLegacyTheme('classic'), { dark: 'webtmux' });
+  assert.deepEqual(splitLegacyTheme('classic'), { dark: 'tmuxtogo' });
   assert.deepEqual(splitLegacyTheme('soft'), { dark: 'soft' });
   assert.deepEqual(splitLegacyTheme('cream'), { light: 'cream' });
   assert.deepEqual(splitLegacyTheme('nope'), {});
   assert.deepEqual(splitLegacyTheme(null), {});
   const legacy = (v) => { const s = mem(); s.setItem(THEME_KEY, v); return s; };
   let s = legacy('classic');
-  assert.equal(loadDarkTheme(s), 'webtmux'); assert.equal(loadLightTheme(s), 'cream'); assert.equal(loadAppearance(s), 'system');
+  assert.equal(loadDarkTheme(s), 'tmuxtogo'); assert.equal(loadLightTheme(s), 'cream'); assert.equal(loadAppearance(s), 'system');
   s = legacy('parchment');
   assert.equal(loadLightTheme(s), 'parchment'); assert.equal(loadDarkTheme(s), 'soft'); assert.equal(loadAppearance(s), 'system', 'not forced');
   s = legacy('soft');
@@ -113,7 +113,7 @@ test('migration: the legacy single theme splits into darkTheme / lightTheme, app
   s = legacy('classic');
   saveLightTheme('linen', s);
   assert.equal(s.m.has(THEME_KEY), false);
-  assert.equal(s.m.get(DARK_THEME_KEY), 'webtmux');
+  assert.equal(s.m.get(DARK_THEME_KEY), 'tmuxtogo');
   assert.equal(s.m.get(LIGHT_THEME_KEY), 'linen');
   assert.equal(s.m.has(APPEARANCE_KEY), false);
   s = legacy('linen');
@@ -168,7 +168,7 @@ test('storage that throws reads as the defaults', () => {
 
 test('lookOptions reflects the stored picks', () => {
   const s = mem();
-  saveTheme('webtmux', s); saveWeight('light', s); saveSpacing(0.5, s);
+  saveTheme('tmuxtogo', s); saveWeight('light', s); saveSpacing(0.5, s);
   const o = lookOptions({ storage: s, hideCursor: true });
   assert.equal(o.theme.background, '#000000');
   assert.equal(o.theme.cursor, '#000000');
@@ -202,22 +202,22 @@ test('chrome: soft and light map the navy bar; classic sets nothing, so the orig
   const props = {};
   const root = { dataset: {}, style: { setProperty: (k, v) => { props[k] = v; }, removeProperty: (k) => { delete props[k]; } } };
   applyChromeCss('soft', root);
-  assert.equal(props['--wt-c-16213e'], '#2a2826');
-  assert.equal(props['--wt-c-4a9eff'], CHROME.soft['4a9eff']);
+  assert.equal(props['--ttg-c-16213e'], '#2a2826');
+  assert.equal(props['--ttg-c-4a9eff'], CHROME.soft['4a9eff']);
   applyChromeCss('light', root);
-  assert.equal(props['--wt-c-16213e'], '#e6e4de');
-  assert.equal(props['--wt-c-ffffff'], '#1f1e1d');
+  assert.equal(props['--ttg-c-16213e'], '#e6e4de');
+  assert.equal(props['--ttg-c-ffffff'], '#1f1e1d');
   applyChromeCss('linen', root);
-  assert.equal(props['--wt-c-16213e'], '#e5dccb');
-  assert.equal(props['--wt-c-0b1020'], THEMES.linen.xterm.background);
-  assert.equal(props['--wt-c-4a9eff'], CHROME.light['4a9eff'], 'linen keeps light\'s amber highlight');
+  assert.equal(props['--ttg-c-16213e'], '#e5dccb');
+  assert.equal(props['--ttg-c-0b1020'], THEMES.linen.xterm.background);
+  assert.equal(props['--ttg-c-4a9eff'], CHROME.light['4a9eff'], 'linen keeps light\'s amber highlight');
   applyChromeCss('classic', root);
-  assert.equal(props['--wt-c-16213e'], CHROME.classic['16213e'], 'classic has a green chrome of its own');
-  assert.match(props['--wt-c-4a9eff'], /^#[0-9a-f]{6}$/);
-  const hi = props['--wt-c-4a9eff'];
+  assert.equal(props['--ttg-c-16213e'], CHROME.classic['16213e'], 'classic has a green chrome of its own');
+  assert.match(props['--ttg-c-4a9eff'], /^#[0-9a-f]{6}$/);
+  const hi = props['--ttg-c-4a9eff'];
   assert.ok(parseInt(hi.slice(3, 5), 16) > parseInt(hi.slice(1, 3), 16) && parseInt(hi.slice(3, 5), 16) > parseInt(hi.slice(5, 7), 16), 'the highlight is green: ' + hi);
-  applyChromeCss('webtmux', root);
-  assert.deepEqual(Object.keys(props).filter((k) => k.startsWith('--wt-c-')), []);
+  applyChromeCss('tmuxtogo', root);
+  assert.deepEqual(Object.keys(props).filter((k) => k.startsWith('--ttg-c-')), []);
 });
 
 test('chrome: soft keeps status colours, every theme maps the accent; rgb triplets are well formed', () => {
@@ -259,10 +259,10 @@ test('themeEcho: the chrome is what applyChromeCss sets for the page\'s bars', (
     const vars = {};
     applyChromeCss(n, { style: { setProperty: (k, v) => { vars[k] = v; }, removeProperty: (k) => { delete vars[k]; } } });
     const e = themeEcho(n);
-    assert.equal(e.chrome.bar, vars['--wt-c-16213e'] || '#16213e', n);
-    assert.equal(e.chrome.barEdge, vars['--wt-c-0f3460'] || '#0f3460', n);
-    assert.equal(e.chrome.accent, vars['--wt-c-e94560'] || '#e94560', n);
-    assert.equal(e.chrome.tabText, vars['--wt-c-dddddd'] || '#dddddd', n);
+    assert.equal(e.chrome.bar, vars['--ttg-c-16213e'] || '#16213e', n);
+    assert.equal(e.chrome.barEdge, vars['--ttg-c-0f3460'] || '#0f3460', n);
+    assert.equal(e.chrome.accent, vars['--ttg-c-e94560'] || '#e94560', n);
+    assert.equal(e.chrome.tabText, vars['--ttg-c-dddddd'] || '#dddddd', n);
   }
 });
 
@@ -271,7 +271,7 @@ test('luminance and isDarkBackground follow WCAG', () => {
   assert.equal(luminance('#ffffff'), 1);
   assert.equal(isDarkBackground('#000000'), true);
   assert.equal(isDarkBackground('#ffffff'), false);
-  assert.equal(chromeColor('webtmux', 'e94560'), '#e94560');
+  assert.equal(chromeColor('tmuxtogo', 'e94560'), '#e94560');
   assert.equal(chromeColor('light', '16213e'), CHROME.light['16213e']);
 });
 
@@ -321,11 +321,11 @@ test('applyThemeCss marks light themes and publishes the palette for dim text', 
 const PALETTE = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white',
   'brightBlack', 'brightRed', 'brightGreen', 'brightYellow', 'brightBlue', 'brightMagenta', 'brightCyan', 'brightWhite'];
 
-test('every theme but webtmux (xterm\'s stock palette) defines the terminal colours and all 16 ANSI colours', () => {
+test('every theme but tmuxtogo (xterm\'s stock palette) defines the terminal colours and all 16 ANSI colours', () => {
   for (const n of THEME_ORDER) {
     const x = THEMES[n].xterm;
     for (const k of ['background', 'foreground', 'cursor', 'selectionBackground']) assert.ok(x[k], `${n} ${k}`);
-    if (n === 'webtmux') continue;
+    if (n === 'tmuxtogo') continue;
     for (const k of ['cursorAccent', ...PALETTE]) assert.match(x[k], /^#[0-9a-f]{6}$/, `${n} ${k}`);
   }
 });
@@ -372,7 +372,7 @@ test('powershell: every text colour reads at 4.5:1 or more on the navy backgroun
 
 test('dark themes: text colours on the background meet 4.5:1, except the documented ones', () => {
   for (const n of DARK_THEMES) {
-    if (n === 'webtmux') continue;   // xterm's stock palette, by design unchanged
+    if (n === 'tmuxtogo') continue;   // xterm's stock palette, by design unchanged
     const x = THEMES[n].xterm;
     for (const k of TEXT_KEYS) {
       const floor = KNOWN_LOW[n]?.[k] ?? 4.5;
@@ -405,5 +405,5 @@ test('powershell chrome: navy bars a step lighter than the terminal, gold highli
   for (const k of ['c7d1e8', 'cfd8f0', 'dfe6f5', '9fb0d8']) assert.ok(contrast(m[k], bar) >= 4.5, `${k} ${m[k]} on the bar`);
   const props = {};
   applyChromeCss('powershell', { style: { setProperty: (k, v) => { props[k] = v; }, removeProperty: (k) => { delete props[k]; } } });
-  assert.equal(props['--wt-c-16213e'], bar);
+  assert.equal(props['--ttg-c-16213e'], bar);
 });

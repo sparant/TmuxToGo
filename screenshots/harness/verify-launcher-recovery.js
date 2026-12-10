@@ -1,12 +1,12 @@
 // Verification driver for the page in launcher mode (resources/js/launcher-link.js).
 //
-// What it can do offline: the real page against a real plain webtmux, with the LAUNCHER
+// What it can do offline: the real page against a real plain tmuxtogo, with the LAUNCHER
 // replaced by a fake launcher socket the driver controls (the page's WebSocket is gated: a
 // URL ending `__launch?t=...` goes to the fake, everything else to the real server), and
 // config.js rewritten to carry a sign-in token. That exercises the whole page side of the
 // contract in README § "Launcher socket". What it can NOT do is the plan's C.4 end-to-end
-// (kill remote webtmux, a refused reopen against a real ladder): that needs
-// webtmux-launch/test/browser's rig with the launcher over SSH to a target container, which
+// (kill remote tmuxtogo, a refused reopen against a real ladder): that needs
+// tmuxtogo-launch/test/browser's rig with the launcher over SSH to a target container, which
 // needs docker, the cross-compiled builds/ binaries and an SSH target (not offline here).
 //
 // Checks:
@@ -46,7 +46,7 @@ function installGate() {
       window.__fl.sockets.push(this); window.__fl.cur = this;
       setTimeout(() => {
         this.readyState = 1;
-        if (window.__fl.mode === 'hello') this.say({ type: 'hello', launcher: 'webtmux-launch', ladder: 1, page: 'pgTest' });
+        if (window.__fl.mode === 'hello') this.say({ type: 'hello', launcher: 'tmuxtogo-launch', ladder: 1, page: 'pgTest' });
         else if (window.__fl.mode === 'bad') this.say({ type: 'state', phase: 'idle' });
       }, 20);
     }
@@ -79,7 +79,7 @@ function installGate() {
     const page = await ctx.newPage();
     await page.route('**/config.js', async (route) => {
       const res = await route.fetch();
-      const body = (await res.text()).replace(/var webtmux_launch_token = '[^']*';/, `var webtmux_launch_token = '${token}';`);
+      const body = (await res.text()).replace(/var tmuxtogo_launch_token = '[^']*';/, `var tmuxtogo_launch_token = '${token}';`);
       await route.fulfill({ response: res, body });
     });
     await page.addInitScript(installGate);
@@ -87,7 +87,7 @@ function installGate() {
   };
   const boot = async (page) => {
     await page.goto(URL);
-    await page.waitForFunction(() => window.webtmux?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
+    await page.waitForFunction(() => window.tmuxtogo?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
     await sleep(500);
   };
 
@@ -103,13 +103,13 @@ function installGate() {
   await boot(page);
   await sleep(1400);
   check('silent launcher socket: owner stays page after the deadline',
-    await page.evaluate(() => window.__fl.sockets.length >= 1 && window.webtmux.manager._recovery.state().phase === 'live'));
+    await page.evaluate(() => window.__fl.sockets.length >= 1 && window.tmuxtogo.manager._recovery.state().phase === 'live'));
   await ctx.close();
   ({ ctx, page } = await open('tok'));
   await page.addInitScript(() => { window.__fl.mode = 'bad'; });
   await boot(page);
   await sleep(300);
-  check('a first message that is not hello: owner stays page', await page.evaluate(() => !document.querySelector('webtmux-toolbar') || true) && (await page.evaluate(() => window.__fl.sockets[0].readyState)) === 3);
+  check('a first message that is not hello: owner stays page', await page.evaluate(() => !document.querySelector('tmuxtogo-toolbar') || true) && (await page.evaluate(() => window.__fl.sockets[0].readyState)) === 3);
   await ctx.close();
 
   // ---- 2. hello: launcher owns recovery ---------------------------------------------
@@ -121,15 +121,15 @@ function installGate() {
   const fl = (fn, arg) => page.evaluate(fn, arg);
 
   // ---- 4. a page socket closes: reported up, no page timer, no page attempt -----------
-  await fl(() => { window.__fl.timers = 0; window.__fl.sockets[0].sent.length = 0; window.webtmux.manager.units[0].ws.close(); });
+  await fl(() => { window.__fl.timers = 0; window.__fl.sockets[0].sent.length = 0; window.tmuxtogo.manager.units[0].ws.close(); });
   const rep = await waitFor(() => fl(() => window.__fl.sockets[0].sent.some((m) => m.type === 'socketClosed')), 3000);
   check('a page socket closing is reported up as socketClosed', rep !== null,
     JSON.stringify(await fl(() => window.__fl.sockets[0].sent.filter((m) => m.type === 'socketClosed')[0])));
   await sleep(2500);
   check('the page arms no recovery timer and makes no attempt of its own',
-    (await fl(() => window.__fl.timers)) === 0 && (await fl(() => window.webtmux.manager._recovery.state().phase)) === 'live',
+    (await fl(() => window.__fl.timers)) === 0 && (await fl(() => window.tmuxtogo.manager._recovery.state().phase)) === 'live',
     String(await fl(() => window.__fl.timers)));
-  check('the closed socket stays closed until the launcher says reconnect', !(await fl(() => window.webtmux.manager.units[0].isConnected())));
+  check('the closed socket stays closed until the launcher says reconnect', !(await fl(() => window.tmuxtogo.manager.units[0].isConnected())));
 
   // ---- 5. check / reconnect answered with their run ids -------------------------------
   await fl(() => window.__fl.sockets[0].say({ type: 'check', runId: 'c1', deadlineMs: 1500 }));
@@ -148,18 +148,18 @@ function installGate() {
 
   // ---- 6. ladder state in the link menu; Reconnect now = retry -----------------------
   await fl(() => {
-    window.webtmux.manager.units[0].ws.close();   // something down so the menu shows a state
+    window.tmuxtogo.manager.units[0].ws.close();   // something down so the menu shows a state
     window.__fl.sockets[0].say({ type: 'state', phase: 'rebuilding', rungName: 'ssh', run: 4, failures: 0, backoffMs: 0 });
   });
   await sleep(200);
-  const menu = () => page.evaluate(() => { const d = document.querySelector('webtmux-toolbar')._linkDetail(); return d.head + ' | ' + d.body; });
+  const menu = () => page.evaluate(() => { const d = document.querySelector('tmuxtogo-toolbar')._linkDetail(); return d.head + ' | ' + d.body; });
   check('the menu says "Signing in…"', /Signing in…/.test(await menu()), await menu());
   await fl(() => window.__fl.sockets[0].say({ type: 'state', phase: 'backoff', rungName: 'remote', run: 4, failures: 3, backoffMs: 8000 }));
   await sleep(200);
   check('the menu says "attempt 3, next in 8 s"', /attempt 3, next in [78] s/.test(await menu()), await menu());
   await fl(() => { window.__fl.sockets[0].sent.length = 0; });
   await page.evaluate(async () => {
-    const el = document.querySelector('webtmux-toolbar');
+    const el = document.querySelector('tmuxtogo-toolbar');
     if (!el.linkMenuOpen) el._toggleLinkMenu();
     await el.updateComplete;
     el.shadowRoot.querySelector('.link-menu .reconnect-now').click();
@@ -171,7 +171,7 @@ function installGate() {
   // The page's attempt on localhost can open the socket and return to `live` between two polls,
   // so record the transitions (and the sockets opened) from inside the page instead of sampling.
   await fl(() => {
-    const m = window.webtmux.manager;
+    const m = window.tmuxtogo.manager;
     window.__fl.phases = [];
     window.__fl.openedBefore = window.__fl.opened.length;
     const orig = m._recoveryChanged.bind(m);
@@ -180,7 +180,7 @@ function installGate() {
   });
   const own = await waitFor(() => fl(() => window.__fl.phases.some((p) => p === 'trying:1')), 3000, 20);
   check('the launcher socket closing: the page\'s own attempts start at once', own !== null);
-  check('…and they recover the socket', await waitFor(() => fl(() => window.webtmux.manager.units.every((u) => u.isConnected())), 10000) !== null);
+  check('…and they recover the socket', await waitFor(() => fl(() => window.tmuxtogo.manager.units.every((u) => u.isConnected())), 10000) !== null);
   await ctx.close();
 
   const failed = results.filter((r) => !r.ok);

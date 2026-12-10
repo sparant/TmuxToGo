@@ -1,6 +1,6 @@
-// ClientStore — the PER-CLIENT, ephemeral half of webtmux's persisted UI state
-// (the shared/durable half lives in StateStore → tmux @wt_state). Backed by
-// sessionStorage under a per-tab namespaced key (`webtmux-client:<clientId>`,
+// ClientStore — the PER-CLIENT, ephemeral half of tmuxtogo's persisted UI state
+// (the shared/durable half lives in StateStore → tmux @ttg_state). Backed by
+// sessionStorage under a per-tab namespaced key (`tmuxtogo-client:<clientId>`,
 // clientId = crypto.randomUUID() generated once per tab). sessionStorage is
 // per-tab: it survives a page reload and a websocket reconnect, but is cleared
 // when the tab closes — exactly the "truly ephemeral per-client" lifetime we want.
@@ -14,7 +14,7 @@
 // Same get()/patch() shape as StateStore, but with no tmux round-trip and no
 // rev/conflict logic — a single tab is the only writer, so writes are immediate.
 
-const ID_KEY = 'webtmux-client-id';
+const ID_KEY = 'tmuxtogo-client-id';
 
 function ensureClientId() {
   try {
@@ -34,7 +34,7 @@ function ensureClientId() {
 export class ClientStore {
   constructor() {
     this.clientId = ensureClientId();
-    this.key = `webtmux-client:${this.clientId}`;
+    this.key = `tmuxtogo-client:${this.clientId}`;
     this.state = this._read();
   }
 

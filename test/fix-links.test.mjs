@@ -25,7 +25,7 @@ function frame({ framed = true } = {}) {
   const window = { location, history, open: (...a) => opened.push(a), addEventListener: (n, f) => { on[n] = f; } };
   window.parent = framed ? { postMessage: (m, origin) => posted.push({ m: { ...m }, origin }) } : window;
   window.top = framed ? window.parent : window;
-  vm.runInNewContext(SRC.replace('})(__WEBTMUX_FIX_CONFIG__);', `})(${JSON.stringify(CFG)});`), { window, document: {}, URL });
+  vm.runInNewContext(SRC.replace('})(__TMUXTOGO_FIX_CONFIG__);', `})(${JSON.stringify(CFG)});`), { window, document: {}, URL });
   const click = (href, { attrs = {}, prevented = false, type = 'click', button = 0 } = {}) => {
     const a = { tagName: 'A', href: new URL(href, location).href, hasAttribute: (n) => n in attrs };
     const ev = { type, button, defaultPrevented: prevented, composedPath: () => [{ tagName: 'SPAN' }, a], preventDefault() { this.defaultPrevented = true; } };
@@ -62,10 +62,10 @@ test('own relative links, unknown loopback ports, other schemes and downloads ar
   assert.equal(f.opened.length, 0);
 });
 
-test('another configured service is asked of webtmux; without a frame the link is rewritten', () => {
+test('another configured service is asked of tmuxtogo; without a frame the link is rewritten', () => {
   const f = frame();
   assert.equal(f.click('http://localhost:3000/g?a=1').prevented, true);
-  assert.deepEqual(f.posted.at(-1).m, { webtmux: 'open', port: 3000, path: '/g?a=1' });
+  assert.deepEqual(f.posted.at(-1).m, { tmuxtogo: 'open', port: 3000, path: '/g?a=1' });
   assert.deepEqual(frame({ framed: false }).click('http://localhost:5000/p'), { href: 'http://127.0.0.1:5001/p', prevented: false });
 });
 
@@ -81,7 +81,7 @@ test('off-loopback links open outside with noopener', () => {
   assert.equal(f.click('https://example.com/m', { type: 'auxclick', button: 1 }).prevented, true);
 });
 
-test('address changes go to webtmux\'s origins only', () => {
+test('address changes go to tmuxtogo\'s origins only', () => {
   const f = frame();
   f.history.pushState(null, '', '/two');
   f.history.replaceState(null, '', '/two?b');
@@ -95,7 +95,7 @@ test('address changes go to webtmux\'s origins only', () => {
 test('the page takes a location from this frame and origin; an open request only with Fix links on', () => {
   const win = {};
   const service = { url: 'http://127.0.0.1:57933/', fixLinks: true };
-  const data = { webtmux: 'location', how: 'push', path: '/a' };
+  const data = { tmuxtogo: 'location', how: 'push', path: '/a' };
   const ev = { source: win, origin: 'http://127.0.0.1:57933', data };
   assert.deepEqual(scriptMessage(ev, { frameWindow: win, service }), { kind: 'location', how: 'push', path: '/a' });
   assert.equal(scriptMessage({ ...ev, origin: 'http://127.0.0.1:1' }, { frameWindow: win, service }), null);
@@ -103,14 +103,14 @@ test('the page takes a location from this frame and origin; an open request only
   // Location only (Fix links off or never answered): the address is still taken.
   for (const fixLinks of [false, undefined]) {
     assert.deepEqual(scriptMessage(ev, { frameWindow: win, service: { ...service, fixLinks } }), { kind: 'location', how: 'push', path: '/a' });
-    assert.equal(scriptMessage({ ...ev, data: { webtmux: 'open', port: 3000, path: '/' } }, { frameWindow: win, service: { ...service, fixLinks } }), null);
+    assert.equal(scriptMessage({ ...ev, data: { tmuxtogo: 'open', port: 3000, path: '/' } }, { frameWindow: win, service: { ...service, fixLinks } }), null);
   }
   assert.equal(scriptMessage(ev, { frameWindow: win, service: { ...service, public: true } }), null);
-  for (const path of ['//evil.example/x', '/\\evil', 'http://x/', '/a b', '/__webtmux/service-auth?ticket=1', 5]) {
+  for (const path of ['//evil.example/x', '/\\evil', 'http://x/', '/a b', '/__tmuxtogo/service-auth?ticket=1', 5]) {
     assert.equal(scriptMessage({ ...ev, data: { ...data, path } }, { frameWindow: win, service }), null, String(path));
   }
-  assert.deepEqual(scriptMessage({ ...ev, data: { webtmux: 'open', port: 3000, path: '/' } }, { frameWindow: win, service }), { kind: 'open', port: 3000, path: '/' });
-  assert.equal(scriptMessage({ ...ev, data: { webtmux: 'open', port: '3000', path: '/' } }, { frameWindow: win, service }), null);
+  assert.deepEqual(scriptMessage({ ...ev, data: { tmuxtogo: 'open', port: 3000, path: '/' } }, { frameWindow: win, service }), { kind: 'open', port: 3000, path: '/' });
+  assert.equal(scriptMessage({ ...ev, data: { tmuxtogo: 'open', port: '3000', path: '/' } }, { frameWindow: win, service }), null);
 });
 
 test('history from the script: push, replace, back and forward in the frame', () => {
@@ -149,19 +149,19 @@ test('the answer is stored with the service; asked only for an unanswered mismat
 
 test('the dialogue is the agreed text', () => {
   const d = S.fixLinksDialogue('nb', 8080, 57933);
-  assert.equal([d.title, ...d.body].join(' '), "nb is on a different port here. On the remote machine nb uses port 8080. Here it's on 57933, because 8080 is already in use on this computer. Links inside nb that name port 8080 won't open. Fix links for this service? Each time a nb screen loads, webtmux adds a small script to it. It runs only inside nb. It does three things: turns links to port 8080 into links to 57933, so they open here; opens links to other websites in your normal browser instead of here; keeps the address bar and back/forward up to date when nb changes screens without reloading. It doesn't read what you type or the content you're viewing, and it doesn't send anything anywhere except to this webtmux. nb itself isn't changed: the script is added on the way to this screen and removed when you turn this off. Some services refuse added scripts; if nb does, it simply works as it does now.");
+  assert.equal([d.title, ...d.body].join(' '), "nb is on a different port here. On the remote machine nb uses port 8080. Here it's on 57933, because 8080 is already in use on this computer. Links inside nb that name port 8080 won't open. Fix links for this service? Each time a nb screen loads, tmuxtogo adds a small script to it. It runs only inside nb. It does three things: turns links to port 8080 into links to 57933, so they open here; opens links to other websites in your normal browser instead of here; keeps the address bar and back/forward up to date when nb changes screens without reloading. It doesn't read what you type or the content you're viewing, and it doesn't send anything anywhere except to this tmuxtogo. nb itself isn't changed: the script is added on the way to this screen and removed when you turn this off. Some services refuse added scripts; if nb does, it simply works as it does now.");
   assert.deepEqual([d.yes, d.no, d.after], ['Fix links', 'Not now', "You can change this anytime in nb's settings."]);
 });
 
-test('item 354b: the snapshot request is read only from window.parent at webtmux\'s origin', () => {
+test('item 354b: the snapshot request is read only from window.parent at tmuxtogo\'s origin', () => {
   const f = frame();
   const parent = f.posted; // the frame's parent object records posts; the script needs no document to refuse
   const before = parent.length;
   const win = f.on.message;
   assert.equal(typeof win, 'function');
   // Wrong source or origin: nothing happens (no throw, no post, no rendering started).
-  win({ source: {}, origin: CFG.parents[0], data: { webtmux: 'snapshot-request' } });
-  win({ source: undefined, origin: CFG.parents[0], data: { webtmux: 'snapshot-request' } });
+  win({ source: {}, origin: CFG.parents[0], data: { tmuxtogo: 'snapshot-request' } });
+  win({ source: undefined, origin: CFG.parents[0], data: { tmuxtogo: 'snapshot-request' } });
   assert.equal(parent.length, before); // nothing was posted for the refused asks
 });
 
@@ -171,26 +171,26 @@ test('with links off the script rewrites and blocks nothing, reports only its lo
   const history = { pushState(_s, _t, u) { location.href = new URL(u, location).href; }, replaceState() {} };
   const window = { location, history, open: () => { throw new Error('opened'); }, addEventListener: (n, f) => { on[n] = f; } };
   window.parent = { postMessage: (m, o) => posted.push({ m: { ...m }, o }) }; window.top = window.parent;
-  vm.runInNewContext(SRC.replace('})(__WEBTMUX_FIX_CONFIG__);', `})(${JSON.stringify({ ...CFG, links: false })});`), { window, document: {}, URL });
+  vm.runInNewContext(SRC.replace('})(__TMUXTOGO_FIX_CONFIG__);', `})(${JSON.stringify({ ...CFG, links: false })});`), { window, document: {}, URL });
   assert.equal(on.click, undefined); assert.equal(on.auxclick, undefined);   // no link handling at all
   assert.equal(typeof on.message, 'function');
-  // Only locations are said, to webtmux's origins, each with a plain path (no page content).
-  assert.deepEqual(posted.map((p) => p.m), CFG.parents.map(() => ({ webtmux: 'location', how: 'load', path: '/book.html' })));
+  // Only locations are said, to tmuxtogo's origins, each with a plain path (no page content).
+  assert.deepEqual(posted.map((p) => p.m), CFG.parents.map(() => ({ tmuxtogo: 'location', how: 'load', path: '/book.html' })));
   assert.ok(posted.every((p) => CFG.parents.includes(p.o)));
   // A clicked in-page anchor: the page's own jump changes the hash and the script says so.
   posted.length = 0;
   location.hash = '#install';
   on.hashchange();
-  assert.deepEqual(posted.filter((p) => p.o === CFG.parents[0]).map((p) => p.m), [{ webtmux: 'location', how: 'pop', path: '/book.html#install' }]);
+  assert.deepEqual(posted.filter((p) => p.o === CFG.parents[0]).map((p) => p.m), [{ tmuxtogo: 'location', how: 'pop', path: '/book.html#install' }]);
   posted.length = 0;
   history.pushState(null, '', '/book.html#usage');
-  assert.deepEqual(posted.filter((p) => p.o === CFG.parents[0]).map((p) => p.m), [{ webtmux: 'location', how: 'push', path: '/book.html#usage' }]);
+  assert.deepEqual(posted.filter((p) => p.o === CFG.parents[0]).map((p) => p.m), [{ tmuxtogo: 'location', how: 'push', path: '/book.html#usage' }]);
 });
 
 test('Fix links off: a clicked in-page anchor updates the bar and history with its #fragment', () => {
   const win = {};
   const service = { url: 'http://127.0.0.1:57933/', fixLinks: false };
-  const from = (how, path) => scriptMessage({ source: win, origin: 'http://127.0.0.1:57933', data: { webtmux: 'location', how, path } }, { frameWindow: win, service });
+  const from = (how, path) => scriptMessage({ source: win, origin: 'http://127.0.0.1:57933', data: { tmuxtogo: 'location', how, path } }, { frameWindow: win, service });
   const hist = new AddressHistory();
   const load = from('load', '/book.html');
   hist.moved(load.path, load.how);

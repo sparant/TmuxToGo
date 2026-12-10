@@ -80,7 +80,7 @@ export function requiresWrite(type) {
 // The one-line explanation shown when a control is refused. Names the flag,
 // because the person reading it is often also the person who started the server.
 export const READ_ONLY_NOTICE =
-  'This webtmux server is read-only — it was started without -w, so it will not change anything in tmux.';
+  'This tmuxtogo server is read-only — it was started without -w, so it will not change anything in tmux.';
 
 // The shared flag. A module-level singleton for the same reason stateStore is
 // one: the custom elements construct themselves before any wiring could reach

@@ -1,5 +1,5 @@
 // Item 308: two clients writing the shared state at the same instant both keep their
-// changes. Two real browsers on one webtmux and one tmux server; the ground truth is
+// changes. Two real browsers on one tmuxtogo and one tmux server; the ground truth is
 // read over the tmux socket.
 //
 // "The same instant" is made certain, not left to timing: both pages' stores are held
@@ -25,7 +25,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const tmux = (...args) => execFileSync('tmux', ['-u', '-S', '/tmp/wt.sock', ...args], { encoding: 'utf8' });
 const stored = (opt) => { try { return JSON.parse(tmux('show-options', '-gqv', opt).trim() || '{}'); } catch (e) { return {}; } };
 const profile = () => stored(stateOption());
-const common = () => stored('@wt_common_state');
+const common = () => stored('@ttg_common_state');
 
 let failed = 0; let total = 0;
 function check(name, ok, detail = '') {
@@ -98,7 +98,7 @@ const openAndPin = ([id]) => {
 async function main() {
   const stub = require('http').createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'text/html' }); r.end('<h1>stub</h1>'); });
   stub.listen(18181, '127.0.0.1');
-  tmux('set-option', '-g', '@wt_services', JSON.stringify([{ name: 'nb', port: 18181 }]));
+  tmux('set-option', '-g', '@ttg_services', JSON.stringify([{ name: 'nb', port: 18181 }]));
   for (let i = 0; i < 12; i++) tmux('new-window', '-d', '-t', '=dev:', '-n', `seq${i}`);
   const ids = tmux('list-windows', '-t', '=dev:', '-F', '#{window_name} #{window_id}').trim().split('\n')
     .filter((l) => l.startsWith('seq')).map((l) => l.split(' ')[1]);

@@ -15,11 +15,11 @@ import (
 //	{"applications":[{"key":"vim","name":"Vim","match":["^n?vim\\b"],"groups":["…"]}],
 //	 "seqGroups":[…], "appRules":[…], "sequences":[…], "groups":[…]}
 //
-// webtmux reads an application's key, name and match; "groups" and all of "seqGroups"
+// tmuxtogo reads an application's key, name and match; "groups" and all of "seqGroups"
 // are the app's own JSON, kept as written. Recognition rules are derived from the
 // applications (one rule per pattern, the application's name as the label, in
 // application order), and "appRules" is rewritten from them on every write: a mirror,
-// so an older webtmux and the tmux option @wt_app_rules (its live copy) keep working.
+// so an older tmuxtogo and the tmux option @ttg_app_rules (its live copy) keep working.
 // A file with "appRules" and no "applications" is migrated in memory
 // (ApplicationsFromRules) and written in the new shape at the next write. The old
 // "sequences" and "groups" keys are never touched here (an older app build still uses

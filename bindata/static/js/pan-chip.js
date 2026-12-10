@@ -160,11 +160,11 @@ export class PanView {
     if (this.el && this.el.isConnected) return true;
     const el = document.createElement('button');
     el.type = 'button';
-    el.className = 'wt-pan-chip';
+    el.className = 'ttg-pan-chip';
     el.setAttribute('aria-label', 'Window is bigger than this view');
     Object.assign(el.style, {
       position: 'absolute', right: '6px', zIndex: '6', padding: '3px 8px', border: '0',
-      borderRadius: '10px', font: '11px/1.3 var(--wt-ui-font)',
+      borderRadius: '10px', font: '11px/1.3 var(--ttg-ui-font)',
       color: 'rgba(235,235,235,.92)', background: 'rgba(40,40,40,.62)', opacity: '0.85',
       pointerEvents: 'auto', touchAction: 'manipulation', whiteSpace: 'nowrap',
     });
@@ -176,7 +176,7 @@ export class PanView {
     this.marks = {};
     for (const side of ['left', 'right', 'top', 'bottom']) {
       const m = document.createElement('div');
-      m.className = `wt-pan-edge wt-pan-edge-${side}`;
+      m.className = `ttg-pan-edge ttg-pan-edge-${side}`;
       const dir = { left: 'to right', right: 'to left', top: 'to bottom', bottom: 'to top' }[side];
       Object.assign(m.style, {
         position: 'absolute', zIndex: '5', pointerEvents: 'none', display: 'none',
@@ -228,11 +228,11 @@ export class PanView {
     const host = this._host();
     if (!host) return;
     const menu = document.createElement('div');
-    menu.className = 'wt-pan-menu';
+    menu.className = 'ttg-pan-menu';
     Object.assign(menu.style, {
       position: 'absolute', right: '6px', zIndex: '7', display: 'flex', flexDirection: 'column',
       gap: '2px', padding: '4px', borderRadius: '10px', background: 'rgba(30,30,30,.94)',
-      boxShadow: '0 2px 10px rgba(0,0,0,.4)', font: '13px/1.3 var(--wt-ui-font)',
+      boxShadow: '0 2px 10px rgba(0,0,0,.4)', font: '13px/1.3 var(--ttg-ui-font)',
     });
     const item = (label, action, fn) => {
       const b = document.createElement('button');

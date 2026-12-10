@@ -29,9 +29,9 @@ const [SIZE, THEME, WEIGHT, SPACING, FAMILY, BAR] = lookKeys();
 
 test('the look keys are the modules\' constants (the legacy theme key stays for the migration)', () => {
   assert.deepEqual(lookKeys(), [
-    'webtmux-font-size', 'webtmux-theme', 'webtmux-font-weight',
-    'webtmux-letter-spacing', 'webtmux-font-family', 'webtmux-bottom-bar',
-    'webtmux-appearance', 'webtmux-theme-dark', 'webtmux-theme-light',
+    'tmuxtogo-font-size', 'tmuxtogo-theme', 'tmuxtogo-font-weight',
+    'tmuxtogo-letter-spacing', 'tmuxtogo-font-family', 'tmuxtogo-bottom-bar',
+    'tmuxtogo-appearance', 'tmuxtogo-theme-dark', 'tmuxtogo-theme-light',
   ]);
 });
 
@@ -120,27 +120,27 @@ test('the owning modules work over lookStorage-shaped storage', () => {
   saveTheme('linen', s);
   assert.equal(loadTheme(s), 'linen');
   assert.equal(store.state.look[SIZE], '17');
-  assert.equal(store.state.look['webtmux-theme-light'], 'linen');
+  assert.equal(store.state.look['tmuxtogo-theme-light'], 'linen');
 });
 
 test('a saved single theme in the profile (or this browser) migrates to darkTheme / lightTheme', () => {
-  // classic -> darkTheme webtmux; appearance stays Follow OS
+  // classic -> darkTheme tmuxtogo; appearance stays Follow OS
   let store = fakeStore({ migrated: 1, [THEME]: 'classic' });
   let s = createLookStorage({ store, local: memLocal() });
-  assert.equal(loadDarkTheme(s), 'webtmux'); assert.equal(loadAppearance(s), 'system');
+  assert.equal(loadDarkTheme(s), 'tmuxtogo'); assert.equal(loadAppearance(s), 'system');
   saveLightTheme('linen', s);   // the first save settles the legacy value into the new keys
   assert.equal(store.state.look[THEME], null);
-  assert.equal(store.state.look['webtmux-theme-dark'], 'webtmux');
-  assert.equal(loadDarkTheme(s), 'webtmux');
+  assert.equal(store.state.look['tmuxtogo-theme-dark'], 'tmuxtogo');
+  assert.equal(loadDarkTheme(s), 'tmuxtogo');
   // a light theme -> lightTheme, appearance not forced; before the profile is migrated, from localStorage
   store = fakeStore();
   s = createLookStorage({ store, local: memLocal({ [THEME]: 'parchment' }) });
   assert.equal(loadLightTheme(s), 'parchment'); assert.equal(loadAppearance(s), 'system');
   // migrateLook copies the old key and the new ones alike
-  const local = memLocal({ [THEME]: 'linen', 'webtmux-appearance': 'light' });
+  const local = memLocal({ [THEME]: 'linen', 'tmuxtogo-appearance': 'light' });
   store = fakeStore();
   migrateLook(store, local);
-  assert.equal(store.state.look[THEME], 'linen'); assert.equal(store.state.look['webtmux-appearance'], 'light');
+  assert.equal(store.state.look[THEME], 'linen'); assert.equal(store.state.look['tmuxtogo-appearance'], 'light');
   s = createLookStorage({ store, local });
   assert.equal(loadLightTheme(s), 'linen');
 });

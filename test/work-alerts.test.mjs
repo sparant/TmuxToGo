@@ -127,7 +127,7 @@ test('a blank status neither raises nor clears', () => {
   // ...and a blank arriving mid-flash leaves the flash (and its colour) alone.
   const b = new WorkAlerts();
   const kept = run(b, [tab('@1', '1')], [tab('@1', '2')], [tab('@1', '')]);
-  assert.equal(kept[0].alert, '2', 'flash survives @wt_working being cleared');
+  assert.equal(kept[0].alert, '2', 'flash survives @ttg_working being cleared');
 });
 
 test('a window focused as it stops never flashes', () => {

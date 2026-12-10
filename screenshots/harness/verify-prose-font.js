@@ -68,7 +68,7 @@ const SAMPLE = [
   'total 48',
   '-rw-r--r--  1 ann staff   1234 Dec  3 10:00 README.md',
   'drwxr-xr-x  5 ann staff    160 Dec  3 09:12 resources',
-  '-rwxr-xr-x  1 ann staff 120034 Nov 28 17:45 webtmux',
+  '-rwxr-xr-x  1 ann staff 120034 Nov 28 17:45 tmuxtogo',
   '',
   `src/app.ts(12,5): ${E}[31merror${E}[0m TS2322: Type 'string' is not assignable to type 'number'.`,
   '',
@@ -88,7 +88,7 @@ printf '  \\033[1mCPU\\033[0m[\\033[32m|||||||||||||||||\\033[0m                
 printf '  \\033[1mMem\\033[0m[\\033[32m|||||||||||||||||||||||||\\033[0m          3.21G/7.70G]   Load average: 0.42 0.38 0.31\\n'
 printf '  \\033[1mSwp\\033[0m[                                     0K/2.00G]   Uptime: 4 days, 02:11:09\\n\\n'
 printf '\\033[30;42m    PID USER      PRI  NI  VIRT   RES   SHR S CPU%% MEM%%   TIME+  Command                 \\033[0m\\n'
-printf '   1234 ann        20   0 1.2G  210M 48M S  12.0  2.6  1:02.33 node webtmux                \\n'
+printf '   1234 ann        20   0 1.2G  210M 48M S  12.0  2.6  1:02.33 node tmuxtogo                \\n'
 printf '   2345 ann        20   0  98M   12M  8M S   0.7  0.1  0:04.10 tmux -S /tmp/wt.sock      \\n'
 printf '   3456 root       20   0  12M    4M  3M S   0.0  0.0  0:00.02 sleep infinity            \\n'
 printf 'Just a sentence that reads like prose but sits on the alternate screen.\\n'
@@ -112,18 +112,18 @@ const snap = () => ev(() => {
   for (let y = 0; y < t.rows; y++) lines.push(b.getLine(b.viewportY + y)?.translateToString(true) ?? '');
   const screen = t.element.querySelector('.xterm-screen').getBoundingClientRect();
   const rowEls = [...t.element.querySelector('.xterm-rows').children];
-  const hidden = rowEls.map((el, y) => (el.classList.contains('wt-prose-hide') ? y : -1)).filter((y) => y >= 0);
+  const hidden = rowEls.map((el, y) => (el.classList.contains('ttg-prose-hide') ? y : -1)).filter((y) => y >= 0);
   const cw = t._core._renderService.dimensions.css.cell.width;
-  const layer = [...t.element.querySelectorAll('.wt-prose-row')].map((r) => ({
+  const layer = [...t.element.querySelectorAll('.ttg-prose-row')].map((r) => ({
     y: Number(r.dataset.row),
-    runs: [...r.querySelectorAll('.wt-prose-run')].map((s) => ({
+    runs: [...r.querySelectorAll('.ttg-prose-run')].map((s) => ({
       col: Number(s.dataset.col), end: Number(s.dataset.col) + Number(s.dataset.cells), anchor: s.dataset.anchor || 'left', x: Number(s.dataset.x),
       left: s.getBoundingClientRect().left - screen.left, right: s.getBoundingClientRect().right - screen.left,
       text: s.textContent, font: getComputedStyle(s).fontFamily,
     })),
-    cells: [...r.querySelectorAll('.wt-prose-cell')].map((c) => ({ col: Number(c.dataset.col), left: c.getBoundingClientRect().left - screen.left, text: c.textContent })),
+    cells: [...r.querySelectorAll('.ttg-prose-cell')].map((c) => ({ col: Number(c.dataset.col), left: c.getBoundingClientRect().left - screen.left, text: c.textContent })),
   }));
-  return { lines, hidden, layer, cw, cols: t.cols, rows: t.rows, state: u.prose?.state, anyHide: document.querySelectorAll('.wt-prose-hide').length, anyLayer: document.querySelectorAll('.wt-prose-row').length };
+  return { lines, hidden, layer, cw, cols: t.cols, rows: t.rows, state: u.prose?.state, anyHide: document.querySelectorAll('.ttg-prose-hide').length, anyLayer: document.querySelectorAll('.ttg-prose-row').length };
 });
 
 const rowOf = (s, re) => s.lines.findIndex((l) => re.test(l));
@@ -315,14 +315,14 @@ async function handlesSection() {
   const want = line.slice(0, endCol);
   const handles = () => ev(() => {
     const out = {};
-    for (const el of document.querySelectorAll('.wt-sel-handle')) {
+    for (const el of document.querySelectorAll('.ttg-sel-handle')) {
       if (el.style.display === 'none') continue;
       const r = el.getBoundingClientRect();
       out[el.dataset.which] = { x: r.left + r.width / 2, top: r.top, bar: parseFloat(el.style.getPropertyValue('--bar-top')), h: parseFloat(el.style.getPropertyValue('--bar-h')) };
     }
     return out;
   });
-  const highlight = (yy) => ev((yy) => [...document.querySelectorAll(`.wt-prose-row[data-row="${yy}"] .wt-prose-sel`)].map((d) => { const r = d.getBoundingClientRect(); return { l: r.left, r: r.right }; }), yy);
+  const highlight = (yy) => ev((yy) => [...document.querySelectorAll(`.ttg-prose-row[data-row="${yy}"] .ttg-prose-sel`)].map((d) => { const r = d.getBoundingClientRect(); return { l: r.left, r: r.right }; }), yy);
   const selectThe = () => ev((y) => { const t = window.splitManager.focusedUnit.terminal; t.focus(); t.select(0, t.buffer.active.viewportY + y, 3); }, y);
   const drag = async (from, toX) => {
     const gy = from.top + from.bar + from.h / 2;                        // on the bar: the row's middle
@@ -404,15 +404,15 @@ async function copyModeSection(y) {
   tmux("search-backward 'renderer setup'");
   // The cursor on the "r" of "renderer" on Claude's first line.
   const cur = await waitFor(async () => {
-    const box = await ev((y) => { const d = document.querySelector(`.wt-prose-row[data-row="${y}"] .wt-prose-cursor`); if (!d) return null; const r = d.getBoundingClientRect(); return { l: r.left, r: r.right, from: Number(d.dataset.from), text: d.textContent, bg: getComputedStyle(d).backgroundColor }; }, y);
+    const box = await ev((y) => { const d = document.querySelector(`.ttg-prose-row[data-row="${y}"] .ttg-prose-cursor`); if (!d) return null; const r = d.getBoundingClientRect(); return { l: r.left, r: r.right, from: Number(d.dataset.from), text: d.textContent, bg: getComputedStyle(d).backgroundColor }; }, y);
     return box && box.from === col ? box : null;
   }, 4000);
   const cr = await drawnChar(y, col);
   const s1 = await snap();
   check('copy mode: the cursor\'s row stays prose (no typing block while copy mode is on)', s1.hidden.includes(y) && !s1.state?.mono, JSON.stringify(s1.state));
   check('…the copy-mode cursor is drawn over the drawn letter (±1 px), xterm\'s hidden', !!cur && !!cr && Math.abs(cur.l - cr.x0) <= 1 && Math.abs(cur.r - cr.x1) <= 1
-    && await ev(() => { const c = document.querySelector('.wt-prose-hide .xterm-cursor'); return !c || getComputedStyle(c).opacity === '0'; }),
-    JSON.stringify({ cur, cr, col, dbg: await ev(() => { const t = window.splitManager.focusedUnit.terminal; const b = t.buffer.active; const c = document.querySelector('.xterm-cursor'); return { cls: c?.className, row: c && [...c.parentNode.parentNode.children].indexOf(c.parentNode), x: b.cursorX, y: b.cursorY, cur: window.splitManager.focusedUnit.prose._cursor, n: document.querySelectorAll('.wt-prose-cursor').length }; }) }));
+    && await ev(() => { const c = document.querySelector('.ttg-prose-hide .xterm-cursor'); return !c || getComputedStyle(c).opacity === '0'; }),
+    JSON.stringify({ cur, cr, col, dbg: await ev(() => { const t = window.splitManager.focusedUnit.terminal; const b = t.buffer.active; const c = document.querySelector('.xterm-cursor'); return { cls: c?.className, row: c && [...c.parentNode.parentNode.children].indexOf(c.parentNode), x: b.cursorX, y: b.cursorY, cur: window.splitManager.focusedUnit.prose._cursor, n: document.querySelectorAll('.ttg-prose-cursor').length }; }) }));
   // A selection from "renderer" over two words: tmux draws it as cell backgrounds, the layer
   // under the drawn letters.
   tmux('begin-selection');
@@ -421,7 +421,7 @@ async function copyModeSection(y) {
   const want = line.slice(col).match(/^\S+\s+\S+/)[0];
   const end = col + want.length;
   const bg = await waitFor(() => ev(([y, a, b]) => {
-    const ds = [...document.querySelectorAll(`.wt-prose-row[data-row="${y}"] .wt-prose-bg`)].map((d) => ({ from: Number(d.dataset.from), to: Number(d.dataset.to), l: d.getBoundingClientRect().left, r: d.getBoundingClientRect().right }));
+    const ds = [...document.querySelectorAll(`.ttg-prose-row[data-row="${y}"] .ttg-prose-bg`)].map((d) => ({ from: Number(d.dataset.from), to: Number(d.dataset.to), l: d.getBoundingClientRect().left, r: d.getBoundingClientRect().right }));
     const d = ds.find((x) => x.from === a && x.to >= b - 1);
     return d ? { d, ds } : null;
   }, [y, col, end]), 4000);
@@ -433,7 +433,7 @@ async function copyModeSection(y) {
   // Rectangle selection: monospace, gliding to the cells.
   await ev(() => { window.splitManager.focusedUnit.prose.lastGlide = null; });
   tmux('rectangle-toggle');
-  const g1 = await waitFor(() => ev(() => { const p = window.splitManager.focusedUnit.prose; return p.lastGlide ? { g: p.lastGlide, el: !!document.querySelector('.wt-prose-glide'), state: p.state } : null; }), 4000);
+  const g1 = await waitFor(() => ev(() => { const p = window.splitManager.focusedUnit.prose; return p.lastGlide ? { g: p.lastGlide, el: !!document.querySelector('.ttg-prose-glide'), state: p.state } : null; }), 4000);
   const s2 = await waitFor(async () => { const v = await snap(); return v.state?.mono && !v.state.gliding && v.anyLayer === 0 && v.anyHide === 0 ? v : null; }, 4000);
   const cy = g1?.g.sample?.y; const cc = g1?.g.sample?.col;
   check('rectangle selection: the letters glide from where they are drawn to their cells (sample letter more than a cell apart)',
@@ -443,7 +443,7 @@ async function copyModeSection(y) {
   await ev(() => { window.splitManager.focusedUnit.prose.lastGlide = null; });
   tmux('rectangle-toggle');
   const g2 = await waitFor(() => ev(() => window.splitManager.focusedUnit.prose.lastGlide), 4000);
-  const s3 = await waitFor(async () => { const v = await snap(); return v.hidden.includes(y) && !v.state?.mono && !(await ev(() => !!document.querySelector('.wt-prose-glide'))) ? v : null; }, 4000);
+  const s3 = await waitFor(async () => { const v = await snap(); return v.hidden.includes(y) && !v.state?.mono && !(await ev(() => !!document.querySelector('.ttg-prose-glide'))) ? v : null; }, 4000);
   check('rectangle off: prose again, the letters gliding back from their cells', !!g2 && g2.dir === 'fromCells' && !!s3 && Math.abs(g2.sample.from - g2.sample.col * s1.cw) <= 0.5,
     JSON.stringify({ g2, state: (await snap()).state }));
   // Reduced motion: instant both ways.
@@ -466,10 +466,10 @@ async function copyModeSection(y) {
 // its start, on its first cell.
 async function tableSection(ctx) {
   T("send-keys -t dev:editor 'clear; cat /src/test/fixtures/docker-usage.txt' Enter");
-  let s = await waitFor(async () => { const v = await snap(); return v && rowOf(v, /^webtmux-ssh-test/) >= 0 && v.anyLayer > 0 ? v : null; });
+  let s = await waitFor(async () => { const v = await snap(); return v && rowOf(v, /^tmuxtogo-ssh-test/) >= 0 && v.anyLayer > 0 ? v : null; });
   await sleep(500);
   s = await snap();
-  const h = rowOf(s, /^NAME {10}/); const last = rowOf(s, /^webtmux-ssh-test/);
+  const h = rowOf(s, /^NAME {10}/); const last = rowOf(s, /^tmuxtogo-ssh-test/);
   const bad = []; let n = 0;
   for (let y = h; y >= 0 && y <= last; y++) {
     const lr = s.layer.find((r) => r.y === y);
@@ -493,13 +493,13 @@ async function tableSection(ctx) {
 // on; the false positives stay plain; copying a line gives the same text with the marks on and off.
 async function markdownSection() {
   T("send-keys -t dev:editor 'clear; cat /src/test/fixtures/readme-raw.txt' Enter");
-  let s = await waitFor(async () => { const v = await snap(); return v && rowOf(v, /^webtmux --port 8090 --enable/) >= 0 && v.anyLayer > 0 ? v : null; });
+  let s = await waitFor(async () => { const v = await snap(); return v && rowOf(v, /^tmuxtogo --port 8090 --enable/) >= 0 && v.anyLayer > 0 ? v : null; });
   await sleep(500);
   s = await snap();
   const yRun = rowOf(s, /^Run `go build/); const yNote = rowOf(s, /^\*\*Note:\*\*/); const yPow = rowOf(s, /^- Powers of two/);
   const marks = () => ev(([a, b, c]) => {
     const t = window.splitManager.focusedUnit.terminal;
-    const of = (y) => [...document.querySelectorAll(`.wt-prose-row[data-row="${y}"] [data-mark]`)].map((m) => {
+    const of = (y) => [...document.querySelectorAll(`.ttg-prose-row[data-row="${y}"] [data-mark]`)].map((m) => {
       const cs = getComputedStyle(m);
       return { mark: m.dataset.mark, text: m.textContent, font: cs.fontFamily, weight: Number(cs.fontWeight), opacity: cs.opacity, bg: cs.backgroundColor };
     });
@@ -515,7 +515,7 @@ async function markdownSection() {
   const on = await marks();
   const code = on.run.filter((m) => m.mark === 'code');
   check('Markdown marks (on by default): `code` spans in the terminal font on a tint, their backticks dimmed',
-    yRun >= 0 && code.map((m) => m.text).join('|') === 'go build ./...|./webtmux --port 8090' && code.every((m) => m.font === on.termFont && m.bg !== 'rgba(0, 0, 0, 0)')
+    yRun >= 0 && code.map((m) => m.text).join('|') === 'go build ./...|./tmuxtogo --port 8090' && code.every((m) => m.font === on.termFont && m.bg !== 'rgba(0, 0, 0, 0)')
       && on.run.filter((m) => m.mark === 'tick').length === 4 && on.run.filter((m) => m.mark === 'tick').every((m) => m.opacity === '0.5'), JSON.stringify(on.run));
   const bold = on.note.find((m) => m.mark === 'bold');
   check('…**bold** drawn bold, its asterisks dimmed', !!bold && bold.text === 'Note:' && bold.weight >= 600 && on.note.filter((m) => m.mark === 'star').length === 2, JSON.stringify(on.note));
@@ -634,7 +634,7 @@ async function manifestSection(ctx) {
 }
 
 // ---- the phone preview (a native host's profile field proseText; prose-mode.js setHost) ----
-// A fake native host (window.webkit.messageHandlers.webtmuxHost, as verify-host-bridge.js), fresh
+// A fake native host (window.webkit.messageHandlers.tmuxToGoHost, as verify-host-bridge.js), fresh
 // storage: without the flag Monospace and the page's own Text setting hidden; with it Smart and
 // marks, state.prose 'on'; the touch fallbacks (selected rows and copy mode monospace); the field
 // gone, Off again.
@@ -645,9 +645,9 @@ async function phonePreviewSection(browser) {
   });
   await ctx.addInitScript(() => {
     window.__hostMsgs = [];
-    window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-    window.__webtmuxHostInit = { v: 1, profile: { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'] } };
-    try { localStorage.setItem('webtmux-prose-text', 'smart'); } catch (e) { /* a stored desktop choice: ignored under a host */ }
+    window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+    window.__tmuxToGoHostInit = { v: 1, profile: { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'] } };
+    try { localStorage.setItem('tmuxtogo-prose-text', 'smart'); } catch (e) { /* a stored desktop choice: ignored under a host */ }
   });
   const desk = page;
   page = await ctx.newPage();
@@ -674,20 +674,20 @@ async function phonePreviewSection(browser) {
     await sleep(300);
     check('hosted: the chord does not turn it on', (await ev(() => window.splitManager.proseText())) === 'mono');
 
-    await ev(() => window.webtmuxHost.setProfile({ ...window.webtmuxHost.getProfile(), proseText: true }));
+    await ev(() => window.tmuxToGoHost.setProfile({ ...window.tmuxToGoHost.getProfile(), proseText: true }));
     s = await waitFor(async () => { const v = await snap(); return v && v.anyLayer > 0 ? v : null; });
     check('hosted, proseText: Smart on and the layer draws rows', !!s && (await ev(() => window.splitManager.proseText())) === 'smart', JSON.stringify(s?.state));
     check('hosted, proseText: Markdown marks on with it', (await ev(async () => (await import('/js/prose-mode.js')).proseMode.md())) === true);
     const on = await waitFor(async () => ((await lastState())?.prose === 'on' ? true : null), 3000);
     check("hosted, proseText: state.prose 'on' reaches the host", !!on);
-    check('hosted, proseText: the profile echo says so', (await ev(() => window.webtmuxHost.getProfile().proseText)) === true);
+    check('hosted, proseText: the profile echo says so', (await ev(() => window.tmuxToGoHost.getProfile().proseText)) === true);
 
     // A native host's selection and copy mode stay prose, as on the desktop (item 301: the touch
     // paths map the finger through the layer; phoneTouchSection drives them with real touches).
     s = await snap();
     const y = s.layer.map((r) => r.y).find((r) => /I read the renderer/.test(s.lines[r]));
     await ev((y) => { const t = window.splitManager.focusedUnit.terminal; t.select(2, t.buffer.active.viewportY + y, 10); }, y);
-    s = await waitFor(async () => { const v = await snap(); const n = await ev((y) => document.querySelectorAll(`.wt-prose-row[data-row="${y}"] .wt-prose-sel`).length, y); return v && n === 1 ? v : null; }, 3000);
+    s = await waitFor(async () => { const v = await snap(); const n = await ev((y) => document.querySelectorAll(`.ttg-prose-row[data-row="${y}"] .ttg-prose-sel`).length, y); return v && n === 1 ? v : null; }, 3000);
     check('hosted: a selected row stays prose, the highlight drawn by the layer', !!s && s.hidden.includes(y), `row ${y}`);
     await ev(() => window.splitManager.focusedUnit.terminal.clearSelection());
     await ev(() => { const u = window.splitManager.focusedUnit; u.inCopyMode = true; });
@@ -696,7 +696,7 @@ async function phonePreviewSection(browser) {
     check('hosted: copy mode stays prose', s.anyLayer > 0 && s.hidden.includes(y) && !s.state?.mono, JSON.stringify(s.state));
     await leaveCopy();
 
-    await ev(() => { const p = window.webtmuxHost.getProfile(); delete p.proseText; window.webtmuxHost.setProfile(p); });
+    await ev(() => { const p = window.tmuxToGoHost.getProfile(); delete p.proseText; window.tmuxToGoHost.setProfile(p); });
     s = await waitFor(async () => { const v = await snap(); return v && v.anyLayer === 0 && v.anyHide === 0 ? v : null; }, 3000);
     check('hosted, the field gone: Monospace again, nothing drawn', !!s && (await ev(() => window.splitManager.proseText())) === 'mono');
     const off = await waitFor(async () => ((await lastState())?.prose === 'off' ? true : null), 3000);
@@ -721,8 +721,8 @@ async function phoneTouchSection(browser) {
   });
   await ctx.addInitScript(() => {
     window.__hostMsgs = [];
-    window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-    window.__webtmuxHostInit = { v: 1, profile: { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], proseText: true } };
+    window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+    window.__tmuxToGoHostInit = { v: 1, profile: { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], proseText: true } };
   });
   const desk = page;
   page = await ctx.newPage();
@@ -758,7 +758,7 @@ async function phoneTouchSection(browser) {
     const sel = () => ev(() => window.splitManager.focusedUnit.terminal.getSelection());
     const handles = () => ev(() => {
       const out = {};
-      for (const el of document.querySelectorAll('.wt-sel-handle')) {
+      for (const el of document.querySelectorAll('.ttg-sel-handle')) {
         if (el.style.display === 'none') continue;
         const r = el.getBoundingClientRect();
         out[el.dataset.which] = r.left + r.width / 2;
@@ -778,7 +778,7 @@ async function phoneTouchSection(browser) {
       JSON.stringify({ h, want: [first.x0, last.x1] }));
     await shot('prose-phone-touch-select');
     await leaveCopy();
-    await ev(() => document.querySelector('.wt-touch-bubble')?.remove());
+    await ev(() => document.querySelector('.ttg-touch-bubble')?.remove());
     await sleep(900);
 
     // Hold on "target", then drag to just inside the right edge of the drawn "omega". Moving
@@ -795,7 +795,7 @@ async function phoneTouchSection(browser) {
     await sleep(700);
     check('phone: the drag extends to the word under the finger: "target omega"', (await sel()) === 'target omega', JSON.stringify(await sel()));
     await leaveCopy();
-    await ev(() => document.querySelector('.wt-touch-bubble')?.remove());
+    await ev(() => document.querySelector('.ttg-touch-bubble')?.remove());
     await sleep(900);
 
     // A tap in tmux copy mode selects (tmux's own selection) the word at the tapped character.
@@ -893,7 +893,7 @@ async function main() {
   // line is one chain from column 2 (rule 2).
   check('the ⎿ line: runs after 2-space gaps that line up with nothing flow — one chain from column 2', JSON.stringify(tool?.runs.map((r) => r.col)) === JSON.stringify([2]) && !hook, JSON.stringify(tool?.runs.map((r) => [r.col, r.text])));
   const boldInfo = await ev(() => {
-    const sp = [...document.querySelectorAll('.wt-prose-run span')].find((x) => x.textContent === 'Bash');
+    const sp = [...document.querySelectorAll('.ttg-prose-run span')].find((x) => x.textContent === 'Bash');
     return sp && { weight: getComputedStyle(sp).fontWeight, css: sp.style.cssText };
   });
   check('bold text (\\e[1m) is drawn bold in the system font', !!boldInfo && Number(boldInfo.weight) >= 600, JSON.stringify(boldInfo));
@@ -940,7 +940,7 @@ async function main() {
     const hl = await ev((y) => {
       const t = window.splitManager.focusedUnit.terminal;
       const sr = t.element.querySelector('.xterm-screen').getBoundingClientRect();
-      const box = [...document.querySelectorAll(`.wt-prose-row[data-row="${y}"] .wt-prose-sel`)].map((d) => { const r = d.getBoundingClientRect(); return { l: r.left, r: r.right, bg: getComputedStyle(d).backgroundColor }; });
+      const box = [...document.querySelectorAll(`.ttg-prose-row[data-row="${y}"] .ttg-prose-sel`)].map((d) => { const r = d.getBoundingClientRect(); return { l: r.left, r: r.right, bg: getComputedStyle(d).backgroundColor }; });
       const xs = [...t.element.querySelectorAll('.xterm-selection div')].map((d) => getComputedStyle(d).backgroundColor);
       return { box, clip: t.element.querySelector('.xterm-selection')?.style.clipPath || '', xs, text: t.getSelection(), left: sr.left, pos: t.getSelectionPosition() };
     }, y);
@@ -960,7 +960,7 @@ async function main() {
     check('copying a prose line gives exactly the terminal text', sel.text.trimEnd() === sel.line.trimEnd(), JSON.stringify(sel.text.slice(0, 60)));
     await shot('prose-selection-smart');
     await ev(() => window.splitManager.focusedUnit.terminal.clearSelection());
-    s = await waitFor(async () => { const v = await snap(); const d = await ev((y) => document.querySelectorAll(`.wt-prose-row[data-row="${y}"] .wt-prose-sel`).length, y); return v.hidden.includes(y) && d === 0 ? v : null; }, 3000);
+    s = await waitFor(async () => { const v = await snap(); const d = await ev((y) => document.querySelectorAll(`.ttg-prose-row[data-row="${y}"] .ttg-prose-sel`).length, y); return v.hidden.includes(y) && d === 0 ? v : null; }, 3000);
     check('clearing the selection removes the highlight; the row stays prose', !!s);
   }
   await sideBySide(ctx, monoShot, smartShot, 'prose-compare-inline');
@@ -1038,7 +1038,7 @@ async function main() {
     const smartC = await shot('prose-claude-smart');
     await page.keyboard.press('Control+Alt+Shift+KeyT');
     await sleep(400);
-    const dbgText = await ev(() => document.querySelector('.wt-prose-debug')?.textContent || '');
+    const dbgText = await ev(() => document.querySelector('.ttg-prose-debug')?.textContent || '');
     check('⌃⌥⇧T shows the debug readout: the program, the flags and why per row', /program: claude/.test(dbgText) && /alternate screen yes/.test(dbgText) && /drawing/.test(dbgText), dbgText.slice(0, 200));
     await shot('prose-claude-debug');
     await page.keyboard.press('Control+Alt+Shift+KeyT');
@@ -1105,7 +1105,7 @@ async function main() {
     check('…no cell of the list is monospace at its cell (besides markers that did not fit): the quoted ─ and │ flow inline', monoCells.length === 0, JSON.stringify(monoCells));
     const quoted = lr(n1 + 1);
     const qRun = quoted?.runs[0];
-    const qSpans = await ev((y) => [...document.querySelectorAll(`.wt-prose-row[data-row="${y}"] .wt-prose-run span`)].filter((x) => /^[─│]$/.test(x.textContent)).map((x) => getComputedStyle(x).fontFamily), n1 + 1);
+    const qSpans = await ev((y) => [...document.querySelectorAll(`.ttg-prose-row[data-row="${y}"] .ttg-prose-run span`)].filter((x) => /^[─│]$/.test(x.textContent)).map((x) => getComputedStyle(x).fontFamily), n1 + 1);
     check('…the line quoting ─ and │ is ONE run from column 5 (no hole), with ─ and │ in its text, drawn in the terminal font',
       quoted?.runs.length === 1 && qRun.col === 5 && qRun.text.includes('the ─ stretches') && qRun.text.includes('like │ text │,') && qSpans.length === 3 && qSpans.every((f) => !/system-ui/.test(f)),
       JSON.stringify({ runs: quoted?.runs.map((r) => [r.col, r.text.slice(0, 30)]), qSpans }));
@@ -1125,7 +1125,7 @@ async function main() {
     check('diagram: the four │ borders are monospace on their cells; the ───▶ arrow is drawn in the flow in the terminal font',
       bars.length === 4 && bars.every((c) => Math.abs(c.left - c.col * s.cw) <= 1) && !!lr(rSrv)?.runs.some((r) => r.text.includes('▶')), JSON.stringify({ bars: bars.map((c) => c.col), runs: lr(rSrv)?.runs.map((r) => r.text) }));
     // A flow position is the end of the run before it (on its cell) plus its gap in friendly spaces.
-    const fsp = await ev(() => { const c = document.createElement('canvas').getContext('2d'); const t = window.splitManager.focusedUnit.terminal; c.font = `${t.options.fontWeight || 'normal'} ${t.options.fontSize}px ${getComputedStyle(t.element.querySelector('.wt-prose')).fontFamily}`; return c.measureText(' ').width; });
+    const fsp = await ev(() => { const c = document.createElement('canvas').getContext('2d'); const t = window.splitManager.focusedUnit.terminal; c.font = `${t.options.fontWeight || 'normal'} ${t.options.fontSize}px ${getComputedStyle(t.element.querySelector('.ttg-prose')).fontFamily}`; return c.measureText(' ').width; });
     const srv = lab(rSrv, 'server');
     check('…"server" starts one friendly space after the │ at column 0', !!srv && Math.abs(srv.left - (1 * s.cw + fsp)) <= 1, JSON.stringify({ left: srv?.left, expect: s.cw + fsp }));
     for (const name of ['resources', 'js', 'prose-layer.js', 'index.html', 'README.md']) {
@@ -1174,7 +1174,7 @@ async function main() {
       const t = window.splitManager.focusedUnit.terminal;
       const find = (sel, text) => [...t.element.querySelectorAll(sel)].find((x) => x.children.length === 0 && x.textContent.includes(text));
       return samples.map((text) => {
-        const xs = find('.xterm-rows span', text); const ls = find('.wt-prose-run span', text);
+        const xs = find('.xterm-rows span', text); const ls = find('.ttg-prose-run span', text);
         return { text, xterm: xs && getComputedStyle(xs).color, bg: xs && getComputedStyle(xs).backgroundColor, layer: ls && getComputedStyle(ls).color };
       });
     }, SAMPLES);
@@ -1196,7 +1196,7 @@ async function main() {
           const t = window.splitManager.focusedUnit.terminal;
           // The layer's box covering the text: its own stretch of background, or a wider one when
           // xterm draws one over the whole row (a mark's band, a decoration).
-          const all = [...document.querySelectorAll(`.wt-prose-row[data-row="${y}"] .wt-prose-bg`)];
+          const all = [...document.querySelectorAll(`.ttg-prose-row[data-row="${y}"] .ttg-prose-bg`)];
           const n = text.length;
           const d = all.find((x) => Number(x.dataset.from) <= c0 && Number(x.dataset.to) >= c0 + n);
           const xs = [...t.element.querySelectorAll('.xterm-rows span')].find((x) => x.children.length === 0 && x.textContent.includes(text));
@@ -1246,7 +1246,7 @@ async function main() {
     const ly = lv ? rowOf(lv, /^Read the notes/) : -1;
     const lc = ly >= 0 ? lv.lines[ly].indexOf('every detail') + 3 : -1;
     const cl = ly >= 0 ? await drawnChar(ly, lc) : null;
-    const under = () => ev((y) => [...document.querySelectorAll(`.wt-prose-row[data-row="${y}"] .wt-prose-run span`)]
+    const under = () => ev((y) => [...document.querySelectorAll(`.ttg-prose-row[data-row="${y}"] .ttg-prose-run span`)]
       .filter((x) => /underline/.test(getComputedStyle(x).textDecorationLine)).map((x) => x.textContent).join(''), ly);
     const before = ly >= 0 ? await under() : null;
     if (cl) { await page.mouse.move(cl.x0 - 3, cl.y); await page.mouse.move((cl.x0 + cl.x1) / 2, cl.y, { steps: 3 }); }
@@ -1286,10 +1286,10 @@ async function main() {
   check("…the readout says 'typing block'", JSON.stringify(dbgT) === '["typing block"]', JSON.stringify(dbgT));
 
   // ---- Off from the Tools tray: nothing left ----
-  await page.evaluate(() => { const tb = document.querySelector('webtmux-toolbar'); tb.toolsOpen = true; });
+  await page.evaluate(() => { const tb = document.querySelector('tmuxtogo-toolbar'); tb.toolsOpen = true; });
   await sleep(300);
   const clicked = await page.evaluate(() => {
-    const b = document.querySelector('webtmux-toolbar').renderRoot.querySelector('[data-tool="tools.proseText"]');
+    const b = document.querySelector('tmuxtogo-toolbar').renderRoot.querySelector('[data-tool="tools.proseText"]');
     if (!b) return null;
     const on = b.classList.contains('on');
     b.click();
@@ -1298,17 +1298,17 @@ async function main() {
   const sOff = await snap();   // at once, before any frame
   check('the Tools tray has the Aa switch, shown on while Smart', clicked?.on === true, JSON.stringify(clicked));
   check('Off restores xterm glyphs at once: no layer rows, no hidden rows', sOff.anyLayer === 0 && sOff.anyHide === 0, `layer ${sOff.anyLayer} hidden ${sOff.anyHide}`);
-  await page.evaluate(() => { document.querySelector('webtmux-toolbar').toolsOpen = false; });
+  await page.evaluate(() => { document.querySelector('tmuxtogo-toolbar').toolsOpen = false; });
 
   // ---- the 🖱 menu rows ----
-  await page.evaluate(() => { const tb = document.querySelector('webtmux-toolbar'); tb.toolsOpen = true; tb.mouseMenuOpen = true; });
+  await page.evaluate(() => { const tb = document.querySelector('tmuxtogo-toolbar'); tb.toolsOpen = true; tb.mouseMenuOpen = true; });
   await sleep(300);
-  const menuRows = await page.evaluate(() => [...document.querySelector('webtmux-toolbar').renderRoot.querySelectorAll('.mouse-menu [data-smart-text]')].map((b) => b.getAttribute('aria-pressed')));
+  const menuRows = await page.evaluate(() => [...document.querySelector('tmuxtogo-toolbar').renderRoot.querySelectorAll('.mouse-menu [data-smart-text]')].map((b) => b.getAttribute('aria-pressed')));
   check('the 🖱 menu offers the one Prose text switch (off)', JSON.stringify(menuRows) === '["false"]', JSON.stringify(menuRows));
-  await page.evaluate(() => document.querySelector('webtmux-toolbar').renderRoot.querySelector('.mouse-menu [data-smart-text]').click());
+  await page.evaluate(() => document.querySelector('tmuxtogo-toolbar').renderRoot.querySelector('.mouse-menu [data-smart-text]').click());
   await sleep(300);
   check('…and picking Smart there turns it on', (await ev(() => window.splitManager.proseText())) === 'smart');
-  await page.evaluate(() => { const tb = document.querySelector('webtmux-toolbar'); tb.mouseMenuOpen = false; tb.toolsOpen = false; });
+  await page.evaluate(() => { const tb = document.querySelector('tmuxtogo-toolbar'); tb.mouseMenuOpen = false; tb.toolsOpen = false; });
 
   // ---- the URL flag ----
   await page.goto(URL + '?prose=0');

@@ -32,7 +32,7 @@ import (
 	"encoding/json"
 	"log"
 
-	"webtmux/pkg/tmux"
+	"tmuxtogo/pkg/tmux"
 )
 
 // BufferController is what a TmuxController offers for the shared clips.

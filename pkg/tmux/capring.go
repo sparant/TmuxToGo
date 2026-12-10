@@ -6,8 +6,8 @@ package tmux
 // State, shared through tmux like the clipboard ring's and read in the same command
 // list (ringOptionsArgs), so it rides Layout.Ring:
 //
-//	@wt_cap_size  the limit N (default CapRingDefaultSize, clamped to CapRingMin..Max)
-//	@wt_cap_pins  the pinned captures' buffer names, comma separated (a capture name
+//	@ttg_cap_size  the limit N (default CapRingDefaultSize, clamped to CapRingMin..Max)
+//	@ttg_cap_pins  the pinned captures' buffer names, comma separated (a capture name
 //	              never holds a comma)
 //
 // Which capture drops is decided by the last-used order the pages already keep (the
@@ -30,8 +30,8 @@ const (
 	CapRingMinSize     = 1
 	CapRingMaxSize     = 50
 
-	capSizeOption = "@wt_cap_size"
-	capPinsOption = "@wt_cap_pins"
+	capSizeOption = "@ttg_cap_size"
+	capPinsOption = "@ttg_cap_pins"
 )
 
 func clampCapSize(n int) int {
@@ -132,7 +132,7 @@ func CaptureDrops(caps []capInfo, pinned map[string]bool, limit int, recency map
 
 // windowRecency reads the last-used order the pages record: the `recent` section of
 // the state blob this connection reads (its view profile's, then the seed's, then
-// @wt_state; stateReadOrder), as window id -> sequence. Entries that are not window
+// @ttg_state; stateReadOrder), as window id -> sequence. Entries that are not window
 // ids (a mark's, a capture view's) are left out.
 func (c *Controller) windowRecency() map[string]int64 {
 	out := map[string]int64{}

@@ -34,13 +34,13 @@ func twoSessionServer() *fakeServer {
 		},
 		windows: []map[string]string{
 			{"window_id": "@0", "window_index": "0", "window_active": "1",
-				"window_name": "shell", "@wt_working": "1",
+				"window_name": "shell", "@ttg_working": "1",
 				"session_id": "$0", "session_name": "dev"},
 			{"window_id": "@1", "window_index": "1", "window_active": "0",
-				"window_name": "build", "@wt_working": "",
+				"window_name": "build", "@ttg_working": "",
 				"session_id": "$0", "session_name": "dev"},
 			{"window_id": "@2", "window_index": "0", "window_active": "1",
-				"window_name": "other", "@wt_working": "",
+				"window_name": "other", "@ttg_working": "",
 				"session_id": "$1", "session_name": "dev-2"},
 		},
 		panes: []map[string]string{
@@ -114,7 +114,7 @@ func TestDestructiveOpsTargetExactly(t *testing.T) {
 			"swap-window", []string{"swap-window", "-s", "=dev:0", "-t", "=dev:1"}},
 
 		// -P -F rides along so the new window's id comes back: it is what the
-		// session's new-window command (@wt_newcmd) has to be aimed at.
+		// session's new-window command (@ttg_newcmd) has to be aimed at.
 		{"new-window",
 			func(c *Controller) error { return c.NewWindow("dev", 0) },
 			"new-window", []string{"new-window", "-t", "=dev", "-P", "-F", "#{window_id}"}},
@@ -263,7 +263,7 @@ func TestStartRefusesALeadingDashSessionName(t *testing.T) {
 }
 
 // With no tmux server on the socket, Start must not bootstrap one: new-session
-// would start a server inside webtmux's own process tree (a container, in the
+// would start a server inside tmuxtogo's own process tree (a container, in the
 // host-socket deployment) and hijack the host's socket path, so every later host
 // `tmux new-window` spawns its shell inside the container.
 func TestStartRefusesToStartATmuxServer(t *testing.T) {

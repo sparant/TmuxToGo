@@ -1,12 +1,12 @@
 # Merges files/hooks.json into ~/.claude/settings.json with jq: our groups (those
-# mentioning @wt_working) are replaced in place, everything else is kept as it was,
+# mentioning @ttg_working) are replaced in place, everything else is kept as it was,
 # key order included. An unparsable file is left alone (exit 1).
-# WT_INT_DRYRUN=1 prints a unified diff and changes nothing.
+# TTG_INT_DRYRUN=1 prints a unified diff and changes nothing.
 set -eu
 f="$HOME/.claude/settings.json"
-dry="${WT_INT_DRYRUN:-0}"
+dry="${TTG_INT_DRYRUN:-0}"
 tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
-[ -f "$WT_INT_SRC/hooks.json" ] || { echo "payload hooks.json is missing from $WT_INT_SRC" >&2; exit 1; }
+[ -f "$TTG_INT_SRC/hooks.json" ] || { echo "payload hooks.json is missing from $TTG_INT_SRC" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || { echo "jq is not installed" >&2; exit 1; }
 
 if [ -s "$f" ]; then
@@ -17,8 +17,8 @@ else
   echo '{}' > "$tmp.empty"; src="$tmp.empty"
 fi
 
-jq --slurpfile new "$WT_INT_SRC/hooks.json" '
-  def isours: ((.hooks // []) | map(.command // "") | any(contains("@wt_working")));
+jq --slurpfile new "$TTG_INT_SRC/hooks.json" '
+  def isours: ((.hooks // []) | map(.command // "") | any(contains("@ttg_working")));
   def put($new): (. // []) as $a
     | ([range(0; $a|length) | select($a[.] | isours)] | first) as $i
     | if $i == null then $a + $new
@@ -36,8 +36,8 @@ if [ "$dry" = 1 ]; then
   else diff -u -L /dev/null -L "$f (new)" /dev/null "$tmp" || true; fi
   exit 0
 fi
-mkdir -p "$(dirname "$f")" "$WT_INT_BACKUP"
-if [ -f "$f" ]; then cp -p "$f" "$WT_INT_BACKUP/settings.json"; fi
+mkdir -p "$(dirname "$f")" "$TTG_INT_BACKUP"
+if [ -f "$f" ]; then cp -p "$f" "$TTG_INT_BACKUP/settings.json"; fi
 if [ -L "$f" ]; then cat "$tmp" > "$f"   # a symlinked settings file keeps pointing where it did
-else cp -p "$f" "$f.webtmux-new" 2>/dev/null || :; cat "$tmp" > "$f.webtmux-new" && mv "$f.webtmux-new" "$f"; fi   # keeps the file's mode
+else cp -p "$f" "$f.tmuxtogo-new" 2>/dev/null || :; cat "$tmp" > "$f.tmuxtogo-new" && mv "$f.tmuxtogo-new" "$f"; fi   # keeps the file's mode
 echo "updated $f"

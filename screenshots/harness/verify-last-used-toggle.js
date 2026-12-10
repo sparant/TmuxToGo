@@ -61,8 +61,8 @@ const SETTLE = 1700;
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 async function swapRoute(ctx, glob, from, to) {
@@ -177,9 +177,9 @@ async function session(browser, { hosted }) {
   }
   async function toggleHost() {
     const s = ++seq;
-    const ok = await page.evaluate((a) => window.webtmuxHost.command('lastUsedStep', a), { back: 1, seq: s });
+    const ok = await page.evaluate((a) => window.tmuxToGoHost.command('lastUsedStep', a), { back: 1, seq: s });
     await sleep(WINDOW);
-    await page.evaluate((a) => window.webtmuxHost.command('lastUsedStep', a), { commit: true, seq: s });
+    await page.evaluate((a) => window.tmuxToGoHost.command('lastUsedStep', a), { commit: true, seq: s });
     return ok;
   }
   const TOGGLES = { chord: toggleChord, host: toggleHost };
@@ -214,7 +214,7 @@ async function session(browser, { hosted }) {
   async function sidebarOpen(on) {
     await page.evaluate(([h, v]) => {
       const sb = window.splitManager.sidebar;
-      if (h) window.webtmuxHost.command('setSidebar', { open: v });
+      if (h) window.tmuxToGoHost.command('setSidebar', { open: v });
       else if (sb.collapsed === v) sb.toggleCollapsed();
     }, [hosted, on]);
     await sleep(500);
@@ -232,7 +232,7 @@ async function session(browser, { hosted }) {
     return ok;
   }
   async function viaExpose(b, { hover = null } = {}) {
-    await page.evaluate((h) => { if (h) window.webtmuxHost.command('setExpose', true); else window.splitManager.expose.openOverlay(); }, hosted);
+    await page.evaluate((h) => { if (h) window.tmuxToGoHost.command('setExpose', true); else window.splitManager.expose.openOverlay(); }, hosted);
     await page.waitForFunction((id) => !!window.splitManager.expose?.renderRoot?.querySelector(`.tile[data-window="${id}"]`), b, { timeout: 5000 }).catch(() => {});
     await sleep(600);
     if (hover) {
@@ -308,7 +308,7 @@ async function session(browser, { hosted }) {
   async function flickLanded(from) {
     const t0 = Date.now();
     while (Date.now() - t0 < 6000) {
-      const r = await page.evaluate(() => ({ strip: !!document.querySelector('.wt-feed'), id: window.splitManager.focusedItem()?.id || '' }));
+      const r = await page.evaluate(() => ({ strip: !!document.querySelector('.ttg-feed'), id: window.splitManager.focusedItem()?.id || '' }));
       if (!r.strip && r.id && r.id !== from) return r.id;
       await sleep(100);
     }
@@ -325,9 +325,9 @@ async function session(browser, { hosted }) {
     }
     return true;
   }
-  const viaArrows = (dir = 'next') => page.evaluate((d) => window.webtmuxHost.command('windowSwipe', { dir: d }), dir);
+  const viaArrows = (dir = 'next') => page.evaluate((d) => window.tmuxToGoHost.command('windowSwipe', { dir: d }), dir);
   async function viaLastUsedTile(b) {
-    await page.evaluate(() => window.webtmuxHost.command('setLastUsed', true));
+    await page.evaluate(() => window.tmuxToGoHost.command('setLastUsed', true));
     await page.waitForFunction((id) => !!window.splitManager.lastUsedPanel?.shadowRoot?.querySelector(`.ptile[data-window="${id}"]`), b, { timeout: 5000 }).catch(() => {});
     await sleep(700);
     return hit(await center(`.ptile[data-window="${b}"]`, 'lastUsed'));
@@ -335,17 +335,17 @@ async function session(browser, { hosted }) {
   // The host's step picker: flip, step to the third (index 2), commit.
   async function viaStepPicker() {
     const s = ++seq;
-    await page.evaluate((a) => window.webtmuxHost.command('lastUsedStep', a), { back: 1, seq: s });
+    await page.evaluate((a) => window.tmuxToGoHost.command('lastUsedStep', a), { back: 1, seq: s });
     await sleep(300);
-    await page.evaluate((a) => window.webtmuxHost.command('lastUsedStep', a), { back: 2, seq: s });
+    await page.evaluate((a) => window.tmuxToGoHost.command('lastUsedStep', a), { back: 2, seq: s });
     await sleep(WINDOW);
-    await page.evaluate((a) => window.webtmuxHost.command('lastUsedStep', a), { commit: true, seq: s });
+    await page.evaluate((a) => window.tmuxToGoHost.command('lastUsedStep', a), { commit: true, seq: s });
     return true;
   }
   async function reconnectAll() {
     await page.evaluate(() => { for (const u of window.splitManager.units) u.ws?.close(); });
     await sleep(400);
-    await page.evaluate((h) => { if (h) window.webtmuxHost.command('reconnect'); else window.splitManager.reconnectAll?.(); }, hosted);
+    await page.evaluate((h) => { if (h) window.tmuxToGoHost.command('reconnect'); else window.splitManager.reconnectAll?.(); }, hosted);
     await page.waitForFunction(() => window.splitManager.units.every((u) => u.ws && u.ws.readyState === 1), null, { timeout: 30000 }).catch(() => {});
     await sleep(2500);
   }

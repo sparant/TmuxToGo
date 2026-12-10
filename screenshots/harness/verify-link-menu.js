@@ -8,7 +8,7 @@
 //   2. the spinner opens a menu instead of only reporting through a tooltip
 //   3. the menu's connection row agrees with the spinner's own state
 //   4. the settings row is drawn from what tmux ACTUALLY reports — unticked, and
-//      saying the bar was hidden by webtmux rather than merely "hidden"
+//      saying the bar was hidden by tmuxtogo rather than merely "hidden"
 //   5. clicking it turns the status line back on in tmux, ticks the row, and
 //      records the choice so the next attach leaves it alone
 //   6. clicking it again hides it, and the RESTORED value is the one that was
@@ -43,7 +43,7 @@ function tmuxOpt(name) {
 }
 
 const toolbar = (fn, arg) => page.evaluate(([f, a]) => {
-  const el = document.querySelector('webtmux-toolbar');
+  const el = document.querySelector('tmuxtogo-toolbar');
   return eval(f)(el, el.shadowRoot, a);
 }, [fn.toString(), arg]);
 
@@ -69,7 +69,7 @@ const menuState = () => toolbar((el, rr) => {
 // silently truncates the row it was taken to show.
 async function shotMenu(name) {
   const box = await page.evaluate(() => {
-    const r = document.querySelector('webtmux-toolbar').shadowRoot
+    const r = document.querySelector('tmuxtogo-toolbar').shadowRoot
       .querySelector('.link-menu').getBoundingClientRect();
     return { x: Math.round(r.x) - 4, y: Math.round(r.y) - 4,
       width: Math.round(r.width) + 8, height: Math.round(r.height) + 8 };
@@ -78,9 +78,9 @@ async function shotMenu(name) {
 }
 
 const clickSpin = () => page.evaluate(() =>
-  document.querySelector('webtmux-toolbar').shadowRoot.querySelector('.spin').click());
+  document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelector('.spin').click());
 const clickRow = () => page.evaluate(() =>
-  document.querySelector('webtmux-toolbar').shadowRoot
+  document.querySelector('tmuxtogo-toolbar').shadowRoot
     .querySelector('.link-menu .mitem').click());
 
 // How tall tmux's window is. This is the change a person actually sees, and it has
@@ -108,7 +108,7 @@ async function main() {
   page = await ctx.newPage();
   page.on('console', (m) => { if (m.type() === 'error') console.log('  [console]', m.text()); });
   await page.goto(URL);
-  await page.waitForSelector('webtmux-toolbar');
+  await page.waitForSelector('tmuxtogo-toolbar');
   await sleep(3500);
 
   // 1. The default, asked of tmux.
@@ -116,9 +116,9 @@ async function main() {
   check('attaching hides tmux\'s status line', statusAfterAttach === 'off',
     `tmux says status=${statusAfterAttach}`);
   check('and remembers what it hid, so it can be put back',
-    tmuxOpt('@wt_status_saved') === 'on', `saved=${tmuxOpt('@wt_status_saved')}`);
+    tmuxOpt('@ttg_status_saved') === 'on', `saved=${tmuxOpt('@ttg_status_saved')}`);
   check('without recording it as the user\'s choice',
-    tmuxOpt('@wt_status_show') === '', `chosen=${tmuxOpt('@wt_status_show')}`);
+    tmuxOpt('@ttg_status_show') === '', `chosen=${tmuxOpt('@ttg_status_show')}`);
   const rowsHidden = winHeight();
 
   // 2/3/4. The menu.
@@ -134,7 +134,7 @@ async function main() {
       && open.settings.chosen === false, JSON.stringify(open.settings));
   check('so the checkbox is unticked', open.ticked === false && open.pressed === 'false');
   check('and it says WHO hid it, not merely that it is hidden',
-    /Hidden by webtmux/.test(open.hint || ''), (open.hint || '').slice(0, 90));
+    /Hidden by tmuxtogo/.test(open.hint || ''), (open.hint || '').slice(0, 90));
   await shotMenu('hidden');
 
   // 5. Turn it on.
@@ -147,7 +147,7 @@ async function main() {
     && on.pressed === 'true' && on.settings && on.settings.on === true,
     JSON.stringify(on.settings));
   check('and the choice is recorded, so the next attach leaves it alone',
-    tmuxOpt('@wt_status_show') === '1', `chosen=${tmuxOpt('@wt_status_show')}`);
+    tmuxOpt('@ttg_status_show') === '1', `chosen=${tmuxOpt('@ttg_status_show')}`);
   const rowsShown = winHeight();
   check('and tmux takes the row back from the window', rowsShown === rowsHidden - 1,
     `window was ${rowsHidden} rows with the bar hidden, ${rowsShown} with it shown`);
@@ -160,12 +160,12 @@ async function main() {
   check('clicking again hides it', tmuxOpt('status') === 'off' && off.ticked === false,
     `tmux=${tmuxOpt('status')} ticked=${off.ticked}`);
   check('and the saved value is still the one to restore',
-    tmuxOpt('@wt_status_saved') === 'on', `saved=${tmuxOpt('@wt_status_saved')}`);
+    tmuxOpt('@ttg_status_saved') === 'on', `saved=${tmuxOpt('@ttg_status_saved')}`);
   check('the row now speaks as a decision, not a default',
-    !/Hidden by webtmux/.test(off.hint || ''), (off.hint || '').slice(0, 90));
+    !/Hidden by tmuxtogo/.test(off.hint || ''), (off.hint || '').slice(0, 90));
 
   // The backdrop closes it, like every other menu on this bar.
-  await page.evaluate(() => document.querySelector('webtmux-toolbar').shadowRoot
+  await page.evaluate(() => document.querySelector('tmuxtogo-toolbar').shadowRoot
     .querySelector('.label-backdrop').click());
   await sleep(400);
   check('the backdrop closes the menu', (await menuState()).open === false);

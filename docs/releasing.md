@@ -7,9 +7,9 @@ Cutting a release (maintainers).
 Tag first, then build **the tag** — not the checkout:
 
 ```bash
-git tag -a v0.1.1 -m "webtmux v0.1.1"
+git tag -a v0.1.1 -m "tmuxtogo v0.1.1"
 make release-from-commit REF=v0.1.1
-./builds/webtmux-linux-amd64 --version    # must say v0.1.1 exactly
+./builds/tmuxtogo-linux-amd64 --version    # must say v0.1.1 exactly
 ```
 
 `release-from-commit` compiles a `git archive` of the ref in the pinned
@@ -30,10 +30,10 @@ Two rules the launcher depends on:
 
 - **Upload `SHA256SUMS` as its own asset.** The launcher fetches it before deciding
   whether to download a 12 MB binary; without it that cheap path is gone.
-- **Never rename the `webtmux-<os>-<arch>` assets.** Their names are the interface
+- **Never rename the `tmuxtogo-<os>-<arch>` assets.** Their names are the interface
   the launcher builds download URLs from. Adding a platform is safe; renaming or
   removing one breaks every launcher already distributed.
 
-Launcher binaries release on their own cadence — include `webtmux-launch-*` assets
+Launcher binaries release on their own cadence — include `tmuxtogo-launch-*` assets
 only when the launcher itself changed, and build them *after* `release-binaries`
 (`cross-compile` cleans `builds/`).

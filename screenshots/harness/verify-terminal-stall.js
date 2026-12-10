@@ -25,7 +25,7 @@ const bridgeLink = () => page.evaluate(async () => {
   return { link: s.link, reconnecting: s.reconnecting };
 });
 const loaderText = () => page.evaluate(() => {
-  const l = document.getElementById('wt-loader');
+  const l = document.getElementById('ttg-loader');
   return l ? l.textContent : '';
 });
 

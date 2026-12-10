@@ -15,9 +15,9 @@
 // Screenshots land in screenshots/phone-*.png for a human look.
 const { chromium } = require('playwright');
 
-// '#wt-help': automation skips the first-run overlay unless asked (help-overlay.js)
+// '#ttg-help': automation skips the first-run overlay unless asked (help-overlay.js)
 // — so "not shown at phone width" is the page's choice, not the automation guard.
-const URL = 'http://localhost:8090/#wt-help';
+const URL = 'http://localhost:8090/#ttg-help';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 function check(name, ok, detail = '') {
@@ -28,7 +28,7 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 30
 
 const state = (page) => page.evaluate(() => {
   const m = window.splitManager;
-  const help = document.querySelector('webtmux-help');
+  const help = document.querySelector('tmuxtogo-help');
   const sb = m.sidebar.getBoundingClientRect();
   const term = m.focusedUnit?.terminalEl?.getBoundingClientRect();
   // Is the middle of the terminal the terminal, or something drawn over it?
@@ -50,7 +50,7 @@ const state = (page) => page.evaluate(() => {
     anyFine: matchMedia('(any-pointer: fine)').matches,
   };
 });
-const showHelp = (page) => page.evaluate(() => document.querySelector('webtmux-help').toggleSticky());
+const showHelp = (page) => page.evaluate(() => document.querySelector('tmuxtogo-help').toggleSticky());
 const termCenter = (page) => page.evaluate(() => {
   const r = window.splitManager.focusedUnit.terminalEl.getBoundingClientRect();
   return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
@@ -79,7 +79,7 @@ const TB = {
 // rows and the item menus pin); the chord ⌃⌥I runs this.
 const pinFocused = async (page) => { await page.evaluate(() => window.splitManager.toggleFocusedInPreview()); await sleep(500); };
 const tbtn = (page, key) => page.evaluate((sel) => {
-  const tb = document.querySelector('webtmux-toolbar');
+  const tb = document.querySelector('tmuxtogo-toolbar');
   const b = tb.shadowRoot.querySelector(sel);
   if (!b) return null;
   const r = b.getBoundingClientRect();
@@ -91,8 +91,8 @@ const tbtn = (page, key) => page.evaluate((sel) => {
 const panel = (page) => page.evaluate(() => {
   const m = window.splitManager, sb = m.sidebar, r = sb.getBoundingClientRect();
   const hit = r.width ? document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(80, r.height / 2)) : null;
-  const tb = document.querySelector('webtmux-toolbar');
-  const bar = document.querySelector('webtmux-pip').shadowRoot.querySelector('.bar.on');
+  const tb = document.querySelector('tmuxtogo-toolbar');
+  const bar = document.querySelector('tmuxtogo-pip').shadowRoot.querySelector('.bar.on');
   const br = bar ? bar.getBoundingClientRect() : null;
   return {
     collapsed: sb.collapsed,
@@ -214,7 +214,7 @@ async function open(ctx, errors) {
     const ctx = await context(browser, { viewport: { width: 720, height: 800 }, isMobile: true, hasTouch: true });
     const page = await open(ctx, errors);
     const cdp = await ctx.newCDPSession(page);
-    // 720 is wider than phone width, so the first-run help is up ('#wt-help'). A tap
+    // 720 is wider than phone width, so the first-run help is up ('#ttg-help'). A tap
     // dismisses it and ends at the help (tap-eater.js): it must not reach the ☰ under it.
     // Spend that tap first, so the taps below each do what they say.
     const before = await panel(page);
@@ -277,9 +277,9 @@ async function open(ctx, errors) {
     check('desktop: Enter dismisses it', (await state(page)).mode === null);
     check('desktop: …and that Enter is spent (never reached the page)', (await leaked(page)) === 0);
     // Unfolded on a wide screen, the tools stay in the toolbar itself (no tray).
-    await page.evaluate(() => document.querySelector('webtmux-toolbar')._toggleTools()); await sleep(500);
+    await page.evaluate(() => document.querySelector('tmuxtogo-toolbar')._toggleTools()); await sleep(500);
     const inline = await page.evaluate(() => {
-      const tb = document.querySelector('webtmux-toolbar');
+      const tb = document.querySelector('tmuxtogo-toolbar');
       const t = tb.shadowRoot.querySelector('.tools');
       return { display: t && getComputedStyle(t).display, tray: !!tb.shadowRoot.querySelector('.tools.tray'), sw: tb.scrollWidth, w: tb.clientWidth };
     });

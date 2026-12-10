@@ -1,6 +1,6 @@
-# webtmux on iPhone, iPhone Duo and iPad
+# tmuxtogo on iPhone, iPhone Duo and iPad
 
-The Webtmux app puts your tmux windows on your phone. It connects over SSH to any machine that runs tmux, installs webtmux on that machine the first time, and shows the same interface as the desktop, arranged for the screen you hold. It is built first for the iPhone Duo, the foldable, and works the same way on a regular iPhone and on an iPad.
+The TmuxToGo app puts your tmux windows on your phone. It connects over SSH to any machine that runs tmux, installs tmuxtogo on that machine the first time, and shows the same interface as the desktop, arranged for the screen you hold. It is built first for the iPhone Duo, the foldable, and works the same way on a regular iPhone and on an iPad.
 
 <!-- TODO(user): App Store / TestFlight URL -->
 [App Store link coming]
@@ -15,14 +15,14 @@ The Webtmux app puts your tmux windows on your phone. It connects over SSH to an
 ## Connect
 
 1. Open the app and add a server: its address, your user name, and a key or a password.
-2. Connect. The first time, the app installs webtmux on the machine for you and starts it. Later connections reuse it.
+2. Connect. The first time, the app installs tmuxtogo on the machine for you and starts it. Later connections reuse it.
 3. Pick a tmux session. Your windows appear.
 
 The app keeps the connection through short network changes and brings it back when the phone wakes. If it cannot, **Reload Page** and the Servers list are in the app's menu.
 
 ## The iPhone Duo postures
 
-webtmux changes layout live as you fold and unfold the Duo, without reloading or dropping the connection. What the terminal needs (tools, status, mode, windows) is always in reach.
+tmuxtogo changes layout live as you fold and unfold the Duo, without reloading or dropping the connection. What the terminal needs (tools, status, mode, windows) is always in reach.
 
 | Posture | What you get |
 |---|---|
@@ -30,7 +30,7 @@ webtmux changes layout live as you fold and unfold the Duo, without reloading or
 | **Propped** (partly folded, fold across: top and bottom) | Terminals fill the top half. The bottom half is a panel that shows the windows sidebar, pinned windows, Exposé or the keyboard, with a column of buttons down its edge and a row of buttons along its bottom. |
 | **Book** (partly folded, fold down the middle: side by side) | The recents strip runs across the top. Terminals on the left; the panel on the right with the windows sidebar, pinned windows or Exposé. The keyboard spans both halves. |
 | **Open flat, landscape** | One full view across the whole inner screen, with the recents strip, the side buttons as in the closed layout and the pinned bar docked along the bottom. |
-| **Open flat, portrait** | One full view with the recents strip along the top, the pinned bar above, and webtmux's full toolbar in a row along the bottom, just above the keyboard. |
+| **Open flat, portrait** | One full view with the recents strip along the top, the pinned bar above, and tmuxtogo's full toolbar in a row along the bottom, just above the keyboard. |
 
 <table align="center">
 <tr>
@@ -68,7 +68,7 @@ The menu button opens the tools: split view, save and transfer, scrollback, find
 | **Gestures** | Two-finger swipes to move between windows, and the terminal arrows. |
 | **Diagnostics** | The connection log, and the WebGL renderer switch. |
 
-Below these are the pages webtmux itself provides: Applications and each application's text, sequences and suggestions, and the stoplight integrations.
+Below these are the pages tmuxtogo itself provides: Applications and each application's text, sequences and suggestions, and the stoplight integrations.
 
 ## Keyboard and typing
 

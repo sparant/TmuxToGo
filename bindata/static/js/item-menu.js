@@ -3,8 +3,8 @@
 // item-actions.js.
 //
 // Same shape as the confirm popup (confirm-popup.js) and the hint (tooltip.js): drop
-// ITEM_MENU_CSS into the component's `static styles`, put <div class="wt-imenu"></div>
-// in its render(), hold one ItemMenu per component, and draw a `.wt-more` button on
+// ITEM_MENU_CSS into the component's `static styles`, put <div class="ttg-imenu"></div>
+// in its render(), hold one ItemMenu per component, and draw a `.ttg-more` button on
 // each item (the CSS shows it only on a touch screen). The menu's contents are built
 // imperatively, so a Lit re-render (the sidebar's 500 ms layout push) cannot orphan an
 // open menu.
@@ -31,7 +31,7 @@ import { menuArea, menuLayout, ROW_H } from './menu-place.js';
 
 // The media query is item-actions.js TOUCH_MEDIA, written out (css`` takes no values).
 export const ITEM_MENU_CSS = css`
-  .wt-more {
+  .ttg-more {
     display: none;
     box-sizing: border-box;
     align-items: center;
@@ -40,7 +40,7 @@ export const ITEM_MENU_CSS = css`
     border: none;
     background: none;
     color: inherit;
-    font: 700 16px/1 var(--wt-ui-font);
+    font: 700 16px/1 var(--ttg-ui-font);
     letter-spacing: 0;
     opacity: 0.7;
     cursor: pointer;
@@ -52,9 +52,9 @@ export const ITEM_MENU_CSS = css`
      component gives it. */
   /* :where() — no specificity, so a component that positions its "⋯" (absolute, over a
      row's edge) keeps its own position; the pill only needs SOME positioned box. */
-  :where(.wt-more) { position: relative; }
-  .wt-more { isolation: isolate; opacity: 1; color: var(--wt-c-cfd8f0, #cfd8f0); }
-  .wt-more::after {
+  :where(.ttg-more) { position: relative; }
+  .ttg-more { isolation: isolate; opacity: 1; color: var(--ttg-c-cfd8f0, #cfd8f0); }
+  .ttg-more::after {
     content: '';
     position: absolute;
     left: 50%; top: 50%;
@@ -63,23 +63,23 @@ export const ITEM_MENU_CSS = css`
     transform: translate(-50%, -50%);
     box-sizing: border-box;
     border-radius: 8px;
-    border: 1px solid var(--wt-c-2c5a94, #2c5a94);
-    background: var(--wt-c-0f3460, #0f3460);
+    border: 1px solid var(--ttg-c-2c5a94, #2c5a94);
+    background: var(--ttg-c-0f3460, #0f3460);
     z-index: -1;
   }
-  .wt-more:active::after, .wt-more.open::after { background: var(--wt-c-2c5a94, #2c5a94); border-color: var(--wt-c-7cc0ff, #7cc0ff); }
+  .ttg-more:active::after, .ttg-more.open::after { background: var(--ttg-c-2c5a94, #2c5a94); border-color: var(--ttg-c-7cc0ff, #7cc0ff); }
   @media (hover: none), (pointer: coarse) {
-    .wt-more { display: inline-flex; }
+    .ttg-more { display: inline-flex; }
   }
 
   /* The menu itself is drawn in a layer of its own on <body> (see ItemMenu below);
      this element only stays in each component's tree as a marker. */
-  .wt-imenu { display: none !important; }
+  .ttg-imenu { display: none !important; }
 `;
 
 
 // The layer's own styles (it lives in a shadow root on <body>, so nothing of the page's
-// leaks in). The colours are the themed --wt-c-* variables (term-theme.js), inherited
+// leaks in). The colours are the themed --ttg-c-* variables (term-theme.js), inherited
 // from the document, so every theme restyles it.
 const LAYER_CSS = `
   :host { all: initial; }
@@ -92,11 +92,11 @@ const LAYER_CSS = `
     display: flex; flex-direction: column;
     overflow: hidden;
     border-radius: 14px;
-    background: var(--wt-c-16213e, #16213e);
-    border: 1px solid var(--wt-c-2c5a94, #2c5a94);
+    background: var(--ttg-c-16213e, #16213e);
+    border: 1px solid var(--ttg-c-2c5a94, #2c5a94);
     box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
-    color: var(--wt-c-eaf0ff, #eaf0ff);
-    font: 15px/1.3 var(--wt-ui-font);
+    color: var(--ttg-c-eaf0ff, #eaf0ff);
+    font: 15px/1.3 var(--ttg-ui-font);
     text-align: left;
     -webkit-text-size-adjust: 100%;
   }
@@ -106,12 +106,12 @@ const LAYER_CSS = `
     min-height: ${ROW_H + 8}px;
     padding: 4px 4px 4px 16px;
     box-sizing: border-box;
-    border-bottom: 1px solid var(--wt-c-2c5a94, #2c5a94);
+    border-bottom: 1px solid var(--ttg-c-2c5a94, #2c5a94);
   }
   .title {
     flex: 1 1 auto; min-width: 0;
     font-size: 17px; font-weight: 600;
-    color: var(--wt-c-ffffff, #fff);
+    color: var(--ttg-c-ffffff, #fff);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .close {
@@ -125,11 +125,11 @@ const LAYER_CSS = `
   .close span {
     width: 30px; height: 30px; border-radius: 50%;
     display: inline-flex; align-items: center; justify-content: center;
-    background: var(--wt-c-0f3460, #0f3460);
-    color: var(--wt-c-cfd8f0, #cfd8f0);
+    background: var(--ttg-c-0f3460, #0f3460);
+    color: var(--ttg-c-cfd8f0, #cfd8f0);
     font-size: 20px; line-height: 1;
   }
-  .close:active span { background: var(--wt-c-2c5a94, #2c5a94); }
+  .close:active span { background: var(--ttg-c-2c5a94, #2c5a94); }
   .rows {
     flex: 1 1 auto; min-height: 0;
     overflow-y: auto; overscroll-behavior: contain;
@@ -149,22 +149,22 @@ const LAYER_CSS = `
     cursor: pointer;
     -webkit-tap-highlight-color: transparent; touch-action: manipulation;
   }
-  .item:active, .item:hover { background: var(--wt-c-0f3460, #0f3460); }
+  .item:active, .item:hover { background: var(--ttg-c-0f3460, #0f3460); }
   .item .icon {
     flex: 0 0 auto; width: 22px; height: 22px;
     display: inline-flex; align-items: center; justify-content: center;
-    color: var(--wt-c-7cc0ff, #7cc0ff);
+    color: var(--ttg-c-7cc0ff, #7cc0ff);
   }
   .item .icon svg { width: 20px; height: 20px; }
   .item .text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
   .item .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .item .note { font-size: 12px; color: var(--wt-c-9fb0d8, #9fb0d8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .item .mark { flex: 0 0 auto; color: var(--wt-c-37d17a, #37d17a); font-size: 16px; }
+  .item .note { font-size: 12px; color: var(--ttg-c-9fb0d8, #9fb0d8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .mark { flex: 0 0 auto; color: var(--ttg-c-37d17a, #37d17a); font-size: 16px; }
   .item[disabled] { cursor: default; opacity: 0.6; background: none; }
-  .item.danger { color: var(--wt-c-ff8fa3, #ff8fa3); }
+  .item.danger { color: var(--ttg-c-ff8fa3, #ff8fa3); }
   .item.danger .icon { color: inherit; }
-  .item.danger:active, .item.danger:hover { background: var(--wt-c-e94560, #e94560); color: var(--wt-c-ffffff, #fff); }
-  .sep { height: 1px; margin: 4px 8px; background: var(--wt-c-2c5a94, #2c5a94); }
+  .item.danger:active, .item.danger:hover { background: var(--ttg-c-e94560, #e94560); color: var(--ttg-c-ffffff, #fff); }
+  .sep { height: 1px; margin: 4px 8px; background: var(--ttg-c-2c5a94, #2c5a94); }
   .panel.compact .sep { display: none; }
   .panel.compact .item { padding: 4px 8px; gap: 8px; font-size: 15px; }
 `;
@@ -198,14 +198,14 @@ function iconFor(a) {
 // The host's insets and blocked rectangles (host bridge profile), when there is a host.
 function hostGeometry() {
   try {
-    const p = window.webtmuxHost?.getProfile?.();
+    const p = window.tmuxToGoHost?.getProfile?.();
     if (p) return { insets: p.insets || null, blocked: Array.isArray(p.blocked) ? p.blocked : [] };
   } catch { /* no host */ }
   return { insets: null, blocked: [] };
 }
 
 export class ItemMenu {
-  // `host` is the LitElement whose renderRoot holds the .wt-imenu marker element.
+  // `host` is the LitElement whose renderRoot holds the .ttg-imenu marker element.
   constructor(host) {
     this.host = host;
     this._anchor = null;
@@ -224,7 +224,7 @@ export class ItemMenu {
   /** The layer element (on <body>; its shadow root holds .panel) — for drivers/tests. */
   get layer() { return this._layer; }
 
-  _marker() { return this.host?.renderRoot?.querySelector('.wt-imenu'); }
+  _marker() { return this.host?.renderRoot?.querySelector('.ttg-imenu'); }
 
   _ensureLayer() {
     if (this._layer?.isConnected) return this._layer;

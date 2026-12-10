@@ -12,7 +12,7 @@
 // Run exactly like run.sh does, with DRIVER=verify-help-tap.js.
 const pw = require('playwright');
 
-const URL = 'http://localhost:8090/#wt-help';
+const URL = 'http://localhost:8090/#ttg-help';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 function check(name, ok, detail = '') {
@@ -24,10 +24,10 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 60
 const init = () => {
   window.__hostMsgs = [];
   window.__past = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  window.__webtmuxHostInit = { v: 2, profile: { toolbar: 'recents', tapKeyboard: true } };
+  window.__tmuxToGoHostInit = { v: 2, profile: { toolbar: 'recents', tapKeyboard: true } };
   // What gets past the help: document-level capture runs after the window's, so anything the
   // help swallowed never lands here.
   for (const t of ['touchstart', 'touchend', 'mousedown', 'mouseup', 'click']) {
@@ -36,9 +36,9 @@ const init = () => {
 };
 const raises = (page) => page.evaluate(() => window.__hostMsgs.filter((m) => m.type === 'raiseKeyboard').length);
 const past = (page) => page.evaluate(() => window.__past.slice());
-const helpMode = (page) => page.evaluate(() => document.querySelector('webtmux-help')?.mode ?? null);
+const helpMode = (page) => page.evaluate(() => document.querySelector('tmuxtogo-help')?.mode ?? null);
 const spot = (page, sel) => page.evaluate((s) => {
-  const el = document.querySelector('webtmux-help').shadowRoot.querySelector(s);
+  const el = document.querySelector('tmuxtogo-help').shadowRoot.querySelector(s);
   if (!el) return null;
   const r = el.getBoundingClientRect();
   return { x: r.x + r.width / 2, y: r.y + r.height / 2 };

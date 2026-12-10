@@ -142,7 +142,7 @@ test('servicesState with no launcher lists nothing', () => {
 // Item 106 security: a private service is shown by its open address (the one-step sign-in
 // that sets its cookie); what the visit records, and state, keep the plain address.
 test('private service: the app and a browser tab get the open address; the visit keeps the plain one', async () => {
-  const open = 'http://127.0.0.1:40123/__webtmux/service-auth?ticket=T&to=%2F';
+  const open = 'http://127.0.0.1:40123/__tmuxtogo/service-auth?ticket=T&to=%2F';
   const services = [{ name: 'nb', url: 'http://127.0.0.1:40123/', open, frameable: false, alive: true }];
   const { h, m, b } = await hostedPage({ services });
   assert.equal(b.command('openService', { name: 'nb' }), true);

@@ -1,10 +1,10 @@
-# webtmux
+# tmuxtogo
 
 A web front end for **tmux**: every window in a browser tab, with the same panes and the same keys.
 
 ## Install
 
-Run `go build ./...` in the repository, then start it with `./webtmux --port 8090`.
+Run `go build ./...` in the repository, then start it with `./tmuxtogo --port 8090`.
 **Note:** the server reads `~/.tmux.conf` like any other tmux client.
 
 - Copy mode works as in tmux; `prefix [` enters it and `q` leaves it.
@@ -15,5 +15,5 @@ Run `go build ./...` in the repository, then start it with `./webtmux --port 809
 | `--port` | 8090 | the port to listen on |
 
 ```sh
-webtmux --port 8090 --enable-webgl
+tmuxtogo --port 8090 --enable-webgl
 ```

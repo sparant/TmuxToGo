@@ -88,7 +88,7 @@ func TestFormatSample(t *testing.T) {
 	r.Add("state", "reconnecting: attempt 1, next in 1s")
 	out := Format(r.Story(), "reconnect-auto", c.t)
 	want := []string{
-		"webtmux connection log\n",
+		"tmuxtogo connection log\n",
 		"outcome: reconnect-auto\n",
 		"app: 1.0 (42)\n",
 		"device: iPhone Duo (open)\n",

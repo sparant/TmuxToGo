@@ -39,11 +39,11 @@ const LAYER_CSS = `
     display: flex; flex-direction: column;
     overflow: hidden;
     border-radius: 14px;
-    background: var(--wt-c-0b1020, #0b1020);
-    border: 1px solid var(--wt-c-4a9eff, #4a9eff);
+    background: var(--ttg-c-0b1020, #0b1020);
+    border: 1px solid var(--ttg-c-4a9eff, #4a9eff);
     box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
-    color: var(--wt-c-e8eefc, #e8eefc);
-    font: 13px/1.35 var(--wt-ui-font);
+    color: var(--ttg-c-e8eefc, #e8eefc);
+    font: 13px/1.35 var(--ttg-ui-font);
     text-align: left;
     -webkit-text-size-adjust: 100%;
   }
@@ -53,12 +53,12 @@ const LAYER_CSS = `
     min-height: ${ROW_H + 8}px;
     padding: 4px 4px 4px 16px;
     box-sizing: border-box;
-    border-bottom: 1px solid var(--wt-c-0f3460, #0f3460);
+    border-bottom: 1px solid var(--ttg-c-0f3460, #0f3460);
   }
   .ftitle {
     flex: 1 1 auto; min-width: 0;
-    font: 600 17px/1.2 var(--wt-ui-font);
-    color: var(--wt-c-ffffff, #fff);
+    font: 600 17px/1.2 var(--ttg-ui-font);
+    color: var(--ttg-c-ffffff, #fff);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .fclose {
@@ -72,11 +72,11 @@ const LAYER_CSS = `
   .fclose span {
     width: 30px; height: 30px; border-radius: 50%;
     display: inline-flex; align-items: center; justify-content: center;
-    background: var(--wt-c-0f3460, #0f3460);
-    color: var(--wt-c-cfd8f0, #cfd8f0);
-    font: 20px/1 var(--wt-ui-font);
+    background: var(--ttg-c-0f3460, #0f3460);
+    color: var(--ttg-c-cfd8f0, #cfd8f0);
+    font: 20px/1 var(--ttg-ui-font);
   }
-  .fclose:active span { background: var(--wt-c-2c5a94, #2c5a94); }
+  .fclose:active span { background: var(--ttg-c-2c5a94, #2c5a94); }
   .fbody {
     flex: 1 1 auto; min-height: 0;
     overflow-y: auto; overscroll-behavior: contain;
@@ -112,7 +112,7 @@ const LAYER_STYLES = css`${unsafeCSS(LAYER_CSS)}`;
 // The host's insets and blocked rectangles (host bridge profile), when there is a host.
 function hostGeometry() {
   try {
-    const p = window.webtmuxHost?.getProfile?.();
+    const p = window.tmuxToGoHost?.getProfile?.();
     if (p) return { insets: p.insets || null, blocked: Array.isArray(p.blocked) ? p.blocked : [] };
   } catch { /* no host */ }
   return { insets: null, blocked: [] };

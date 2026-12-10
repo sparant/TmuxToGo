@@ -1,6 +1,6 @@
 // The toolbar's settings (components/toolbar.js): how many recent tabs the strip
 // keeps and how their labels read (the "Recent ▾" menu), the build chip (until now
-// only the ⌃⌥B chord) and the save directory the save form asks for when webtmux has
+// only the ⌃⌥B chord) and the save directory the save form asks for when tmuxtogo has
 // none of its own. All in the shared store's `toolbar` section, every browser on this
 // tmux server. The toolbar changes them only through settings.set; it re-reads them
 // in its store subscription (and the SplitManager, which holds the strip, re-sizes it
@@ -91,7 +91,7 @@ export const toolbarGroup = Object.freeze({
     {
       id: 'toolbar.showBuild',
       label: 'Show the build chip',
-      help: 'Which webtmux build is running, for a bug report.',
+      help: 'Which tmuxtogo build is running, for a bug report.',
       kind: 'toggle',
       scope: 'shared',
       read: readShowBuild,
@@ -100,7 +100,7 @@ export const toolbarGroup = Object.freeze({
     {
       id: 'toolbar.saveDir',
       label: 'Save directory',
-      help: 'Where a relative save path lands, when webtmux shares no directory with tmux (empty: ask).',
+      help: 'Where a relative save path lands, when tmuxtogo shares no directory with tmux (empty: ask).',
       kind: 'text',
       scope: 'shared',
       placeholder: '/data',

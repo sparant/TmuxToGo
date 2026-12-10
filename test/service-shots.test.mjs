@@ -19,15 +19,15 @@ test('image check: jpeg/png data URLs within the bound only', () => {
 
 const win = {};
 const svc = { name: 'nb', url: 'http://127.0.0.1:41234/' };
-const ev = (o = {}) => ({ source: win, origin: 'http://127.0.0.1:41234', data: { webtmux: 'snapshot', image: img() }, ...o });
+const ev = (o = {}) => ({ source: win, origin: 'http://127.0.0.1:41234', data: { tmuxtogo: 'snapshot', image: img() }, ...o });
 
 test('message: only the frame we made, at its origin, with a valid image', () => {
   assert.deepEqual(snapshotMessage(ev(), { frameWindow: win, service: svc }), { image: img() });
   assert.equal(snapshotMessage(ev({ source: {} }), { frameWindow: win, service: svc }), null);
   assert.equal(snapshotMessage(ev({ origin: 'http://127.0.0.1:41235' }), { frameWindow: win, service: svc }), null);
   assert.equal(snapshotMessage(ev({ origin: 'null' }), { frameWindow: win, service: svc }), null);
-  assert.equal(snapshotMessage(ev({ data: { webtmux: 'snapshot', image: 'javascript:alert(1)' } }), { frameWindow: win, service: svc }), null);
-  assert.equal(snapshotMessage(ev({ data: { webtmux: 'location', image: img() } }), { frameWindow: win, service: svc }), null);
+  assert.equal(snapshotMessage(ev({ data: { tmuxtogo: 'snapshot', image: 'javascript:alert(1)' } }), { frameWindow: win, service: svc }), null);
+  assert.equal(snapshotMessage(ev({ data: { tmuxtogo: 'location', image: img() } }), { frameWindow: win, service: svc }), null);
   assert.equal(snapshotMessage(ev({ data: 'snapshot' }), { frameWindow: win, service: svc }), null);
   assert.equal(snapshotMessage(ev(), { frameWindow: null, service: svc }), null);
   assert.equal(snapshotMessage(ev(), { frameWindow: win, service: null }), null);

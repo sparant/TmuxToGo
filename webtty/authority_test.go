@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"webtmux/pkg/tmux"
+	"tmuxtogo/pkg/tmux"
 )
 
 // The write-authority matrix, and the two properties it has to keep:
@@ -107,8 +107,8 @@ func TestReadOnlyAllowsExactlyTheViewingMessages(t *testing.T) {
 		{"link window", TmuxLinkWindow},
 		{"unlink window", TmuxUnlinkWindow},
 		{"save pane to a file on the server", TmuxSavePaneFile},
-		{"rewrite the shared @wt_state", TmuxSetState},
-		{"rewrite the common @wt_common_state", TmuxSetCommonState},
+		{"rewrite the shared @ttg_state", TmuxSetState},
+		{"rewrite the common @ttg_common_state", TmuxSetCommonState},
 		{"rewrite the server's app rules", TmuxSetAppRules},
 		{"resize/clear a scrollback buffer", TmuxHistoryAction},
 		// A server-global tmux option: tmux has no per-client `status`, so this
@@ -122,7 +122,7 @@ func TestReadOnlyAllowsExactlyTheViewingMessages(t *testing.T) {
 		{"set a session's new-window menu", TmuxSetSessionCmds},
 		// Resizes a window the other computer is looking at too.
 		{"fit the window to this client", TmuxFitWindow},
-		// The server's applications and groups: the sequences file and @wt_app_rules.
+		// The server's applications and groups: the sequences file and @ttg_app_rules.
 		{"rewrite the server's applications and groups", TmuxSetSequenceGroups},
 		{"change one of the server's applications", TmuxEditApplications},
 		// Writes nothing, but answers with a command line, which can hold a secret

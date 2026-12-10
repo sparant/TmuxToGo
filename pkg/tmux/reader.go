@@ -239,7 +239,7 @@ func readerMarker() (string, error) {
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return "", err
 	}
-	return "webtmux-reader-" + hex.EncodeToString(nonce[:]), nil
+	return "tmuxtogo-reader-" + hex.EncodeToString(nonce[:]), nil
 }
 
 // ReaderShot is one snapshot: the pane's counters, its whole buffer, the

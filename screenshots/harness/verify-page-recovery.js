@@ -67,9 +67,9 @@ function installGate() {
   window.__recTimersLive = () => live.size;
 }
 
-const units = () => page.evaluate(() => window.webtmux.manager.units.map((u) => u.isConnected()));
+const units = () => page.evaluate(() => window.tmuxtogo.manager.units.map((u) => u.isConnected()));
 const allConnected = async () => (await units()).every(Boolean);
-const rec = () => page.evaluate(() => window.webtmux.manager._recovery.state());
+const rec = () => page.evaluate(() => window.tmuxtogo.manager._recovery.state());
 async function waitFor(pred, ms, every = 50) {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
@@ -79,23 +79,23 @@ async function waitFor(pred, ms, every = 50) {
   return null;
 }
 const spinClass = () => page.evaluate(() => {
-  const s = document.querySelector('webtmux-toolbar').shadowRoot.querySelector('.spin');
+  const s = document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelector('.spin');
   return s.className.replace(/\bspin\b|\bopen\b/g, '').trim();
 });
 const dropAll = () => page.evaluate(() => {
   window.__serverDown = true;
-  for (const u of window.webtmux.manager.units) u.ws.close();
+  for (const u of window.tmuxtogo.manager.units) u.ws.close();
 });
 const serverUp = () => page.evaluate(() => { window.__serverDown = false; });
 async function menuDetail() {
   return page.evaluate(() => {
-    const d = document.querySelector('webtmux-toolbar')._linkDetail();
+    const d = document.querySelector('tmuxtogo-toolbar')._linkDetail();
     return d.head + ' | ' + d.body;
   });
 }
 async function pressReconnectNow() {
   await page.evaluate(async () => {
-    const el = document.querySelector('webtmux-toolbar');
+    const el = document.querySelector('tmuxtogo-toolbar');
     if (!el.linkMenuOpen) el._toggleLinkMenu();
     await el.updateComplete;
     el.shadowRoot.querySelector('.link-menu .reconnect-now').click();
@@ -111,19 +111,19 @@ async function pressReconnectNow() {
   page = await ctx.newPage();
   await page.addInitScript(installGate);
   await page.goto(URL);
-  await page.waitForFunction(() => window.webtmux?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
+  await page.waitForFunction(() => window.tmuxtogo?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
   await sleep(1500);
 
   // The state log: every change the recovery announces, with the clock at that moment.
   await page.evaluate(() => {
-    const m = window.webtmux.manager;
+    const m = window.tmuxtogo.manager;
     window.__log = [];
     const orig = m._recoveryChanged.bind(m);
     m._recoveryChanged = (st) => { window.__log.push({ ...st, at: Date.now() }); return orig(st); };
   });
-  const cap = await page.evaluate(() => window.webtmux.manager.units[0].reconnectInterval);
+  const cap = await page.evaluate(() => window.tmuxtogo.manager.units[0].reconnectInterval);
   check('the server sent its --reconnect-time (the cap)', cap === 10, String(cap));
-  check('the page is not driven', await page.evaluate(() => !window.__webtmuxHostInit), '');
+  check('the page is not driven', await page.evaluate(() => !window.__tmuxToGoHostInit), '');
 
   // ---- 1 + 2. close: attempt 1 at once, the waits in order, give-up at 8 -------------
   const t0 = Date.now();
@@ -198,7 +198,7 @@ async function pressReconnectNow() {
   // ---- 6. a mute socket is reopened by itself ---------------------------------------
   await sleep(1000);
   const before = await page.evaluate(() => {
-    const u = window.webtmux.manager.units[0];
+    const u = window.tmuxtogo.manager.units[0];
     window.__muteWs = u.ws;
     u.ws.send = () => {};
     u.ws.onmessage = () => {};
@@ -207,7 +207,7 @@ async function pressReconnectNow() {
   await page.click('.xterm-screen').catch(() => {});
   await page.keyboard.type('x');
   const reopened = await waitFor(() => page.evaluate(() => {
-    const u = window.webtmux.manager.units[0];
+    const u = window.tmuxtogo.manager.units[0];
     return u.ws !== window.__muteWs && u.isConnected();
   }), 25000, 100);
   check('a mute socket is reopened with nobody pressing anything', before === 1 && reopened !== null,
@@ -225,7 +225,7 @@ async function pressReconnectNow() {
   await waitFor(async () => (await allConnected()), 8000);
   await sleep(2500);
   const count = await page.evaluate(() => {
-    const t = window.webtmux.manager.units[0].terminal;
+    const t = window.tmuxtogo.manager.units[0].terminal;
     const b = t.buffer.active;
     let text = '';
     for (let i = 0; i < b.length; i++) text += (b.getLine(i)?.translateToString(true) || '') + '\n';

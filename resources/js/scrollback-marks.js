@@ -1,7 +1,7 @@
 // Scrollback MARKS: lines of a pane's history you have marked, to jump back to.
 //
 // tmux has one mark per pane (copy mode's set-mark), and only while copy mode
-// lasts; so these are webtmux's own. A mark belongs to the WINDOW (and pane) it
+// lasts; so these are tmuxtogo's own. A mark belongs to the WINDOW (and pane) it
 // was set in, not to a reader: it is kept in the shared StateStore, so it
 // survives closing the reader, reloading the page, and shows in every browser —
 // until its line has left the pane's buffer.

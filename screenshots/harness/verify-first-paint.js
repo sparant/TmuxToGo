@@ -1,4 +1,4 @@
-// Verification driver: the first paint (index.html's first-paint block, #wt-loader).
+// Verification driver: the first paint (index.html's first-paint block, #ttg-loader).
 //
 // Every request for the page's code — its modules (/js/…), the bundled libraries (/vendor/), Tailwind and
 // styles — is held until DELAY ms (default 3000) after the
@@ -54,7 +54,7 @@ const INIT = () => {
   window.__fp = { removedAt: null, termTextAtRemoval: null };
   new MutationObserver((recs) => {
     for (const r of recs) for (const n of r.removedNodes) {
-      if (n.id === 'wt-loader') {
+      if (n.id === 'ttg-loader') {
         window.__fp.removedAt = performance.now();
         const rows = document.querySelector('.xterm-rows');
         window.__fp.termTextAtRemoval = rows ? rows.textContent.trim().length : 0;
@@ -64,7 +64,7 @@ const INIT = () => {
 };
 
 const sample = () => {
-  const l = document.getElementById('wt-loader');
+  const l = document.getElementById('ttg-loader');
   const fp = performance.getEntriesByName('first-paint')[0];
   const fcp = performance.getEntriesByName('first-contentful-paint')[0];
   const rect = l && l.getBoundingClientRect();
@@ -74,9 +74,9 @@ const sample = () => {
     fcp: fcp ? fcp.startTime : null,
     loader: !!l,
     loaderVisible: !!(l && rect.width > 0 && getComputedStyle(l).opacity !== '0'),
-    main: l ? l.querySelector('.wt-loader-main').textContent : '',
-    phase: l ? l.querySelector('.wt-loader-phase').textContent : '',
-    error: l ? l.querySelector('.wt-loader-error').textContent : '',
+    main: l ? l.querySelector('.ttg-loader-main').textContent : '',
+    phase: l ? l.querySelector('.ttg-loader-phase').textContent : '',
+    error: l ? l.querySelector('.ttg-loader-error').textContent : '',
     htmlBg: getComputedStyle(document.documentElement).backgroundColor,
     bodyBg: document.body ? getComputedStyle(document.body).backgroundColor : null,
   };
@@ -118,11 +118,11 @@ async function newPage(browser, stored, { failModule = false } = {}) {
   await ctx.addInitScript(({ stored }) => {
     try {
       // The three look values (term-theme.js): a light theme is the light pick under Always light.
-      for (const k of ['webtmux-theme', 'webtmux-appearance', 'webtmux-theme-dark', 'webtmux-theme-light']) localStorage.removeItem(k);
+      for (const k of ['tmuxtogo-theme', 'tmuxtogo-appearance', 'tmuxtogo-theme-dark', 'tmuxtogo-theme-light']) localStorage.removeItem(k);
       if (stored) {
         const light = ['light', 'cream', 'linen', 'parchment'].includes(stored);
-        localStorage.setItem('webtmux-appearance', light ? 'light' : 'dark');
-        localStorage.setItem(light ? 'webtmux-theme-light' : 'webtmux-theme-dark', stored);
+        localStorage.setItem('tmuxtogo-appearance', light ? 'light' : 'dark');
+        localStorage.setItem(light ? 'tmuxtogo-theme-light' : 'tmuxtogo-theme-dark', stored);
       }
     } catch (e) {}
   }, { stored });
@@ -139,7 +139,7 @@ async function newPage(browser, stored, { failModule = false } = {}) {
 async function waitTerminal(page, ms = 30000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
-    const s = await page.evaluate(() => ({ loader: !!document.getElementById('wt-loader'), text: (document.querySelector('.xterm-rows')?.textContent || '').trim().length, painted: performance.now() }));
+    const s = await page.evaluate(() => ({ loader: !!document.getElementById('ttg-loader'), text: (document.querySelector('.xterm-rows')?.textContent || '').trim().length, painted: performance.now() }));
     if (!s.loader && s.text > 0) return s;
     await sleep(100);
   }
@@ -154,11 +154,11 @@ async function timeline(browser, stored) {
   await ctx.addInitScript(({ stored }) => {
     try {
       // The three look values (term-theme.js): a light theme is the light pick under Always light.
-      for (const k of ['webtmux-theme', 'webtmux-appearance', 'webtmux-theme-dark', 'webtmux-theme-light']) localStorage.removeItem(k);
+      for (const k of ['tmuxtogo-theme', 'tmuxtogo-appearance', 'tmuxtogo-theme-dark', 'tmuxtogo-theme-light']) localStorage.removeItem(k);
       if (stored) {
         const light = ['light', 'cream', 'linen', 'parchment'].includes(stored);
-        localStorage.setItem('webtmux-appearance', light ? 'light' : 'dark');
-        localStorage.setItem(light ? 'webtmux-theme-light' : 'webtmux-theme-dark', stored);
+        localStorage.setItem('tmuxtogo-appearance', light ? 'light' : 'dark');
+        localStorage.setItem(light ? 'tmuxtogo-theme-light' : 'tmuxtogo-theme-dark', stored);
       }
     } catch (e) {}
   }, { stored });
@@ -172,7 +172,7 @@ async function timeline(browser, stored) {
   const periods = [];
   for (;;) {
     const px = await pixel(page);
-    const st = await page.evaluate(() => ({ loader: !!document.getElementById('wt-loader'), text: (document.querySelector('.xterm-rows')?.textContent || '').trim().length, main: document.querySelector('.wt-loader-main')?.textContent || '' })).catch(() => ({}));
+    const st = await page.evaluate(() => ({ loader: !!document.getElementById('ttg-loader'), text: (document.querySelector('.xterm-rows')?.textContent || '').trim().length, main: document.querySelector('.ttg-loader-main')?.textContent || '' })).catch(() => ({}));
     const t = Date.now() - t0;
     const key = `${px.startsWith('none') ? 'no paint' : px}${st.loader ? ' loader' : ''}${st.text ? ' terminal' : ''}`;
     if (!periods.length || periods[periods.length - 1].key !== key) periods.push({ key, from: t });
@@ -258,7 +258,7 @@ async function timeline(browser, stored) {
     const h = await newPage(browser, 'linen');
     await h.page.addInitScript(() => {
       window.__hostMsgs = [];
-      window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push({ at: performance.now(), m: JSON.parse(JSON.stringify(m)) }) } } };
+      window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push({ at: performance.now(), m: JSON.parse(JSON.stringify(m)) }) } } };
     });
     await navigate(h.page);
     await untilPageTime(h.page, 400);
@@ -272,7 +272,7 @@ async function timeline(browser, stored) {
     const readyMsgs = await h.page.evaluate(() => window.__hostMsgs.filter((x) => x.m.type === 'ready'));
     check('hosted: exactly one `ready`, after `loading`, once the terminal has text and the loader has gone',
       readyMsgs.length === 1 && later.indexOf('ready') > later.indexOf('loading') && typeof readyMsgs[0].m.t === 'number', JSON.stringify(readyMsgs));
-    const afterReady = await h.page.evaluate(() => ({ loader: !!document.getElementById('wt-loader'), text: (document.querySelector('.xterm-rows')?.textContent || '').trim().length }));
+    const afterReady = await h.page.evaluate(() => ({ loader: !!document.getElementById('ttg-loader'), text: (document.querySelector('.xterm-rows')?.textContent || '').trim().length }));
     check('hosted: when `ready` came the terminal was drawn (loader leaves in the same moment)', afterReady.text > 0, JSON.stringify(afterReady));
     await h.ctx.close();
 
@@ -281,16 +281,16 @@ async function timeline(browser, stored) {
     const w = await newPage(browser, 'linen');
     await w.page.addInitScript(() => {
       window.__hostMsgs = [];
-      window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(m.type) } } };
+      window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(m.type) } } };
     });
     await w.page.routeWebSocket(/\/ws$/, (ws) => { setTimeout(() => ws.close({ code: 1011, reason: 'refused' }), 50); });
     await navigate(w.page);
     await sleep(DELAY + 3000);
     const ws = await w.page.evaluate(() => {
-      const l = document.getElementById('wt-loader');
-      const bar = document.querySelector('webtmux-toolbar')?.getBoundingClientRect();
+      const l = document.getElementById('ttg-loader');
+      const bar = document.querySelector('tmuxtogo-toolbar')?.getBoundingClientRect();
       const hit = bar && document.elementFromPoint(bar.left + 20, bar.top + bar.height / 2);
-      return { loader: !!l, aside: !!l?.classList.contains('wt-loader-aside'), error: l?.querySelector('.wt-loader-error').textContent || '', main: l?.querySelector('.wt-loader-main').textContent || '', toolbarShows: !!hit && hit.tagName === 'WEBTMUX-TOOLBAR' };
+      return { loader: !!l, aside: !!l?.classList.contains('ttg-loader-aside'), error: l?.querySelector('.ttg-loader-error').textContent || '', main: l?.querySelector('.ttg-loader-main').textContent || '', toolbarShows: !!hit && hit.tagName === 'TMUXTOGO-TOOLBAR' };
     });
     await w.page.screenshot({ path: '/src/screenshots/first-paint-socket.png' }).catch(() => {});
     check('socket closed: the loader says so', ws.loader && /Reconnecting — attempt \d+ of \d+/.test(ws.error), JSON.stringify(ws.error));

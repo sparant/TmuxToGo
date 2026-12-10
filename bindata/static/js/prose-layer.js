@@ -42,10 +42,10 @@ import { markdownRoles } from './prose-markdown.js';
 import { proseDrawing } from './prose-mode.js';
 
 export const PROSE_FONT = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
-const HIDE = 'wt-prose-hide';
-const STYLE_ID = 'wt-prose-style';
-const CURSOR_DRAWN = 'wt-prose-cursor-drawn';  // on the terminal while the layer draws the copy-mode cursor
-const GLIDING = 'wt-prose-gliding';            // on the layer root while runs glide to or from their cells
+const HIDE = 'ttg-prose-hide';
+const STYLE_ID = 'ttg-prose-style';
+const CURSOR_DRAWN = 'ttg-prose-cursor-drawn';  // on the terminal while the layer draws the copy-mode cursor
+const GLIDING = 'ttg-prose-gliding';            // on the layer root while runs glide to or from their cells
 export const GLIDE_MS = 150;
 const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
@@ -67,7 +67,7 @@ function ensureStyle() {
     // readable (opacity) but unseen.
     + ` .${CURSOR_DRAWN} .xterm-rows > div.${HIDE} span.xterm-cursor { opacity: 0 !important; }`
     // While the glide's letters move, the runs they stand for are not shown.
-    + ` .${GLIDING} .wt-prose-run { visibility: hidden !important; }`;
+    + ` .${GLIDING} .ttg-prose-run { visibility: hidden !important; }`;
   document.head.appendChild(s);
 }
 
@@ -137,14 +137,14 @@ export class ProseLayer {
 
   // What the layer is doing ({ on, reason, mono, proseRows, gliding }). When prose comes or goes
   // (proseDrawing flips: the layer, or a monospace gate under it), the window hears
-  // 'webtmux-prose' { on }: a native host's state (host-bridge.js state.prose) follows.
+  // 'tmuxtogo-prose' { on }: a native host's state (host-bridge.js state.prose) follows.
   get state() { return this._state; }
   set state(v) {
     const was = proseDrawing(this._state);
     this._state = v;
     const is = proseDrawing(v);
     if (is !== was && typeof window !== 'undefined' && typeof CustomEvent === 'function') {
-      try { window.dispatchEvent(new CustomEvent('webtmux-prose', { detail: { on: is } })); } catch (e) { /* no window */ }
+      try { window.dispatchEvent(new CustomEvent('tmuxtogo-prose', { detail: { on: is } })); } catch (e) { /* no window */ }
     }
   }
 
@@ -215,7 +215,7 @@ export class ProseLayer {
     const boxes = [];
     const { cw } = this._geo;
     for (const node of rec.el.children) {
-      const m = node._wt;
+      const m = node._ttg;
       if (m) {
         for (let col = m.start; col < m.end; col++) {
           const e = m.map[col - m.start];
@@ -227,7 +227,7 @@ export class ProseLayer {
           let to = col + 1; while (to < m.end && !m.map[to - m.start]) to++;
           boxes.push({ left: r.left - sr.left, right: r.right - sr.left, from: col, to });
         }
-      } else if (node.classList?.contains('wt-prose-cell')) {
+      } else if (node.classList?.contains('ttg-prose-cell')) {
         const col = Number(node.dataset.col);
         const to = rec.cells[col + 1] === '' ? col + 2 : col + 1;
         const L = rec.lefts;
@@ -274,7 +274,7 @@ export class ProseLayer {
     if (this._root && this._root.parentNode === screen) return this._root;
     this._root?.remove();
     const root = document.createElement('div');
-    root.className = 'wt-prose';
+    root.className = 'ttg-prose';
     root.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:5;overflow:hidden;'
       + `font-family:${PROSE_FONT};font-variant-numeric:tabular-nums;font-kerning:normal;white-space:pre;`;
     screen.appendChild(root);
@@ -510,7 +510,7 @@ export class ProseLayer {
       const rec = this._rows[y];
       if (rec?.key === key) continue;
       const el = rec?.el || document.createElement('div');
-      el.className = 'wt-prose-row';
+      el.className = 'ttg-prose-row';
       el.dataset.row = String(y);
       el.style.cssText = `position:absolute;left:0;right:0;top:${y * ch}px;height:${ch}px;line-height:${ch}px;font-size:${size}px;`;
       el.replaceChildren(...this._drawRow(cells[y], attrs[y], runs, cx, cw, styles, lefts));
@@ -580,13 +580,13 @@ export class ProseLayer {
         d.style.cssText = `position:absolute;top:0;height:${ch}px;left:${l}px;width:${Math.max(0, r - l)}px;background:${colour};`;
         return d;
       };
-      const els = bgs.map((b) => box(b.from, b.to, b.bg, 'wt-prose-bg'));
-      if (s) els.push(box(s[0], s[1], selColour, 'wt-prose-sel'));
+      const els = bgs.map((b) => box(b.from, b.to, b.bg, 'ttg-prose-bg'));
+      if (s) els.push(box(s[0], s[1], selColour, 'ttg-prose-sel'));
       rec.el.prepend(...els);
       if (cur) {
         // The copy-mode cursor over the drawn letter, in xterm's cursor look, the letter on top
         // in the cursor's text colour and the letter's own font.
-        const d = box(cur.x, cur.x + 1, cur.bg, 'wt-prose-cursor');
+        const d = box(cur.x, cur.x + 1, cur.bg, 'ttg-prose-cursor');
         d.style.color = cur.color;
         if (cur.shadow && cur.shadow !== 'none') d.style.boxShadow = cur.shadow;
         if (cur.outline) d.style.outline = cur.outline;
@@ -611,10 +611,10 @@ export class ProseLayer {
     const rec = this._rows[y];
     let glyph = null;
     for (const node of rec?.el.children || []) {
-      const m = node._wt;
+      const m = node._ttg;
       const e = m && x >= m.start && x < m.end ? m.map[x - m.start] : null;
       if (e) { glyph = { text: e.node.data.slice(e.off, e.off + e.len), css: e.node.parentNode.style.cssText }; break; }
-      if (node.classList?.contains('wt-prose-cell') && Number(node.dataset.col) === x) {
+      if (node.classList?.contains('ttg-prose-cell') && Number(node.dataset.col) === x) {
         glyph = { text: node.textContent, css: node.style.cssText.replace(/position:[^;]*;|top:[^;]*;|left:[^;]*;/g, '') };
         break;
       }
@@ -644,7 +644,7 @@ export class ProseLayer {
     const { cw, ch } = this._geo;
     const sr = screen.getBoundingClientRect();
     const layer = document.createElement('div');
-    layer.className = 'wt-prose-glide';
+    layer.className = 'ttg-prose-glide';
     layer.style.cssText = 'position:absolute;inset:0;';
     const moves = [];
     let sample = null;
@@ -652,7 +652,7 @@ export class ProseLayer {
       if (!rec) return;
       const knots = this._knots(y, sr);
       for (const node of rec.el.children) {
-        const m = node._wt;
+        const m = node._ttg;
         if (!m) continue;
         for (let col = m.start; col < m.end; col++) {
           const e = m.map[col - m.start];
@@ -741,7 +741,7 @@ export class ProseLayer {
     const rec = this._rows[y];
     if (!rec) return null;
     for (const run of rec.el.children) {
-      const m = run._wt;
+      const m = run._ttg;
       if (!m || col < m.start || col >= m.end) continue;
       let e = m.map[col - m.start];
       for (let c = col; !e && c > m.start; c--) e = m.map[c - 1 - m.start];
@@ -794,7 +794,7 @@ export class ProseLayer {
   debugInfo() { return { state: this.state, ...(this._lastPlan || {}) }; }
 
   // Where pinned things are drawn against xterm's own glyphs (a driver and the app's UI test
-  // read it: window.webtmux.prose.alignment()). For every pinned run (its left edge, or its right
+  // read it: window.tmuxtogo.prose.alignment()). For every pinned run (its left edge, or its right
   // edge when right-anchored) and every monospace cell the layer draws: the drawn x, the x of the
   // same cell edge in xterm's row (from xterm's own span boxes, so its real advances and letter
   // spacing), and the x the grid assumes (column × cell width), all from the screen's
@@ -851,12 +851,12 @@ export class ProseLayer {
       if (!rec?.el || !rowEls[y]) continue;
       for (const node of rec.el.children) {
         let col; let side; let kind;
-        if (node.classList.contains('wt-prose-run')) {
+        if (node.classList.contains('ttg-prose-run')) {
           const a = node.dataset.anchor;
           if (a === 'right') { col = Number(node.dataset.end) - 1; side = 'right'; kind = 'R'; }
           else if (a === 'left') { col = Number(node.dataset.col); side = 'left'; kind = 'L'; }
           else continue;
-        } else if (node.classList.contains('wt-prose-cell')) {
+        } else if (node.classList.contains('ttg-prose-cell')) {
           col = Number(node.dataset.col); side = 'left'; kind = 'C';
         } else continue;
         const r = node.getBoundingClientRect();
@@ -897,8 +897,8 @@ export class ProseLayer {
       if (!rec?.el) continue;
       let t = ''; let c = 0;
       for (const node of rec.el.children) {
-        if (node.classList.contains('wt-prose-run')) t += { left: 'L', right: 'R', flow: 'F' }[node.dataset.anchor] || '?';
-        else if (node.classList.contains('wt-prose-cell')) c++;
+        if (node.classList.contains('ttg-prose-run')) t += { left: 'L', right: 'R', flow: 'F' }[node.dataset.anchor] || '?';
+        else if (node.classList.contains('ttg-prose-cell')) c++;
       }
       runs.push(`${y}:${t}${c ? 'c' + c : ''}`);
     }
@@ -935,7 +935,7 @@ export class ProseLayer {
     if (!this._dbg || this._dbg.parentNode !== screen) {
       this._dbg?.remove();
       this._dbg = document.createElement('div');
-      this._dbg.className = 'wt-prose-debug';
+      this._dbg.className = 'ttg-prose-debug';
       this._dbg.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:7;overflow:hidden;font:11px/1.25 ui-monospace,monospace;';
       screen.appendChild(this._dbg);
     }
@@ -1033,7 +1033,7 @@ export class ProseLayer {
       if (fitRun(w, room / cw, cw).mode !== 'prose') continue;
       for (let x = r.start; x < r.end; x++) proseCell[x] = 1;
       const run = document.createElement('span');
-      run.className = 'wt-prose-run';
+      run.className = 'ttg-prose-run';
       run.dataset.col = String(r.start);
       run.dataset.cells = String(r.end - r.start);
       run.dataset.anchor = r.anchor;
@@ -1059,7 +1059,7 @@ export class ProseLayer {
           off += c.length;
         }
       }
-      run._wt = { start: r.start, end: r.end, map, scale: 1 };
+      run._ttg = { start: r.start, end: r.end, map, scale: 1 };
       out.push(run);
     }
     // Everything else, monospace, one cell at a time at its column.
@@ -1068,7 +1068,7 @@ export class ProseLayer {
       const css = this._css(attrs[x], styles[x]?.color || null);
       if (styles[x]?.under) { css.under = true; css.underStyle = styles[x].under; }
       const sp = this._seg(cells[x], css, o.fontFamily);
-      sp.className = 'wt-prose-cell';
+      sp.className = 'ttg-prose-cell';
       sp.dataset.col = String(x);
       sp.style.position = 'absolute';
       sp.style.top = '0';

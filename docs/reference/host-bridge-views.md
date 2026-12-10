@@ -37,12 +37,12 @@ Feature `views`, still `bridge: 2`. For an app that shows one server in several 
   or a reopened window comes back to the same layout. Only its **split layout** is its own
   — which regions exist and which window each shows, the main terminal's included. Its
   main terminal attaches its own grouped session `web-v-<id>` (tmux removes it when the page
-  goes), and its layout is the store section `split@<id>` of the shared `@wt_state`, never
+  goes), and its layout is the store section `split@<id>` of the shared `@ttg_state`, never
   mirrored from or into the shared layout. Recents, Pinned windows, sidebar and toolbar
   settings, the theme, clips, marks and the session order stay shared with every other
   view.
 - **Only in a native host.** `?view=` is honoured only when the host's message handler is
-  present (`window.webkit.messageHandlers.webtmuxHost`); in a plain browser it is ignored
+  present (`window.webkit.messageHandlers.tmuxToGoHost`); in a plain browser it is ignored
   and the tab is the primary view. (The one gate is `pageViewId` in `view-identity.js`.)
 - **Where a new view starts.** On its saved layout; with none, on the most recently used
   window no view shows (Pinned windows avoided while there is another), else any window no
@@ -180,7 +180,7 @@ way to make another (feature `otherTerminal`; `resources/js/other-terminal.js`).
 
 **The view** (feature `view`, still `bridge: 2`). For a host that describes everything on screen
 as one value (the iPhone app's scene) and wants the page to put up its part exactly. The host calls
-`window.webtmuxHost.view(v)` with `{ rev, panels, recents, pinnedBar, profile, feeds }`: `panels`
+`window.tmuxToGoHost.view(v)` with `{ rev, panels, recents, pinnedBar, profile, feeds }`: `panels`
 holds each panel's frame (`windows`, `clipboard`, `marks`, `pinned`, `expose`, `workQueue`,
 `lastUsed`: `shown`, `presentation`, `collapsed`, `section`), `recents` is where the recents bar is
 (`pageTop`, `panelTop`, `span`, `hidden`, `fullToolbar`), `pinnedBar` is `{ shown, docked }`,

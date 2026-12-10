@@ -8,7 +8,7 @@
 //   • it ends in the session and window the view left, and it does not start true at a first connect.
 // Every sample is printed, so the sequence the person would have seen is in the log. BREAK=1 serves a
 // bridge whose landing is always false: the driver must then fail.
-// Run exactly like run.sh does, with DRIVER=verify-landing-state.js (WT_RECONNECT_TIME=1 is set there).
+// Run exactly like run.sh does, with DRIVER=verify-landing-state.js (TTG_RECONNECT_TIME=1 is set there).
 const { chromium } = require('playwright');
 
 const URL = 'http://localhost:8090/';
@@ -22,10 +22,10 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 30
 
 const fakeHost = () => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push({ t: performance.now(), m: JSON.parse(JSON.stringify(m)) }),
   } } };
-  window.__webtmuxHostInit = { v: 1, profile: { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], hostInput: true, proseText: true } };
+  window.__tmuxToGoHostInit = { v: 1, profile: { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], hostInput: true, proseText: true } };
 };
 const states = (page) => page.evaluate(() => (window.__hostMsgs || []).filter((x) => x.m.type === 'state')
   .map((x) => ({ t: Math.round(x.t), landing: x.m.state.landing, shown: x.m.state.shownWindow, prose: x.m.state.prose, link: x.m.state.link, reconnecting: x.m.state.reconnecting })));

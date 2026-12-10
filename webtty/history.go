@@ -7,7 +7,7 @@ import (
 	"log"
 	"strings"
 
-	"webtmux/pkg/tmux"
+	"tmuxtogo/pkg/tmux"
 )
 
 // The scrollback buffer as an OBJECT you can see and change, rather than a

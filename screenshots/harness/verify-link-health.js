@@ -36,7 +36,7 @@ function check(name, ok, detail = '') {
 }
 
 const toolbar = (fn, arg) => page.evaluate(([f, a]) => {
-  const el = document.querySelector('webtmux-toolbar');
+  const el = document.querySelector('tmuxtogo-toolbar');
   const rr = el.shadowRoot;
   return eval(f)(el, rr, a);
 }, [fn.toString(), arg]);
@@ -50,13 +50,13 @@ const spinState = () => toolbar((el, rr) => {
     slow: el.slowRegions,
     mute: el.stalledRegions,
     closed: el.lostRegions,
-    open: window.webtmux.manager.units.every((u) => u.ws.readyState === WebSocket.OPEN),
-    waited: window.webtmux.manager.linkWaitedMs(),
+    open: window.tmuxtogo.manager.units.every((u) => u.ws.readyState === WebSocket.OPEN),
+    waited: window.tmuxtogo.manager.linkWaitedMs(),
     // The primary region's raw judgement, so a failure here says WHY rather than just
     // "still green": how long since the ask, when the last probe went out, and the
     // measured round trip the amber budget is derived from.
     link: (() => {
-      const l = window.webtmux.manager.units[0].link;
+      const l = window.tmuxtogo.manager.units[0].link;
       const t = Date.now();
       return { rtt: Math.round(l._rtt), budget: Math.round(l.slowAfter()),
         sinceProbe: l._lastProbeAt ? t - l._lastProbeAt : null, due: l.dueProbe(t) };
@@ -67,7 +67,7 @@ const spinState = () => toolbar((el, rr) => {
 // Crop the spinner itself out of a real screenshot. A class name is not a colour.
 async function inkShot(name) {
   const box = await page.evaluate(() => {
-    const r = document.querySelector('webtmux-toolbar').shadowRoot
+    const r = document.querySelector('tmuxtogo-toolbar').shadowRoot
       .querySelector('.spin').getBoundingClientRect();
     return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) };
   });
@@ -79,7 +79,7 @@ async function inkShot(name) {
 // exactly what a suspended laptop or a wedged server looks like from in here, and
 // exactly what a readyState check cannot see.
 const goMute = () => page.evaluate(() => {
-  for (const u of window.webtmux.manager.units) {
+  for (const u of window.tmuxtogo.manager.units) {
     u._muteWs = u.ws;
     u._realSend = u.ws.send.bind(u.ws);
     u._realOnMessage = u.ws.onmessage;
@@ -89,7 +89,7 @@ const goMute = () => page.evaluate(() => {
 });
 
 const goLive = () => page.evaluate(() => {
-  for (const u of window.webtmux.manager.units) {
+  for (const u of window.tmuxtogo.manager.units) {
     // Only the socket that was muted: the page has since opened a fresh one in its place.
     if (u._muteWs !== u.ws) continue;
     if (u._realSend) u.ws.send = u._realSend;
@@ -166,9 +166,9 @@ async function main() {
   // link-health judges it lost, so the red is no longer standing to be read: the judgement
   // is checked at the unit, and the fresh socket is what the page does about it. The steady
   // red with a Reconnect now button is an offline browser (verify-reconnect-status.js).
-  await page.evaluate(() => { window.__lostSeen = null; window.__muteWss = window.webtmux.manager.units.map((u) => u.ws); });
+  await page.evaluate(() => { window.__lostSeen = null; window.__muteWss = window.tmuxtogo.manager.units.map((u) => u.ws); });
   await page.evaluate(() => {
-    for (const u of window.webtmux.manager.units) {
+    for (const u of window.tmuxtogo.manager.units) {
       const was = u.onRecovery;
       u.onRecovery = (kind, unit) => { if (kind === 'mute') window.__lostSeen = { mute: unit.isMute(), open: unit.ws.readyState === WebSocket.OPEN }; return was && was.call(u, kind, unit); };
     }
@@ -178,7 +178,7 @@ async function main() {
   let reopened = null;
   for (let i = 0; i < 60 && reopened === null; i++) {
     await sleep(500);
-    if (await page.evaluate(() => window.webtmux.manager.units.every((u, k) => u.ws !== window.__muteWss[k] && u.isConnected()))) reopened = i * 500;
+    if (await page.evaluate(() => window.tmuxtogo.manager.units.every((u, k) => u.ws !== window.__muteWss[k] && u.isConnected()))) reopened = i * 500;
   }
   const seen = await page.evaluate(() => window.__lostSeen);
   check('an ask that is never answered is judged lost, as a MUTE (not closed) socket that was still OPEN',
@@ -223,7 +223,7 @@ async function main() {
     away.link.sinceProbe > IDLE_PROBE_MS && away.link.due === false,
     JSON.stringify({ before: hiddenAt.link, after: away.link }));
 
-  await page.evaluate(() => { window.__muteWss = window.webtmux.manager.units.map((u) => u.ws); });
+  await page.evaluate(() => { window.__muteWss = window.tmuxtogo.manager.units.map((u) => u.ws); });
   const wokeAt = Date.now();
   await page.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
@@ -235,7 +235,7 @@ async function main() {
   let coloured = null;
   for (let i = 0; i < 60; i++) {
     const s = await spinState();
-    const fresh = await page.evaluate(() => window.webtmux.manager.units.some((u, k) => u.ws !== window.__muteWss[k]));
+    const fresh = await page.evaluate(() => window.tmuxtogo.manager.units.some((u, k) => u.ws !== window.__muteWss[k]));
     if (s.cls || fresh) { coloured = { ...s, fresh, ms: Date.now() - wokeAt }; break; }
     await sleep(250);
   }

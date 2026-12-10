@@ -1,4 +1,4 @@
-// Find keeps the terminal's size (find-keep.js; webtmux-ios worklist item 245).
+// Find keeps the terminal's size (find-keep.js; tmuxtogo-ios worklist item 245).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -98,14 +98,14 @@ test('the controller: on with the flag, the pan painted, off resets it in the sa
   assert.equal(k.on, true);
   assert.ok(d.attrs.has('data-wt-find-keep'));
   assert.equal(k.reveal(600, 620), true);
-  assert.equal(d.props.get('--wt-find-pan-y'), `${-(620 - 408)}px`);
+  assert.equal(d.props.get('--ttg-find-pan-y'), `${-(620 - 408)}px`);
   assert.equal(k.state().inView, true);
   assert.ok(changes >= 2);
   k.apply({ keep: false, terminal: TERM, viewport: VP, insets: { bottom: 34 } });
   assert.equal(k.on, false);
   assert.deepEqual(k.pan, { x: 0, y: 0 });
   assert.ok(!d.attrs.has('data-wt-find-keep'));
-  assert.equal(d.props.has('--wt-find-pan-y'), false);
+  assert.equal(d.props.has('--ttg-find-pan-y'), false);
   assert.equal(k.reveal(600, 620), false, 'no reveal while off');
 });
 

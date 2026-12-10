@@ -6,7 +6,7 @@
 //      cache is cleared explicitly rather than by racing the sidebar's 2s capture
 //      poll, because the empty cache IS the mechanism and a timing race would make
 //      the test flaky in both directions.
-//   2. Exposé's Show filter narrows the mosaic to one @wt_working state, and the
+//   2. Exposé's Show filter narrows the mosaic to one @ttg_working state, and the
 //      header's "N of M" tells the truth about it.
 //   3. The two mouse-mode buttons are one dropdown, both gesture groups are in it,
 //      and picking a row really changes the focused unit's mode.
@@ -37,9 +37,9 @@ const el = (tag) => (fn, arg) => page.evaluate(([t, f, a]) => {
   return eval(f)(node, node.shadowRoot, a);
 }, [tag, fn.toString(), arg]);
 
-const toolbar = el('webtmux-toolbar');
-const sidebar = el('webtmux-sidebar');
-const expose = el('webtmux-expose');
+const toolbar = el('tmuxtogo-toolbar');
+const sidebar = el('tmuxtogo-sidebar');
+const expose = el('tmuxtogo-expose');
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
 
 // tmux runs in THIS container, on the harness's private socket, so the driver can
@@ -120,9 +120,9 @@ async function main() {
   // ---- 2. the Exposé Show filter ---------------------------------------------
   // Give three windows known statuses. The filter must count these, not the tiles it
   // happens to have already built.
-  tmux('set-option', '-t', 'dev:build', '-w', '@wt_working', '1');
-  tmux('set-option', '-t', 'dev:server', '-w', '@wt_working', '2');
-  tmux('set-option', '-t', 'dev:tests', '-w', '@wt_working', '0');
+  tmux('set-option', '-t', 'dev:build', '-w', '@ttg_working', '1');
+  tmux('set-option', '-t', 'dev:server', '-w', '@ttg_working', '2');
+  tmux('set-option', '-t', 'dev:tests', '-w', '@ttg_working', '0');
   await sleep(1500);                        // one layout push carries allWorking
 
   await page.keyboard.press('Control+Alt+f');
@@ -162,7 +162,7 @@ async function main() {
     all.filter === 'all' && all.tiles === total, `${all.tiles} of ${total}`);
 
   // A status nothing reports must say so, rather than looking like an empty server.
-  tmux('set-option', '-t', 'dev:server', '-w', '-u', '@wt_working');
+  tmux('set-option', '-t', 'dev:server', '-w', '-u', '@ttg_working');
   await sleep(1500);
   const none = await pickFilter('needs you');
   check('an empty status view explains itself',
@@ -250,17 +250,17 @@ async function main() {
     input.focus();
     input.value = '';
     const dt = new DataTransfer();
-    dt.setData('text/plain', 'webtmux/plan-webtmux-portable-deps.md');
+    dt.setData('text/plain', 'tmuxtogo/plan-tmuxtogo-portable-deps.md');
     input.dispatchEvent(new ClipboardEvent('paste', {
       clipboardData: dt, bubbles: true, cancelable: true, composed: true,
     }));
     return { value: input.value, caret: input.selectionStart };
   });
   check('pasting a path into the rename box inserts the trimmed name',
-    renamed.value === 'plan-webtmux-portable-deps',
+    renamed.value === 'plan-tmuxtogo-portable-deps',
     `dblclick=${pasted}, got ${JSON.stringify(renamed)}`);
   check('and the caret lands after it, not selecting it',
-    renamed.caret === 'plan-webtmux-portable-deps'.length, `caret=${renamed.caret}`);
+    renamed.caret === 'plan-tmuxtogo-portable-deps'.length, `caret=${renamed.caret}`);
   await page.keyboard.press('Escape');
   await sleep(300);
 

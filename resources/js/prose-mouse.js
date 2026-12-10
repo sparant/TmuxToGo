@@ -1,5 +1,5 @@
 // Prose font (item 278), the mouse: where a pointer over a prose row is in the terminal's
-// cells. Standing design: DESIGN-prose-font.md in webtmux-ios ("The mouse is translated back
+// cells. Standing design: DESIGN-prose-font.md in tmuxtogo-ios ("The mouse is translated back
 // to cells"). Pure: no DOM, so test/prose-mouse.test.mjs runs it under node; prose-layer.js
 // measures the boxes and re-dispatches the event.
 //

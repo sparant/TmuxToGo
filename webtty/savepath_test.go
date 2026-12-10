@@ -15,9 +15,9 @@ import (
 func TestPathMapRewritesOnBoundaries(t *testing.T) {
 	maps := parsePathMap("/home/you/Projects=/workspace, /var/log=/logs")
 
-	got, ok := applyPathMap(maps, "/home/you/Projects/webtmux/out.txt")
-	if !ok || got != "/workspace/webtmux/out.txt" {
-		t.Fatalf("prefix rewrite = %q (%v), want /workspace/webtmux/out.txt", got, ok)
+	got, ok := applyPathMap(maps, "/home/you/Projects/tmuxtogo/out.txt")
+	if !ok || got != "/workspace/tmuxtogo/out.txt" {
+		t.Fatalf("prefix rewrite = %q (%v), want /workspace/tmuxtogo/out.txt", got, ok)
 	}
 	// The prefix itself maps.
 	if got, ok := applyPathMap(maps, "/home/you/Projects"); !ok || got != "/workspace" {
@@ -76,7 +76,7 @@ func TestTildeExpandsToTheConfiguredHome(t *testing.T) {
 	}
 }
 
-// The bug this whole file exists for: tmux reports a host directory, webtmux is
+// The bug this whole file exists for: tmux reports a host directory, tmuxtogo is
 // in a container and can't see it, and the user gets a bare open(2) error about
 // a path that plainly exists in their own shell.
 func TestMissingDirectoryIsExplainedNotJustReported(t *testing.T) {
@@ -99,7 +99,7 @@ func TestMissingDirectoryIsExplainedNotJustReported(t *testing.T) {
 
 func TestTypedHostPathIsMappedRatherThanFailing(t *testing.T) {
 	server := t.TempDir()
-	t.Setenv("WEBTMUX_PATH_MAP", "/home/you/Projects="+server)
+	t.Setenv("TMUXTOGO_PATH_MAP", "/home/you/Projects="+server)
 
 	env := SaveEnv{BaseDir: server, Home: server}
 	got, err := resolveSavePath(env, "/home/you/Projects/out.txt")
@@ -128,8 +128,8 @@ func TestEmptyPathIsRejected(t *testing.T) {
 
 func TestDescribeSaveEnvUsesThePaneDirWhenItIsVisible(t *testing.T) {
 	pane := t.TempDir()
-	t.Setenv("WEBTMUX_PATH_MAP", "")
-	t.Setenv("WEBTMUX_SAVE_DIR", t.TempDir())
+	t.Setenv("TMUXTOGO_PATH_MAP", "")
+	t.Setenv("TMUXTOGO_SAVE_DIR", t.TempDir())
 
 	env := describeSaveEnv(pane, "")
 	if !env.PaneVisible || env.BaseDir != pane {
@@ -148,9 +148,9 @@ func TestDescribeSaveEnvUsesThePaneDirWhenItIsVisible(t *testing.T) {
 // there — and report success for a file that dies with the container. It must
 // refuse instead, and say what does work.
 func TestContainerWithNoSharedDirectoryRefusesToSave(t *testing.T) {
-	t.Setenv("WEBTMUX_PATH_MAP", "")
-	t.Setenv("WEBTMUX_SAVE_DIR", "")
-	t.Setenv("WEBTMUX_IN_CONTAINER", "1")
+	t.Setenv("TMUXTOGO_PATH_MAP", "")
+	t.Setenv("TMUXTOGO_SAVE_DIR", "")
+	t.Setenv("TMUXTOGO_IN_CONTAINER", "1")
 
 	env := describeSaveEnv("/home/you/Projects", "")
 	if !env.Blocked || env.BaseDir != "" {
@@ -164,7 +164,7 @@ func TestContainerWithNoSharedDirectoryRefusesToSave(t *testing.T) {
 		if err == nil {
 			t.Fatalf("%q should be refused when nothing is shared", path)
 		}
-		for _, want := range []string{"to your browser", "WEBTMUX_SAVE_DIR", "container"} {
+		for _, want := range []string{"to your browser", "TMUXTOGO_SAVE_DIR", "container"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("refusal for %q is missing %q:\n  %s", path, want, err)
 			}
@@ -173,12 +173,12 @@ func TestContainerWithNoSharedDirectoryRefusesToSave(t *testing.T) {
 }
 
 // The user can answer the question the operator didn't: they know which paths
-// inside the container are mounted, and webtmux cannot.
+// inside the container are mounted, and tmuxtogo cannot.
 func TestAUserChosenDirectoryUnblocksAContainer(t *testing.T) {
 	mounted := t.TempDir()
-	t.Setenv("WEBTMUX_PATH_MAP", "")
-	t.Setenv("WEBTMUX_SAVE_DIR", "")
-	t.Setenv("WEBTMUX_IN_CONTAINER", "1")
+	t.Setenv("TMUXTOGO_PATH_MAP", "")
+	t.Setenv("TMUXTOGO_SAVE_DIR", "")
+	t.Setenv("TMUXTOGO_IN_CONTAINER", "1")
 
 	env := describeSaveEnv("/home/you/Projects", mounted)
 	if env.Blocked || env.Chosen != mounted || env.ChosenError != "" {
@@ -197,9 +197,9 @@ func TestAUserChosenDirectoryUnblocksAContainer(t *testing.T) {
 // and more recent statement of where THIS file should go.
 func TestAUserChosenDirectoryOutranksTheConfiguredOne(t *testing.T) {
 	configured, chosen := t.TempDir(), t.TempDir()
-	t.Setenv("WEBTMUX_PATH_MAP", "")
-	t.Setenv("WEBTMUX_SAVE_DIR", configured)
-	t.Setenv("WEBTMUX_IN_CONTAINER", "1")
+	t.Setenv("TMUXTOGO_PATH_MAP", "")
+	t.Setenv("TMUXTOGO_SAVE_DIR", configured)
+	t.Setenv("TMUXTOGO_IN_CONTAINER", "1")
 
 	env := describeSaveEnv("/nowhere/visible", chosen)
 	if env.BaseDir != chosen {
@@ -211,9 +211,9 @@ func TestAUserChosenDirectoryOutranksTheConfiguredOne(t *testing.T) {
 // REPORTED, never silently swapped for something else — that is precisely how a
 // file ends up somewhere nobody thinks to look.
 func TestABadChosenDirectoryIsReportedNotSubstituted(t *testing.T) {
-	t.Setenv("WEBTMUX_PATH_MAP", "")
-	t.Setenv("WEBTMUX_SAVE_DIR", "")
-	t.Setenv("WEBTMUX_IN_CONTAINER", "1")
+	t.Setenv("TMUXTOGO_PATH_MAP", "")
+	t.Setenv("TMUXTOGO_SAVE_DIR", "")
+	t.Setenv("TMUXTOGO_IN_CONTAINER", "1")
 
 	for _, bad := range []string{"/definitely/not/mounted", "workspace"} {
 		env := describeSaveEnv("/home/you/Projects", bad)
@@ -237,14 +237,14 @@ func TestABadChosenDirectoryIsReportedNotSubstituted(t *testing.T) {
 // resolve.
 func TestTildeIsRefusedInAContainerWithNoDeclaredHome(t *testing.T) {
 	mounted := t.TempDir()
-	t.Setenv("WEBTMUX_HOME", "")
-	t.Setenv("WEBTMUX_SAVE_DIR", "")
-	t.Setenv("WEBTMUX_PATH_MAP", "")
-	t.Setenv("WEBTMUX_IN_CONTAINER", "1")
+	t.Setenv("TMUXTOGO_HOME", "")
+	t.Setenv("TMUXTOGO_SAVE_DIR", "")
+	t.Setenv("TMUXTOGO_PATH_MAP", "")
+	t.Setenv("TMUXTOGO_IN_CONTAINER", "1")
 
 	env := describeSaveEnv("/home/you/Projects", mounted)
 	if env.Home != "" {
-		t.Fatalf("a container with no WEBTMUX_HOME has no ~: %+v", env)
+		t.Fatalf("a container with no TMUXTOGO_HOME has no ~: %+v", env)
 	}
 	_, err := resolveSavePath(env, "~/out.txt")
 	if err == nil {
@@ -257,16 +257,16 @@ func TestTildeIsRefusedInAContainerWithNoDeclaredHome(t *testing.T) {
 }
 
 // Declaring a shared directory is what unblocks it — that env var is the only
-// signal webtmux has that a directory is reachable from outside the container.
+// signal tmuxtogo has that a directory is reachable from outside the container.
 func TestDeclaringASaveDirUnblocksAContainer(t *testing.T) {
 	saves := filepath.Join(t.TempDir(), "saves")
-	t.Setenv("WEBTMUX_PATH_MAP", "")
-	t.Setenv("WEBTMUX_SAVE_DIR", saves)
-	t.Setenv("WEBTMUX_IN_CONTAINER", "1")
+	t.Setenv("TMUXTOGO_PATH_MAP", "")
+	t.Setenv("TMUXTOGO_SAVE_DIR", saves)
+	t.Setenv("TMUXTOGO_IN_CONTAINER", "1")
 
 	env := describeSaveEnv("/home/you/Projects", "")
 	if env.Blocked {
-		t.Fatalf("WEBTMUX_SAVE_DIR should unblock saving: %+v", env)
+		t.Fatalf("TMUXTOGO_SAVE_DIR should unblock saving: %+v", env)
 	}
 	got, err := resolveSavePath(env, "out.txt")
 	if err != nil {
@@ -277,14 +277,14 @@ func TestDeclaringASaveDirUnblocksAContainer(t *testing.T) {
 	}
 }
 
-// Outside a container, webtmux and tmux share a filesystem, so the old fallback
+// Outside a container, tmuxtogo and tmux share a filesystem, so the old fallback
 // (the server's own home) is a real place and must survive.
 func TestOutsideAContainerAnInvisiblePaneDirStillFallsBack(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("WEBTMUX_PATH_MAP", "")
-	t.Setenv("WEBTMUX_SAVE_DIR", "")
-	t.Setenv("WEBTMUX_IN_CONTAINER", "0")
-	t.Setenv("WEBTMUX_HOME", home)
+	t.Setenv("TMUXTOGO_PATH_MAP", "")
+	t.Setenv("TMUXTOGO_SAVE_DIR", "")
+	t.Setenv("TMUXTOGO_IN_CONTAINER", "0")
+	t.Setenv("TMUXTOGO_HOME", home)
 
 	env := describeSaveEnv("/definitely/not/here", "")
 	if env.Blocked || env.BaseDir != home {
@@ -294,8 +294,8 @@ func TestOutsideAContainerAnInvisiblePaneDirStillFallsBack(t *testing.T) {
 
 func TestDescribeSaveEnvFallsBackWhenThePaneDirIsInvisible(t *testing.T) {
 	save := filepath.Join(t.TempDir(), "saves")
-	t.Setenv("WEBTMUX_PATH_MAP", "")
-	t.Setenv("WEBTMUX_SAVE_DIR", save)
+	t.Setenv("TMUXTOGO_PATH_MAP", "")
+	t.Setenv("TMUXTOGO_SAVE_DIR", save)
 
 	env := describeSaveEnv("/definitely/not/here", "")
 	if env.PaneVisible {
@@ -304,15 +304,15 @@ func TestDescribeSaveEnvFallsBackWhenThePaneDirIsInvisible(t *testing.T) {
 	if env.BaseDir != save {
 		t.Fatalf("BaseDir = %q, want the configured save dir %q", env.BaseDir, save)
 	}
-	// WEBTMUX_SAVE_DIR is an instruction, so it is created rather than ignored.
+	// TMUXTOGO_SAVE_DIR is an instruction, so it is created rather than ignored.
 	if st, err := os.Stat(save); err != nil || !st.IsDir() {
-		t.Fatalf("WEBTMUX_SAVE_DIR was not created: %v", err)
+		t.Fatalf("TMUXTOGO_SAVE_DIR was not created: %v", err)
 	}
 }
 
 func TestDescribeSaveEnvReportsAMappedPaneDir(t *testing.T) {
 	server := t.TempDir()
-	t.Setenv("WEBTMUX_PATH_MAP", "/home/you/Projects="+server)
+	t.Setenv("TMUXTOGO_PATH_MAP", "/home/you/Projects="+server)
 
 	env := describeSaveEnv("/home/you/Projects", "")
 	if !env.PaneVisible || !env.Mapped || env.BaseDir != server {
@@ -324,15 +324,15 @@ func TestDescribeSaveEnvReportsAMappedPaneDir(t *testing.T) {
 // decides whether saving is refused, not just how a sentence reads, and the
 // tests above depend on being able to flip it either way.
 func TestContainerDetectionCanBeForcedEitherWay(t *testing.T) {
-	t.Setenv("WEBTMUX_IN_CONTAINER", "1")
+	t.Setenv("TMUXTOGO_IN_CONTAINER", "1")
 	if !inContainer() {
-		t.Fatal("WEBTMUX_IN_CONTAINER=1 should force true")
+		t.Fatal("TMUXTOGO_IN_CONTAINER=1 should force true")
 	}
-	t.Setenv("WEBTMUX_IN_CONTAINER", "0")
+	t.Setenv("TMUXTOGO_IN_CONTAINER", "0")
 	if inContainer() {
-		t.Fatal("WEBTMUX_IN_CONTAINER=0 should force false")
+		t.Fatal("TMUXTOGO_IN_CONTAINER=0 should force false")
 	}
-	t.Setenv("WEBTMUX_IN_CONTAINER", "1")
+	t.Setenv("TMUXTOGO_IN_CONTAINER", "1")
 	if !inContainer() {
 		t.Fatal("the override must be re-read, not cached from the first call")
 	}
@@ -345,14 +345,14 @@ func TestContainerDetectionCanBeForcedEitherWay(t *testing.T) {
 // what it must refuse — which is the half that was missing, and the half that
 // turned "save this pane's buffer" into a write-anywhere primitive.
 
-// saveEnvIn is the boring, fully-permitted environment: webtmux and tmux share a
+// saveEnvIn is the boring, fully-permitted environment: tmuxtogo and tmux share a
 // filesystem and the pane's own directory is the base.
 func saveEnvIn(t *testing.T, dir string) SaveEnv {
 	t.Helper()
-	t.Setenv("WEBTMUX_PATH_MAP", "")
-	t.Setenv("WEBTMUX_SAVE_DIR", "")
-	t.Setenv("WEBTMUX_IN_CONTAINER", "1") // no implicit $HOME/cwd roots — only `dir`
-	t.Setenv("WEBTMUX_HOME", "")
+	t.Setenv("TMUXTOGO_PATH_MAP", "")
+	t.Setenv("TMUXTOGO_SAVE_DIR", "")
+	t.Setenv("TMUXTOGO_IN_CONTAINER", "1") // no implicit $HOME/cwd roots — only `dir`
+	t.Setenv("TMUXTOGO_HOME", "")
 	return SaveEnv{BaseDir: dir, PaneVisible: true, Container: true, Writable: true}
 }
 
@@ -379,8 +379,8 @@ func TestAbsolutePathsLoseTheirBypass(t *testing.T) {
 	env := saveEnvIn(t, base)
 
 	// The old rule honored an absolute path "as typed". /etc exists and, for a
-	// webtmux running as root (a container default), is writable.
-	for _, path := range []string{"/etc/webtmux-owned.conf", "/tmp/anywhere.txt"} {
+	// tmuxtogo running as root (a container default), is writable.
+	for _, path := range []string{"/etc/tmuxtogo-owned.conf", "/tmp/anywhere.txt"} {
 		if _, err := resolveSavePath(env, path); err == nil {
 			t.Errorf("%q was accepted; an absolute path is not an authorization", path)
 		}
@@ -400,7 +400,7 @@ func TestTildeIsSubjectToContainment(t *testing.T) {
 	base, home := t.TempDir(), t.TempDir()
 	env := saveEnvIn(t, base)
 
-	// A declared WEBTMUX_HOME is itself a root — someone named it.
+	// A declared TMUXTOGO_HOME is itself a root — someone named it.
 	env.Home = home
 	if _, err := resolveSavePath(env, "~/notes.txt"); err != nil {
 		t.Fatalf("a declared home is a save destination: %v", err)
@@ -447,10 +447,10 @@ func TestASymlinkedTargetCannotEscape(t *testing.T) {
 // Containment must not break the deployments the allowlist is built from.
 func TestEveryDeclaredDirectoryIsAllowed(t *testing.T) {
 	pane, configured, chosen := t.TempDir(), t.TempDir(), t.TempDir()
-	t.Setenv("WEBTMUX_PATH_MAP", "")
-	t.Setenv("WEBTMUX_SAVE_DIR", configured)
-	t.Setenv("WEBTMUX_IN_CONTAINER", "1")
-	t.Setenv("WEBTMUX_HOME", "")
+	t.Setenv("TMUXTOGO_PATH_MAP", "")
+	t.Setenv("TMUXTOGO_SAVE_DIR", configured)
+	t.Setenv("TMUXTOGO_IN_CONTAINER", "1")
+	t.Setenv("TMUXTOGO_HOME", "")
 
 	env := SaveEnv{BaseDir: pane, Chosen: chosen, PaneVisible: true, Container: true}
 	for _, dir := range []string{pane, configured, chosen} {
@@ -463,16 +463,16 @@ func TestEveryDeclaredDirectoryIsAllowed(t *testing.T) {
 // The container-with-nothing-shared case: there is no root at all, so the
 // refusal is the "name a directory" message rather than a list of none.
 func TestABlockedEnvRefusesAbsolutePathsToo(t *testing.T) {
-	t.Setenv("WEBTMUX_PATH_MAP", "")
-	t.Setenv("WEBTMUX_SAVE_DIR", "")
-	t.Setenv("WEBTMUX_IN_CONTAINER", "1")
+	t.Setenv("TMUXTOGO_PATH_MAP", "")
+	t.Setenv("TMUXTOGO_SAVE_DIR", "")
+	t.Setenv("TMUXTOGO_IN_CONTAINER", "1")
 
 	env := describeSaveEnv("/home/you/Projects", "")
 	if !env.Blocked {
 		t.Fatalf("expected a blocked env: %+v", env)
 	}
 	// An absolute path used to be waved through here on the theory that the typer
-	// knew about a mount webtmux couldn't infer. The dropdown is how they say so
+	// knew about a mount tmuxtogo couldn't infer. The dropdown is how they say so
 	// now, and it is checked.
 	if _, err := resolveSavePath(env, filepath.Join(t.TempDir(), "out.txt")); err == nil {
 		t.Error("an absolute path bypassed a blocked environment")

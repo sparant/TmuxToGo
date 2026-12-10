@@ -15,7 +15,7 @@
 //      and that keydown is cancelled so no composition or dead key starts.
 //   3. the right Option sends no ESC, and its keydown is left alone, so the browser composes
 //      as before (the composed character then arrives as text: `ƒ`, cat -v M-FM-^R).
-//   4. a ⌃⌥ chord (⌃⌥T, Terminal > Text) still does its webtmux action and sends nothing.
+//   4. a ⌃⌥ chord (⌃⌥T, Terminal > Text) still does its tmuxtogo action and sends nothing.
 //   5. the menu row switches it off: no ESC from the left Option; the choice survives a
 //      reload; switching it back on sends ESC again.
 //   6. not a Mac (no override): the setting is not offered, and Alt+f is xterm.js's own ESC f.
@@ -102,7 +102,7 @@ const macKeydown = (page, extra = {}) => page.evaluate((x) => {
 }, extra);
 
 const toolbarEval = (page, fn) => page.evaluate(([f]) => {
-  const tb = document.querySelector('webtmux-toolbar');
+  const tb = document.querySelector('tmuxtogo-toolbar');
   return eval(f)(tb, tb?.shadowRoot);
 }, [fn.toString()]);
 
@@ -130,7 +130,7 @@ const menuRow = (page) => toolbarEval(page, (tb, rr) => {
 });
 const settingValue = (page) => page.evaluate(async () => {
   const { settings } = await import('/js/settings-registry.js');
-  return { present: settings.present('terminal.leftOptionAlt'), value: settings.get('terminal.leftOptionAlt'), stored: localStorage.getItem('webtmux-left-option-alt') };
+  return { present: settings.present('terminal.leftOptionAlt'), value: settings.get('terminal.leftOptionAlt'), stored: localStorage.getItem('tmuxtogo-left-option-alt') };
 });
 
 async function macPart(browser) {
@@ -147,7 +147,7 @@ async function macPart(browser) {
   check('…saying what the right Option still does', /right Option/.test(row?.hint || ''), row?.hint);
   check('…drawn inside the menu', row?.inside === true);
   fs.mkdirSync(SHOTS, { recursive: true });
-  await page.locator('webtmux-toolbar [data-left-option-alt]').scrollIntoViewIfNeeded();
+  await page.locator('tmuxtogo-toolbar [data-left-option-alt]').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/left-option-menu.png` });
   await closeMouseMenu(page);
 
@@ -192,7 +192,7 @@ async function macPart(browser) {
   check('…its keydown is left to the browser (not cancelled), so it composes as before', k4.prevented === false, JSON.stringify(k4));
   check('…and the composed ƒ reaches the program as ƒ (cat -v M-FM-^R)', l.some((x) => x === 'M-FM-^R.4.'), JSON.stringify(l));
 
-  // ---- 4. a ⌃⌥ chord is still webtmux's -----------------------------------------------
+  // ---- 4. a ⌃⌥ chord is still tmuxtogo's -----------------------------------------------
   const text0 = await page.evaluate(async () => (await import('/js/settings-registry.js')).settings.get('terminal.text'));
   await page.keyboard.down('Control');
   await page.keyboard.down('AltLeft');
@@ -201,7 +201,7 @@ async function macPart(browser) {
   await page.keyboard.up('Control');
   const text1 = await until(async () => { const v = await page.evaluate(async () => (await import('/js/settings-registry.js')).settings.get('terminal.text')); return v !== text0 ? { v } : null; }, 3000);
   l = await endLine(page, '.5.');
-  check('⌃⌥T still does its webtmux action (Prose text flips)', !!text1 && text1.v !== text0, `${text0} -> ${text1?.v}`);
+  check('⌃⌥T still does its tmuxtogo action (Prose text flips)', !!text1 && text1.v !== text0, `${text0} -> ${text1?.v}`);
   check('…and sends nothing to the pane', l.some((x) => x === '.5.') && !l.some((x) => x.includes('^[') || x.includes('^T')), JSON.stringify(l));
   await page.keyboard.down('Control');
   await page.keyboard.down('AltLeft');
@@ -212,7 +212,7 @@ async function macPart(browser) {
 
   // ---- 5. switched off from the menu ----------------------------------------------------
   await openMouseMenu(page);
-  await page.locator('webtmux-toolbar [data-left-option-alt]').click();
+  await page.locator('tmuxtogo-toolbar [data-left-option-alt]').click();
   await sleep(300);
   const rowOff = await menuRow(page);
   const sOff = await settingValue(page);
@@ -233,7 +233,7 @@ async function macPart(browser) {
   await openMouseMenu(page);
   const rowReload = await menuRow(page);
   check('the choice survives a reload (row unticked)', rowReload?.pressed === 'false', JSON.stringify(rowReload));
-  await page.locator('webtmux-toolbar [data-left-option-alt]').click();
+  await page.locator('tmuxtogo-toolbar [data-left-option-alt]').click();
   await sleep(300);
   const rowOn = await menuRow(page);
   check('clicking again switches it back on', rowOn?.pressed === 'true' && (await settingValue(page)).stored === '1', JSON.stringify(rowOn));

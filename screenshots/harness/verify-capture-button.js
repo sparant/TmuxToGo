@@ -15,14 +15,14 @@ async function until(fn, ms = 10000) {
   return v;
 }
 const mgr = (p, fn, arg) => p.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
-const caps = () => tmux('list-buffers', '-F', '#{buffer_name}').split('\n').filter((l) => l.startsWith('webtmux-cap-'));
+const caps = () => tmux('list-buffers', '-F', '#{buffer_name}').split('\n').filter((l) => l.startsWith('tmuxtogo-cap-'));
 
 const pill = (p) => p.evaluate(() => {
-  const b = document.querySelector('.wt-capture-button');
+  const b = document.querySelector('.ttg-capture-button');
   if (!b || b.style.display === 'none' || !b.offsetParent) return null;
   const r = b.getBoundingClientRect();
   const t = window.splitManager.focusedUnit.terminalEl.getBoundingClientRect();
-  const tb = document.querySelector('webtmux-toolbar')?.getBoundingClientRect();
+  const tb = document.querySelector('tmuxtogo-toolbar')?.getBoundingClientRect();
   const m = /rgba?\(([^)]+)\)/.exec(getComputedStyle(b).backgroundColor);
   const parts = m ? m[1].split(',').map(Number) : [];
   return {
@@ -56,7 +56,7 @@ async function run(label, ctxOpts, tap) {
   // every point of the terminal's top-right corner belongs to the terminal itself.
   const quiet = await p.evaluate(() => {
     const t = window.splitManager.focusedUnit.terminalEl, r = t.getBoundingClientRect();
-    const shown = [...document.querySelectorAll('.wt-capture-button')].filter((b) => b.style.display !== 'none' && b.offsetParent).length;
+    const shown = [...document.querySelectorAll('.ttg-capture-button')].filter((b) => b.style.display !== 'none' && b.offsetParent).length;
     const foreign = [];
     for (const dx of [12, 40, 90, 160]) for (const dy of [12, 30, 50]) {
       const e = document.elementFromPoint(r.right - dx, r.top + dy);
@@ -82,28 +82,28 @@ async function run(label, ctxOpts, tap) {
   check(`${label}: spoken name starts with the label (item 183)`, !!s && s.aria.startsWith('Find in capture'), s && s.aria);
   check(`${label}: translucent`, !!s && s.alpha < 1, s && String(s.alpha));
   check(`${label}: inside the pane, top-right`, !!s && s.inside && s.topRight);
-  const hit = await p.evaluate(() => { const b = document.querySelector('.wt-capture-button').getBoundingClientRect(); const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!e && e.classList.contains('wt-capture-button'); });
+  const hit = await p.evaluate(() => { const b = document.querySelector('.ttg-capture-button').getBoundingClientRect(); const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!e && e.classList.contains('ttg-capture-button'); });
   // The page's own find field (a phone width, no host drawing find) hangs over the pill's corner: that is the
   // screen-find form's own layout from item 164, not item 323, so it is reported and the tap is made by script there.
-  const cover = await p.evaluate(() => { const b = document.querySelector('.wt-capture-button').getBoundingClientRect(); const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return e ? `${e.tagName}.${e.className}` : 'none'; });
-  const ownField = /^WEBTMUX-TOOLBAR/.test(cover) && !!ctxOpts.hasTouch;
+  const cover = await p.evaluate(() => { const b = document.querySelector('.ttg-capture-button').getBoundingClientRect(); const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return e ? `${e.tagName}.${e.className}` : 'none'; });
+  const ownField = /^TMUXTOGO-TOOLBAR/.test(cover) && !!ctxOpts.hasTouch;
   if (ownField) console.log(`INFO  ${label}: the page's own find field covers the pill at this width (${cover}); tapping by script`);
   else check(`${label}: nothing covers the button (sidebar overlay etc.)`, hit, cover);
   check(`${label}: clear of the toolbar`, !!s && s.clearOfBar);
   check(`${label}: tooltip`, !!s && s.title.startsWith("Open this window's buffer as a read-only capture"), s && s.title);
   if (ctxOpts.hasTouch) check(`${label}: touch target >= 44px`, !!s && s.h >= 44, s && String(s.h));
-  if (ownField) await p.evaluate(() => document.querySelector('.wt-capture-button').click()); else await tap(p);
+  if (ownField) await p.evaluate(() => document.querySelector('.ttg-capture-button').click()); else await tap(p);
   const opened = await until(() => mgr(p, (m) => m.readers.includes(m.focusedView) && !!m.findReader && m.captures.length >= 1));
   check(`${label}: tap opens a focused reader`, !!opened);
   const buf = await until(() => caps().length >= 1);
-  check(`${label}: a webtmux-cap-* buffer exists`, !!buf, JSON.stringify(caps()));
+  check(`${label}: a tmuxtogo-cap-* buffer exists`, !!buf, JSON.stringify(caps()));
   const listed = await mgr(p, (m) => (m.sidebar?.captures || []).length);
   check(`${label}: capture listed`, listed >= 1, String(listed));
   // Item 183: never while a capture view is the focused view, even with the live pane under
   // it still in copy mode.
   const hidden = await until(() => p.evaluate(() => {
     const m = window.splitManager;
-    const all = [...document.querySelectorAll('.wt-capture-button')];
+    const all = [...document.querySelectorAll('.ttg-capture-button')];
     return m.readers.includes(m.focusedView) && all.every((b) => b.style.display === 'none')
       ? { copy: m.units.map((u) => !!u.inCopyMode), n: all.length } : null;
   }));
@@ -122,8 +122,8 @@ async function run(label, ctxOpts, tap) {
 }
 
 (async () => {
-  await run('mouse', { viewport: { width: 1400, height: 900 } }, (p) => p.click('.wt-capture-button'));
-  await run('touch', { viewport: { width: 420, height: 800 }, hasTouch: true, isMobile: true }, (p) => p.tap('.wt-capture-button'));
+  await run('mouse', { viewport: { width: 1400, height: 900 } }, (p) => p.click('.ttg-capture-button'));
+  await run('touch', { viewport: { width: 420, height: 800 }, hasTouch: true, isMobile: true }, (p) => p.tap('.ttg-capture-button'));
   const bad = results.filter((x) => !x).length;
   console.log(`\n${results.length - bad}/${results.length} passed`);
   process.exit(bad ? 1 : 0);

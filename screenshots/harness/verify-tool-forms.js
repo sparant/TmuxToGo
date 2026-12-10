@@ -79,8 +79,8 @@ const CLOSES = ['x', 'outside', 'escape', 'again'];
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 async function newPage(browser, vp, profile, { touch = true } = {}) {
@@ -118,7 +118,7 @@ const view = (page) => page.evaluate(() => {
     while (el?.shadowRoot) { const inner = el.shadowRoot.elementFromPoint(x, y); if (!inner || inner === el) break; el = inner; }
     return el;
   };
-  const p = window.webtmuxHost?.getProfile?.() || {};
+  const p = window.tmuxToGoHost?.getProfile?.() || {};
   const ins = p.insets || { top: 0, right: 0, bottom: 0, left: 0 };
   const vv = window.visualViewport;
   let l = 0, t = 0, r = innerWidth, b = innerHeight;
@@ -131,15 +131,15 @@ const view = (page) => page.evaluate(() => {
     form: panel?.dataset.form || null, panel: R(panel), title: panel?.querySelector('.ftitle')?.textContent || '',
     close: cb, closeOnTop: !!top && !!close && (top === close || close.contains(top)),
     area: { l: l + ins.left, t: t + ins.top, r: r - ins.right, b: b - ins.bottom }, blocked: p.blocked || [],
-    toolsOpen: !!tb.toolsOpen, tray: !!R(trayEl), state: window.webtmuxHost?.getState?.() || null,
+    toolsOpen: !!tb.toolsOpen, tray: !!R(trayEl), state: window.tmuxToGoHost?.getState?.() || null,
     flags: { save: !!tb.saveOpen && tb.saveMode !== 'transfer', transfer: !!tb.saveOpen && tb.saveMode === 'transfer', history: !!tb.historyOpen, find: !!tb.findOpen, split: !!tb.splitMenuOpen, clear: !!tb.clearAsk, status: !!tb.linkMenuOpen },
   };
 });
-const onOf = (page, id) => page.evaluate((i) => window.webtmuxHost?.getSettings?.()?.entries?.find((e) => e.id === i)?.on, id);
+const onOf = (page, id) => page.evaluate((i) => window.tmuxToGoHost?.getSettings?.()?.entries?.find((e) => e.id === i)?.on, id);
 const hostCmd = (page, args) => args[0] === 'page'
   // Not a tool any more (the recents bar's own menu asks); the form alone is the toolbar's.
   ? page.evaluate((m) => { window.splitManager.toolbar[m](); return true; }, args[1])
-  : page.evaluate((a) => window.webtmuxHost.command(...a), args);
+  : page.evaluate((a) => window.tmuxToGoHost.command(...a), args);
 const until = async (fn, ms = 4000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v || Date.now() > end) return v; await sleep(120); } };
 const insideArea = (b, a) => !!b && b.l >= a.l - 0.5 && b.t >= a.t - 0.5 && b.r <= a.r + 0.5 && b.b <= a.b + 0.5;
 const offBlocked = (b, bl) => bl.every((x) => !(b.l < x.x + x.width && x.x < b.r && b.t < x.y + x.height && x.y < b.b));

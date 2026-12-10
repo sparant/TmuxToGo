@@ -53,9 +53,9 @@ const snap = () => rd((r) => {
   const t = r.terminal, b = t.buffer.active;
   const lines = [];
   for (let y = 0; y < t.rows; y++) lines.push(b.getLine(b.viewportY + y)?.translateToString(true) ?? '');
-  const rows = [...t.element.querySelectorAll('.wt-prose-row')].map((e) => Number(e.dataset.row));
+  const rows = [...t.element.querySelectorAll('.ttg-prose-row')].map((e) => Number(e.dataset.row));
   return { lines, rows, nrows: t.rows, cols: t.cols, length: b.length, vy: b.viewportY, state: r.prose?.state || null,
-    hidden: t.element.querySelectorAll('.wt-prose-hide').length, app: r.appKey ?? null };
+    hidden: t.element.querySelectorAll('.ttg-prose-hide').length, app: r.appKey ?? null };
 });
 // The drawn box of column `col` of row `y` of the capture, in page coordinates.
 const drawnChar = (y, col) => rd((r, [y, col]) => {
@@ -70,7 +70,7 @@ const selection = () => rd((r) => r.terminal.getSelection());
 const clearSel = () => rd((r) => { r.terminal.clearSelection(); r._select?.handles?.hideAll(); });
 const handles = () => ev(() => {
   const out = {};
-  for (const el of document.querySelectorAll('.wt-sel-handle')) {
+  for (const el of document.querySelectorAll('.ttg-sel-handle')) {
     if (el.style.display === 'none') continue;
     const r = el.getBoundingClientRect();
     out[el.dataset.which] = { x: r.left + r.width / 2, top: r.top, bar: parseFloat(el.style.getPropertyValue('--bar-top')), h: parseFloat(el.style.getPropertyValue('--bar-h')) };
@@ -81,8 +81,8 @@ const handles = () => ev(() => {
 const boxes = (cls, y) => rd((r, [cls, y]) => {
   const sr = r.terminal.element.querySelector('.xterm-screen').getBoundingClientRect();
   const ch = r.terminal._core._renderService.dimensions.css.cell.height;
-  const els = cls === 'find' ? [...r.terminal.element.querySelectorAll('.wt-find-hl > div > div')]
-    : [...r.terminal.element.querySelectorAll(`.wt-prose-row[data-row="${y}"] .${cls}`)];
+  const els = cls === 'find' ? [...r.terminal.element.querySelectorAll('.ttg-find-hl > div > div')]
+    : [...r.terminal.element.querySelectorAll(`.ttg-prose-row[data-row="${y}"] .${cls}`)];
   return els.map((e) => e.getBoundingClientRect()).filter((b) => Math.floor((b.top + b.height / 2 - sr.top) / ch) === y).map((b) => ({ l: b.left, r: b.right }));
 }, [cls, y]);
 const near = (a, b, tol = 1) => Math.abs(a - b) <= tol;
@@ -111,8 +111,8 @@ async function open(opts, host) {
   if (host) {
     await ctx.addInitScript(() => {
       window.__hostMsgs = [];
-      window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-      window.__webtmuxHostInit = { v: 1, profile: { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], proseText: true, hostInput: true, insets: { top: 0, right: 0, bottom: 0, left: 0 }, sidebar: 'floating', twoFingerSwipe: true } };
+      window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+      window.__tmuxToGoHostInit = { v: 1, profile: { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], proseText: true, hostInput: true, insets: { top: 0, right: 0, bottom: 0, left: 0 }, sidebar: 'floating', twoFingerSwipe: true } };
     });
   }
   page = await ctx.newPage();
@@ -153,9 +153,9 @@ const runsOf = (sel, needle) => ev(([sel, needle]) => {
   const root = sel === 'live' ? window.splitManager.focusedUnit.terminal.element : document.querySelector(sel);
   if (!root) return null;
   const screen = root.querySelector('.xterm-screen')?.getBoundingClientRect();
-  const row = [...root.querySelectorAll('.wt-prose-row')].find((r) => r.textContent.includes(needle));
+  const row = [...root.querySelectorAll('.ttg-prose-row')].find((r) => r.textContent.includes(needle));
   if (!row || !screen) return null;
-  return [...row.querySelectorAll('.wt-prose-run')].map((s) => { const b = s.getBoundingClientRect(); return [Number(s.dataset.col), b.left - screen.left, b.right - screen.left, s.textContent]; });
+  return [...row.querySelectorAll('.ttg-prose-run')].map((s) => { const b = s.getBoundingClientRect(); return [Number(s.dataset.col), b.left - screen.left, b.right - screen.left, s.textContent]; });
 }, [sel, needle]);
 
 async function swipeSection(cdp) {
@@ -167,7 +167,7 @@ async function swipeSection(cdp) {
   await waitFor(() => ev((id) => window.splitManager.focusedUnit.layout.activeWindowId === id, windowIdOf('editor')), 5000);
   await freshCaptures();
   const id = windowIdOf('build');
-  const pageSel = `.wt-feed-page[data-window="${id}"]`;
+  const pageSel = `.ttg-feed-page[data-window="${id}"]`;
   const box = await ev(() => { const r = window.splitManager.focusedUnit.terminal.element.querySelector('.xterm-screen').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
   // Frame by frame: is the incoming page's text on screen without its prose rows? And what
   // each layer redraw and each frame cost while the strip moves.
@@ -176,7 +176,7 @@ async function swipeSection(cdp) {
     const real = ProseLayer.prototype._paint;
     const w = window.__swipe = { costs: [], frames: [], mono: 0, shown: 0, on: true };
     ProseLayer.prototype._paint = function () {
-      const page = !!this._term.element?.closest('.wt-feed-page');
+      const page = !!this._term.element?.closest('.ttg-feed-page');
       const t0 = performance.now(); real.call(this);
       if (page) w.costs.push(performance.now() - t0);
     };
@@ -186,10 +186,10 @@ async function swipeSection(cdp) {
       const now = performance.now(); w.frames.push(now - last); last = now;
       const p = document.querySelector(sel);
       if (p) {
-        const host = p.closest('.wt-feed').getBoundingClientRect(); const r = p.getBoundingClientRect();
+        const host = p.closest('.ttg-feed').getBoundingClientRect(); const r = p.getBoundingClientRect();
         const rows = [...p.querySelectorAll('.xterm-rows > div')];
         const seen = rows.some((d) => { const b = d.getBoundingClientRect(); return d.textContent.includes('next window holds') && b.top < host.bottom - 2 && b.bottom > host.top + 2; });
-        if (seen) { w.shown++; if (!p.querySelector('.wt-prose-row')) w.mono++; }
+        if (seen) { w.shown++; if (!p.querySelector('.ttg-prose-row')) w.mono++; }
       }
       requestAnimationFrame(tick);
     };
@@ -198,10 +198,10 @@ async function swipeSection(cdp) {
   await touch('touchStart', two(box.x, box.y + 150));
   for (let i = 1; i <= 15; i++) { await touch('touchMove', two(box.x, box.y + 150 - i * 20)); await sleep(30); }
   const during = await waitFor(() => runsOf(pageSel, 'target omega'), 4000);
-  const midway = await ev((sel) => { const p = document.querySelector(sel); if (!p) return null; const h = p.closest('.wt-feed').getBoundingClientRect(); const r = p.getBoundingClientRect(); return { top: r.top - h.top, h: h.height }; }, pageSel);
+  const midway = await ev((sel) => { const p = document.querySelector(sel); if (!p) return null; const h = p.closest('.ttg-feed').getBoundingClientRect(); const r = p.getBoundingClientRect(); return { top: r.top - h.top, h: h.height }; }, pageSel);
   check('swipe: while the fingers move, the incoming page (partly in) shows its prose runs', !!during && !!midway && midway.top > 20 && midway.top < midway.h - 20, JSON.stringify({ during, midway }));
   await touch('touchEnd', []);
-  const settled = await waitFor(() => ev((id) => window.splitManager.focusedUnit.layout.activeWindowId === id && !document.querySelector('.wt-feed'), id), 6000);
+  const settled = await waitFor(() => ev((id) => window.splitManager.focusedUnit.layout.activeWindowId === id && !document.querySelector('.ttg-feed'), id), 6000);
   check('swipe: it settles on that window', !!settled);
   await sleep(900);
   const live = await waitFor(() => runsOf('live', 'target omega'), 4000);
@@ -225,11 +225,11 @@ async function swipeSection(cdp) {
   const drawn = await waitFor(() => ev((sel) => (document.querySelector(sel)?.querySelector('.xterm-rows')?.textContent.includes('target') ? true : null), pageSel), 4000);
   await sleep(300);
   check(`swipe: with the incoming window's application ("${key}") set to Always monospace, its page stays monospace`,
-    !!drawn && (await ev((sel) => document.querySelector(sel).querySelectorAll('.wt-prose-row, .wt-prose-hide').length, pageSel)) === 0, `${key} ${drawn}`);
+    !!drawn && (await ev((sel) => document.querySelector(sel).querySelectorAll('.ttg-prose-row, .ttg-prose-hide').length, pageSel)) === 0, `${key} ${drawn}`);
   for (let i = 9; i >= 0; i--) { await touch('touchMove', two(box.x, box.y + 150 - i * 20)); await sleep(60); }
   await sleep(200);
   await touch('touchEnd', []);
-  await waitFor(() => ev(() => !document.querySelector('.wt-feed')), 6000);
+  await waitFor(() => ev(() => !document.querySelector('.ttg-feed')), 6000);
   await ev((k) => window.splitManager.setApplicationProse(k, 'follow'), key);
   await sleep(500);
 }
@@ -281,7 +281,7 @@ async function desktop() {
   await page.mouse.up();
   await sleep(300);
   check('mouse: a drag over the drawn "target" selects exactly it', (await selection()) === 'target', JSON.stringify(await selection()));
-  const sel = await boxes('wt-prose-sel', y);
+  const sel = await boxes('ttg-prose-sel', y);
   check('…the highlight hugs the drawn letters (±1 px)', sel.length === 1 && near(sel[0].l, first.x0) && near(sel[0].r, last.x1), JSON.stringify({ sel, first: first.x0, last: last.x1 }));
   let h = await waitFor(async () => { const v = await handles(); return v.start && v.end ? v : null; }, 3000);
   check('…the handles sit at its drawn edges (±1 px)', !!h && near(h.start.x, first.x0) && near(h.end.x, last.x1), JSON.stringify({ h, first: first.x0, last: last.x1 }));
@@ -319,7 +319,7 @@ async function desktop() {
       const line = buf.getLine(buf.viewportY + y)?.translateToString(true) || ''; const c = line.indexOf('target omega');
       if (c < 0) continue;
       const p = u.prose.cellBox(y, c, sr); const q = u.prose.cellBox(y, c + 5, sr);
-      const hl = [...t.element.querySelectorAll('.wt-find-hl > div > div')].map((e) => e.getBoundingClientRect()).filter((r) => Math.floor((r.top + r.height / 2 - sr.top) / ch) === y);
+      const hl = [...t.element.querySelectorAll('.ttg-find-hl > div > div')].map((e) => e.getBoundingClientRect()).filter((r) => Math.floor((r.top + r.height / 2 - sr.top) / ch) === y);
       return p && q ? { want: [sr.left + p.left, sr.left + q.left + q.width], got: hl.map((r) => [r.left, r.right]) } : null;
     }
     return null;
@@ -330,7 +330,7 @@ async function desktop() {
   await rd((r) => r.markHere());
   await clearSel();
   const mark = await waitFor(() => rd((r, y) => {
-    const m = r.terminal.element.querySelector('.wt-mark'); if (!m) return null;
+    const m = r.terminal.element.querySelector('.ttg-mark'); if (!m) return null;
     const sr = r.terminal.element.querySelector('.xterm-screen').getBoundingClientRect(); const b = m.getBoundingClientRect();
     const ch = r.terminal._core._renderService.dimensions.css.cell.height;
     return { row: Math.round((b.top - sr.top) / ch), w: b.width, sw: sr.width, y };
@@ -344,7 +344,7 @@ async function desktop() {
     p._paint = function () { const t0 = performance.now(); real.call(this); costs.push(performance.now() - t0); };
     const frame = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
     t.scrollToBottom(); await frame(); costs.length = 0;
-    for (let i = 0; i < 60; i++) { t.scrollLines(-3); await frame(); most = Math.max(most, t.element.querySelectorAll('.wt-prose-row').length); }
+    for (let i = 0; i < 60; i++) { t.scrollLines(-3); await frame(); most = Math.max(most, t.element.querySelectorAll('.ttg-prose-row').length); }
     p._paint = real;
     const s = costs.slice().sort((x, y) => x - y);
     const out = { paints: s.length, median: s[s.length >> 1], p95: s[Math.floor(s.length * 0.95)], most, rows: t.rows, cols: t.cols, length: t.buffer.active.length };
@@ -440,7 +440,7 @@ async function phone() {
     await sleep(500);
     check('phone: dragging the end handle to the drawn end of "omega" selects "target omega"', (await selection()) === 'target omega', JSON.stringify(await selection()));
   }
-  const btn = await ev(() => { const el = document.querySelector('.wt-touch-bubble button[data-action=copy]'); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  const btn = await ev(() => { const el = document.querySelector('.ttg-touch-bubble button[data-action=copy]'); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
   if (check('phone: the bubble offers Copy', !!btn)) {
     await ev(() => navigator.clipboard.writeText(''));
     await touch('touchStart', [btn]); await sleep(40); await touch('touchEnd', []);

@@ -2,7 +2,7 @@
 // "the other terminal", host-bridge.js command otherTerminal and profile field views),
 // driven through the host bridge the way the iPhone app drives it. Chromium and WebKit.
 //
-// A fake native host (window.webkit.messageHandlers.webtmuxHost, recording every message)
+// A fake native host (window.webkit.messageHandlers.tmuxToGoHost, recording every message)
 // gives the page the closed phone's profile (recents only, all four controls hosted,
 // 382×678 with touch) with views 'two'. A wrapper on WebSocket counts every socket made.
 //
@@ -10,7 +10,7 @@
 //   • after visits to server, build and editor (editor shown), turning the other terminal
 //     on opens it on build: the most recent window not on screen;
 //   • moved to tests, its window is in the view profile's blob in tmux
-//     (@wt_state_iphone-default, section otherTerminal) and in state.otherTerminal;
+//     (@ttg_state_iphone-default, section otherTerminal) and in state.otherTerminal;
 //   • the main terminal then visits server and editor again (server is now the most
 //     recent window not on screen), the page is reloaded, and the other terminal turned on
 //     opens on tests, the one it remembers.
@@ -108,10 +108,10 @@ const PHONE = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 's
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
   // Count every socket the page makes.
   const W = window.WebSocket;
   window.__wsMade = 0;
@@ -144,8 +144,8 @@ async function until(fn, ms = 8000) {
   }
   return v;
 }
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
-const setProfile = (page, p) => page.evaluate((p) => window.webtmuxHost?.setProfile(p), p);
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
+const setProfile = (page, p) => page.evaluate((p) => window.tmuxToGoHost?.setProfile(p), p);
 
 async function newPage(browser, opts, profile, errors) {
   const ctx = await browser.newContext({ httpCredentials: { username: 'wt', password: 'wt' }, ...opts });
@@ -157,7 +157,7 @@ async function newPage(browser, opts, profile, errors) {
   });
   if (process.env.BREAK === 'cap') {
     await swap('**/js/host-bridge.js', [["manager.setViewsCap?.(profile.views === 'two');", '']]);
-    await swap('**/js/split-manager.js', [["globalThis.__webtmuxHostInit?.profile?.views === 'two'", 'false']]);
+    await swap('**/js/split-manager.js', [["globalThis.__tmuxToGoHostInit?.profile?.views === 'two'", 'false']]);
   }
   if (process.env.BREAK === 'start') {
     await swap('**/js/split-manager.js', [['if (this._startWindow) return { ...this._startWindow };', ''],
@@ -177,7 +177,7 @@ async function newPage(browser, opts, profile, errors) {
     await swap('**/js/terminal-unit.js', [["e.touches.length === 0 && this._focusTapOnly(e)) {", "e.touches.length === 0 && false) {"]]);
   }
   if (process.env.BREAK === 'ring') {
-    await swap('**/', [['body.wt-two-drawn .region.focused::before {', 'body.wt-two-drawn-off .region.focused::before {']]);
+    await swap('**/', [['body.ttg-two-drawn .region.focused::before {', 'body.ttg-two-drawn-off .region.focused::before {']]);
   }
   if (process.env.BREAK === 'other') {
     await swap('**/js/host-bridge.js', [["if (!otherOn || !isObj(args) || typeof manager.otherTerminal !== 'function'", 'if (true || !otherOn || !isObj(args)']]);
@@ -198,7 +198,7 @@ const look = (page) => page.evaluate(() => {
     term: r(u.region.querySelector('.region-term') || u.region),
     hidden: getComputedStyle(u.region).visibility === 'hidden',
     inDoc: document.contains(u.region),
-    inPanel: !!u.region.closest('#wt-other-panel'),
+    inPanel: !!u.region.closest('#ttg-other-panel'),
     parked: !!u.region.closest('.split-park'),
     open: u.ws?.readyState === 1,
     cols: u.terminal?.cols, rows: u.terminal?.rows,
@@ -222,7 +222,7 @@ const look = (page) => page.evaluate(() => {
 const keepWs = (page) => page.evaluate(() => { window.__ws0 = window.splitManager.units.map((u) => u.ws); });
 // Run a command and measure in the same task: the switch is done when it returns.
 const cmdLook = (page, args) => page.evaluate((a) => {
-  const ok = window.webtmuxHost.command('otherTerminal', a);
+  const ok = window.tmuxToGoHost.command('otherTerminal', a);
   const m = window.splitManager;
   const vis = m.units.map((u) => getComputedStyle(u.region).visibility !== 'hidden' && document.contains(u.region) && u.region.getBoundingClientRect().width > 0);
   return { ok, vis, focused: m.units.indexOf(m.focusedUnit) };
@@ -318,7 +318,7 @@ async function partN(browser, name, errors) {
   check('hello lists otherTerminal (feature and command) and echoes views two',
     hello?.features?.includes('otherTerminal') && hello?.commands?.includes('otherTerminal') && hello?.profile?.views === 'two',
     JSON.stringify({ f: hello?.features?.includes('otherTerminal'), v: hello?.profile?.views }));
-  const snap = await page.evaluate(() => window.webtmuxHost.getSettings());
+  const snap = await page.evaluate(() => window.tmuxToGoHost.getSettings());
   const hasSplit = !!snap?.entries?.find?.((e) => e.id === 'tools.split') || !!(snap?.entries && snap.entries['tools.split']);
   check('the settings snapshot has no tools.split', !!snap && !hasSplit);
   check("runAction('tools.split') answers false and makes no view",
@@ -364,7 +364,7 @@ async function partN(browser, name, errors) {
   await setProfile(page, {});
   await sleep(500);
   check('without views: the split button is back', (await trayHasSplit()) === true);
-  const snap2 = await page.evaluate(() => window.webtmuxHost.getSettings());
+  const snap2 = await page.evaluate(() => window.tmuxToGoHost.getSettings());
   check('without views: tools.split is in the snapshot again', !!snap2?.entries?.find?.((e) => e.id === 'tools.split'));
   const n0 = (await look(page)).n;
   await page.evaluate(() => window.splitManager.units[0].terminal.focus());
@@ -397,7 +397,7 @@ async function partC(browser, name, errors) {
   const closeByHead = async (i) => {
     const r = await page.evaluate((i) => {
       const head = window.splitManager.units[i].head;
-      const more = head.renderRoot.querySelector('.wt-more');
+      const more = head.renderRoot.querySelector('.ttg-more');
       if (!more) return { ok: false, why: 'no menu button' };
       more.click();
       const layer = head._itemMenu?.layer;
@@ -565,7 +565,7 @@ async function partA(browser, name, errors) {
   r = await cmdLook(page, { on: true, arrange: 'panel' });
   await sleep(500);
   L = await look(page);
-  const layout = await page.evaluate(() => window.webtmuxHost.getLayout());
+  const layout = await page.evaluate(() => window.tmuxToGoHost.getLayout());
   const panelBox = layout?.panel ? { x: layout.panel.x, y: layout.panel.y, w: layout.panel.width, h: layout.panel.height } : null;
   s = await stateUntil(page, (st) => st.otherTerminal?.arrange === 'panel' && st.panel === 'none');
   check('panel: on, the other view fills the panel region under the toolbar row; the region shows no panel',
@@ -684,7 +684,7 @@ async function partV(browser, name, errors) {
   check('hello lists viewOtherTerminal and viewFocus', !!hello && hello.features.includes('viewOtherTerminal') && hello.features.includes('viewFocus'),
     JSON.stringify(hello?.features));
   check("hello's state says the saved Float/Mount (pinsSaved)", ['float', 'mount'].includes(hello?.state?.pinsSaved), JSON.stringify(hello?.state?.pinsSaved));
-  const view = (v) => page.evaluate((v) => window.webtmuxHost.view(v), v);
+  const view = (v) => page.evaluate((v) => window.tmuxToGoHost.view(v), v);
   const intents = async () => (await msgs(page)).filter((m) => m.type === 'intent');
   const base = (rev, extra) => ({ rev, panels: VPANELS, pinnedBar: { shown: true, docked: true }, otherTerminal: { shown: true, arrange: 'stacked', rect: null }, focus: 'main', ...extra });
   const commandsBefore = (await msgs(page)).length;

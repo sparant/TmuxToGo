@@ -57,10 +57,10 @@ const Z = { top: 0, right: 0, bottom: 0, left: 0 };
 const PROFILE = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], hostInput: true, insets: Z, sidebar: 'floating', twoFingerSwipe: true };
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 let page, cdp;
@@ -84,11 +84,11 @@ const pull = () => page.evaluate(() => {
   const m = /translateY\((-?[\d.]+)px\)/.exec(window.splitManager.focusedUnit.terminalEl.style.transform || '');
   return m ? parseFloat(m[1]) : 0;
 });
-const stripUp = () => page.evaluate(() => !!document.querySelector('.wt-feed'));
+const stripUp = () => page.evaluate(() => !!document.querySelector('.ttg-feed'));
 // The strip's offset now: y (px), base (where its window sits at rest: -index*pageH of the live
 // window), last (the last window's rest position), null with no strip.
 const stripY = () => page.evaluate(() => {
-  const el = document.querySelector('.wt-feed-strip');
+  const el = document.querySelector('.ttg-feed-strip');
   if (!el) return null;
   const u = window.splitManager.focusedUnit;
   const H = u.terminalEl.getBoundingClientRect().height;
@@ -116,7 +116,7 @@ const captures = async () => {
 const mruNow = () => page.evaluate(() => [...window.splitManager.captureCache.accessed.entries()].sort((x, y) => y[1] - x[1]).map((e) => e[0]).join(' '));
 let mruSnap = '';
 const recentsNow = (unitIdx = 0) => page.evaluate((ui) => {
-  const m = window.splitManager, tb = document.querySelector('webtmux-toolbar');
+  const m = window.splitManager, tb = document.querySelector('tmuxtogo-toolbar');
   const sr = tb.shadowRoot, tabs = sr.querySelector('.tabs');
   const mru = [...m.captureCache.accessed.entries()].sort((x, y) => y[1] - x[1]).map((e) => e[0]);
   const rtabs = [...sr.querySelectorAll('.rtab:not(.spare)')];
@@ -250,7 +250,7 @@ async function main() {
   await sleep(60);
   const y1 = await stripY();
   check('while moving: a strip of the windows is on screen and follows the fingers 1:1 (160 px)', y1 !== null && Math.abs(y1.y - y1.base - -160) <= 12, JSON.stringify(y1));
-  const pageTxt = await page.evaluate(() => [...document.querySelectorAll('.wt-feed-page')].map((p) => p.innerText.slice(0, 200)).join('|'));
+  const pageTxt = await page.evaluate(() => [...document.querySelectorAll('.ttg-feed-page')].map((p) => p.innerText.slice(0, 200)).join('|'));
   check('…its pages show the windows\' captures (the server\'s log lines)', /INFO|WARN|DEBUG|ERROR/.test(pageTxt), JSON.stringify(pageTxt.slice(0, 80)));
   check('…and the live terminal and tmux stay on the window it started on', (await tmuxActive()) === 'build' && (await activeId()) === startId, await tmuxActive());
   await sleep(700);
@@ -284,47 +284,47 @@ async function main() {
   check('a swipe left and a swipe right reach the host with direction and where',
     sm.length === 2 && sm[0].dir === 'left' && sm[0].where === 'terminal' && sm[1].dir === 'right' && sm[1].where === 'terminal', JSON.stringify(sm));
   check('…and the page moves no window for them', (await tmuxActive()) === before, await tmuxActive());
-  const stepped = await page.evaluate(() => window.webtmuxHost.command('windowStep', { dir: 'next' }));
+  const stepped = await page.evaluate(() => window.tmuxToGoHost.command('windowStep', { dir: 'next' }));
   await waitFor(async () => (await tmuxActive()) === order[1] && (await activeName()) === order[1], 3000);
   check('the host\'s windowStep next steps the window (editor -> build)', stepped === true && (await tmuxActive()) === order[1], `${stepped} ${await tmuxActive()}`);
-  await page.evaluate(() => window.webtmuxHost.command('windowStep', { dir: 'prev' }));
+  await page.evaluate(() => window.tmuxToGoHost.command('windowStep', { dir: 'prev' }));
   await waitFor(async () => (await tmuxActive()) === order[0] && (await activeName()) === order[0], 3000);
-  const atEnd = await page.evaluate(() => window.webtmuxHost.command('windowStep', { dir: 'prev' }));
+  const atEnd = await page.evaluate(() => window.tmuxToGoHost.command('windowStep', { dir: 'prev' }));
   check('windowStep prev (back to editor), and at the first window it answers false', (await tmuxActive()) === order[0] && atEnd === false, `${await tmuxActive()} ${atEnd}`);
 
   // 5b. the host's arrow buttons (windowSwipe, item 144): the swipe's own strip, not a jump
   await captures();
-  const arrow = await page.evaluate(() => ({ ok: window.webtmuxHost.command('windowSwipe', { dir: 'next' }), strip: !!document.querySelector('.wt-feed') }));
+  const arrow = await page.evaluate(() => ({ ok: window.tmuxToGoHost.command('windowSwipe', { dir: 'next' }), strip: !!document.querySelector('.ttg-feed') }));
   check('the host\'s windowSwipe next runs the swipe\'s strip (the same animation as a swipe)', arrow.ok === true && arrow.strip, JSON.stringify(arrow));
   check('…tmux still on the window it started on while the strip moves', (await tmuxActive()) === order[0], await tmuxActive());
   check('…then the strip settles and the next window is selected (editor -> build)', !!(await settled(order[1])), `${await activeName()} / tmux ${await tmuxActive()}`);
   await captures();
-  const twice = await page.evaluate(() => [window.webtmuxHost.command('windowSwipe', { dir: 'next' }), window.webtmuxHost.command('windowSwipe', { dir: 'next' })]);
+  const twice = await page.evaluate(() => [window.tmuxToGoHost.command('windowSwipe', { dir: 'next' }), window.tmuxToGoHost.command('windowSwipe', { dir: 'next' })]);
   check('two quick presses go two windows, the second from where the strip was heading (build -> tests)',
     twice.every((x) => x === true) && !!(await settled(order[3])), `${JSON.stringify(twice)} ${await activeName()} / tmux ${await tmuxActive()}`);
-  const arrowEnd = await page.evaluate(() => window.webtmuxHost.command('windowSwipe', { dir: 'next' }));
+  const arrowEnd = await page.evaluate(() => window.tmuxToGoHost.command('windowSwipe', { dir: 'next' }));
   check('at the last window windowSwipe next answers false and selects nothing',
     arrowEnd === false && !!(await waitFor(async () => !(await stripUp()), 3000, 100)) && (await tmuxActive()) === order[3], `${arrowEnd} ${await tmuxActive()}`);
   await captures();
-  await page.evaluate(() => window.webtmuxHost.command('windowSwipe', { dir: 'prev' }));
+  await page.evaluate(() => window.tmuxToGoHost.command('windowSwipe', { dir: 'prev' }));
   check('windowSwipe prev: the previous window (tests -> server)', !!(await settled(order[2])), await activeName());
   await selectWindow('editor');
 
   // 6. a swipe in the panel region
-  await page.evaluate((region) => window.webtmuxHost.setProfile(region), { ...PROFILE, panelRegion: { x: 0, y: 430, width: 390, height: 234 }, hinge: { x: 0, y: 410, width: 390, height: 20 } });
+  await page.evaluate((region) => window.tmuxToGoHost.setProfile(region), { ...PROFILE, panelRegion: { x: 0, y: 430, width: 390, height: 234 }, hinge: { x: 0, y: 410, width: 390, height: 20 } });
   await sleep(800);
   const n0 = (await swipeMsgs()).length;
   await swipeH(cx + 70, cx - 70, 560);
   const sp = (await swipeMsgs()).slice(n0);
   check('a horizontal swipe over the panel region is reported with where: panel',
     sp.length === 1 && sp[0].dir === 'left' && sp[0].where === 'panel', JSON.stringify(sp));
-  await page.evaluate((p) => window.webtmuxHost.setProfile(p), PROFILE);
+  await page.evaluate((p) => window.tmuxToGoHost.setProfile(p), PROFILE);
   await sleep(600);
 
   // 6b. Exposé (and the other panels over the terminal): swipes work there too
   await selectWindow('build');
   const nx = (await swipeMsgs()).length;
-  await page.evaluate(() => window.webtmuxHost.command('setExpose', true));
+  await page.evaluate(() => window.tmuxToGoHost.command('setExpose', true));
   await waitFor(() => page.evaluate(() => !!window.splitManager.expose?.open), 4000);
   await sleep(600);
   await swipeH(cx + 70, cx - 70, cy);
@@ -339,7 +339,7 @@ async function main() {
   await send('touchEnd', []);
   await sleep(300);
   check('over Exposé: one finger sends no swipe', (await swipeMsgs()).length === ny);
-  await page.evaluate(() => window.webtmuxHost.command('setExpose', false));
+  await page.evaluate(() => window.tmuxToGoHost.command('setExpose', false));
   await sleep(500);
 
   // 7. what stays as it was
@@ -387,7 +387,7 @@ async function main() {
   const box2 = await page.evaluate(() => { const r = window.splitManager.units[1].terminalEl.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
   const before2 = await page.evaluate(() => window.splitManager.units[1].layout.activeWindowId);
   await swipeV(box2.x + box2.w / 2, box2.y + box2.h / 2 + 50, box2.y + box2.h / 2 - 50);
-  await waitFor(() => page.evaluate((b) => window.splitManager.units[1].layout.activeWindowId !== b && !document.querySelector('.wt-feed'), before2), 5000, 100);
+  await waitFor(() => page.evaluate((b) => window.splitManager.units[1].layout.activeWindowId !== b && !document.querySelector('.ttg-feed'), before2), 5000, 100);
   await sleep(300);
   const rs = await recentsNow(1);
   const focusedStill = await page.evaluate(() => window.splitManager.focusedUnit === window.splitManager.units[0]);
@@ -412,7 +412,7 @@ async function main() {
   await down(cx, cy + 60);
   for (let i = 1; i <= 4; i++) { await moveV(cx, cy + 60 - i * 10); await sleep(25); }
   const pages = await waitFor(() => page.evaluate(() => {
-    const ps = [...document.querySelectorAll('.wt-feed-page')];
+    const ps = [...document.querySelectorAll('.ttg-feed-page')];
     return ps.length ? ps.map((p) => ({ w: p.dataset.window, xterm: !!p.querySelector('.xterm'), label: !![...p.children].find((d) => d.style.top === '45%') })) : null;
   }), 3000);
   await up();
@@ -425,15 +425,15 @@ async function main() {
   await selectWindow('build');
 
   // the switch off
-  await page.evaluate((p) => window.webtmuxHost.setProfile(p), { ...PROFILE, twoFingerSwipe: false });
+  await page.evaluate((p) => window.tmuxToGoHost.setProfile(p), { ...PROFILE, twoFingerSwipe: false });
   await sleep(500);
   const n2 = (await swipeMsgs()).length;
   await captures();
   await swipeV(cx, cy + 90, cy - 90);
   await swipeH(cx + 70, cx - 70, cy);
   check('with the switch off, two fingers move no window and send nothing', (await tmuxActive()) === 'build' && (await swipeMsgs()).length === n2, await tmuxActive());
-  check('…and the profile echo says so', (await page.evaluate(() => window.webtmuxHost.getProfile().twoFingerSwipe)) === false);
-  const offArrow = await page.evaluate(() => window.webtmuxHost.command('windowSwipe', { dir: 'next' }));
+  check('…and the profile echo says so', (await page.evaluate(() => window.tmuxToGoHost.getProfile().twoFingerSwipe)) === false);
+  const offArrow = await page.evaluate(() => window.tmuxToGoHost.command('windowSwipe', { dir: 'next' }));
   check('…but the host\'s arrows (windowSwipe) still step the window: they are its own buttons (build -> server)',
     offArrow === true && !!(await settled(order[2])), `${offArrow} ${await tmuxActive()}`);
 

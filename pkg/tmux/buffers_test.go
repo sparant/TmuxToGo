@@ -134,7 +134,7 @@ func TestSetBufferMakesAnAutomaticBuffer(t *testing.T) {
 		if call[0] == "set-buffer" {
 			for _, a := range call {
 				if a == "-b" {
-					t.Fatalf("webtmux must only make automatic buffers (tmux trims those): %v", call)
+					t.Fatalf("tmuxtogo must only make automatic buffers (tmux trims those): %v", call)
 				}
 			}
 		}

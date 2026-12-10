@@ -37,9 +37,9 @@ export const SERVICES_RETRY_MS = 3000;
 // The host injected the launch token (the iPhone app defines it before config.js runs, not replaceable).
 function isHostToken(win) {
   try {
-    const d = Object.getOwnPropertyDescriptor(win, 'webtmux_launch_token');
+    const d = Object.getOwnPropertyDescriptor(win, 'tmuxtogo_launch_token');
     // An accessor (the app's) or a read-only value; a `var` declared by config.js is a writable value.
-    return !!d && !!win.webtmux_launch_token && d.configurable === false && (typeof d.get === 'function' || d.writable === false);
+    return !!d && !!win.tmuxtogo_launch_token && d.configurable === false && (typeof d.get === 'function' || d.writable === false);
   } catch { return false; }
 }
 
@@ -47,20 +47,20 @@ const STYLE = `
 .service-cover { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column;
   background: var(--term-bg, #111); }
 .service-cover .svc-head { display: flex; align-items: center; gap: 8px; padding: 2px 8px;
-  font: 13px var(--wt-ui-font); color: var(--wt-c-dddddd, #ddd); background: var(--wt-c-16213e, #16213e);
-  border-bottom: 1px solid var(--wt-c-2a2f3f, #2a2f3f); min-height: 24px; }
+  font: 13px var(--ttg-ui-font); color: var(--ttg-c-dddddd, #ddd); background: var(--ttg-c-16213e, #16213e);
+  border-bottom: 1px solid var(--ttg-c-2a2f3f, #2a2f3f); min-height: 24px; }
 .service-cover .svc-head { position: relative; }
 .service-cover .svc-name { flex: 0 1 auto; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .service-cover .svc-addr { flex: 1; min-width: 0; font: inherit; color: inherit; background: transparent;
   border: 0; border-radius: 3px; padding: 1px 4px; outline: none; text-overflow: clip; }
-.service-cover .svc-addr:hover { background: var(--wt-c-1d3157, #1d3157); }
-.service-cover .svc-addr:focus { background: var(--wt-c-0b1020, #0b1020); box-shadow: 0 0 0 1px var(--wt-c-4a5a78, #4a5a78); }
+.service-cover .svc-addr:hover { background: var(--ttg-c-1d3157, #1d3157); }
+.service-cover .svc-addr:focus { background: var(--ttg-c-0b1020, #0b1020); box-shadow: 0 0 0 1px var(--ttg-c-4a5a78, #4a5a78); }
 .service-cover .svc-msg { position: absolute; left: 8px; top: 100%; z-index: 1; padding: 2px 8px; font-size: 12px;
-  background: var(--wt-c-16213e, #16213e); color: var(--wt-c-ffc9a3, #ffc9a3); border: 1px solid var(--wt-c-2a2f3f, #2a2f3f);
+  background: var(--ttg-c-16213e, #16213e); color: var(--ttg-c-ffc9a3, #ffc9a3); border: 1px solid var(--ttg-c-2a2f3f, #2a2f3f);
   border-radius: 0 0 4px 4px; }
 .service-cover .svc-left { position: absolute; left: 8px; right: 8px; top: 100%; z-index: 1; display: flex; flex-wrap: wrap;
-  align-items: center; gap: 10px; padding: 3px 8px; font-size: 12px; background: var(--wt-c-16213e, #16213e);
-  color: var(--wt-c-ffc9a3, #ffc9a3); border: 1px solid var(--wt-c-2a2f3f, #2a2f3f); border-radius: 0 0 4px 4px; }
+  align-items: center; gap: 10px; padding: 3px 8px; font-size: 12px; background: var(--ttg-c-16213e, #16213e);
+  color: var(--ttg-c-ffc9a3, #ffc9a3); border: 1px solid var(--ttg-c-2a2f3f, #2a2f3f); border-radius: 0 0 4px 4px; }
 .service-cover .svc-left[hidden] { display: none; }
 .service-cover .svc-head .svc-left button { font: inherit; text-decoration: underline; }
 .service-cover .svc-head button:disabled { opacity: 0.3; cursor: default; }
@@ -77,9 +77,9 @@ const STYLE = `
 `;
 
 function ensureStyle(doc) {
-  if (!doc || doc.getElementById('wt-service-style')) return;
+  if (!doc || doc.getElementById('ttg-service-style')) return;
   const st = doc.createElement('style');
-  st.id = 'wt-service-style';
+  st.id = 'ttg-service-style';
   st.textContent = STYLE;
   doc.head.appendChild(st);
 }
@@ -97,7 +97,7 @@ export class ServiceFrames {
     };
     this.model = model || new ServicesModel({
       fetch: typeof win.fetch === 'function' ? win.fetch.bind(win) : null,
-      token: win.webtmux_launch_token || '',
+      token: win.tmuxtogo_launch_token || '',
       send,
       onStale: () => clearStoredLaunchToken(win),
       hostToken: isHostToken(win),
@@ -177,7 +177,7 @@ export class ServiceFrames {
     if (this.model.failures > 0 && this.model.launcher) this.win.setTimeout?.(() => this.model.refresh(), SERVICES_RETRY_MS);
   }
 
-  // After an edit: the server writes @wt_services, the launcher reads it on its next list.
+  // After an edit: the server writes @ttg_services, the launcher reads it on its next list.
   refreshSoon() {
     const later = (ms) => this.win.setTimeout?.(() => this.model.refresh(), ms);
     later(300);
@@ -441,7 +441,7 @@ export class ServiceFrames {
   // updated when the frame loads (no timer); Enter goes to the typed path on the service's
   // own origin, Escape restores.
   _wireAddress(cover, { doc, addr, msg, frame, back, fwd, left, leftBack }) {
-    const token = this.win.webtmux_launch_token || '';
+    const token = this.win.tmuxtogo_launch_token || '';
     const fetchFn = typeof this.win.fetch === 'function' ? this.win.fetch.bind(this.win) : null;
     let ctx = null;
     try { ctx = doc.createElement('canvas').getContext('2d'); } catch (e) { /* no canvas */ }

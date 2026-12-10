@@ -2,7 +2,7 @@ package tmux
 
 // Scrollback marks, kept in tmux.
 //
-// All marks live in ONE server-scoped user option, @webtmux-marks, holding a
+// All marks live in ONE server-scoped user option, @tmuxtogo-marks, holding a
 // compact JSON array (one object per mark; the page owns their shape, the server
 // only reads each one's "id"). The option is read with the layout, so every
 // browser sees the same marks after a refresh, and a change made in one reaches
@@ -11,9 +11,9 @@ package tmux
 // Why on the layout push and not a message of its own: the push is already
 // delta-gated per connection (webtty/layout_delta.go sends the layout in full
 // only when something other than an activity clock changed), so the marks cost
-// bytes only when they change or the layout does, like the @wt_state blob beside
+// bytes only when they change or the layout does, like the @ttg_state blob beside
 // them; and the list is small (MaxMarks marks, a few hundred bytes each, capped
-// at MaxMarksBytes). The read shares one tmux command list with @wt_state.
+// at MaxMarksBytes). The read shares one tmux command list with @ttg_state.
 //
 // Writes are PATCHES (put these marks, remove those ids) applied under a lock to
 // what tmux holds, never a whole-list replace, so two browsers marking at once
@@ -23,7 +23,7 @@ import (
 	"encoding/json"
 	"sync"
 
-	"webtmux/pkg/tmuxtext"
+	"tmuxtogo/pkg/tmuxtext"
 )
 
 // marksMu serialises PatchMarks. Package-level, not per Controller: every browser
@@ -31,7 +31,7 @@ import (
 var marksMu sync.Mutex
 
 // MarksOption is the tmux server option that holds the marks.
-const MarksOption = "@webtmux-marks"
+const MarksOption = "@tmuxtogo-marks"
 
 const (
 	// MaxMarks mirrors the page's MAX_MARKS: the oldest marks go first.

@@ -25,16 +25,16 @@ import (
 	"strings"
 	"time"
 
-	"webtmux/pkg/launchauth"
+	"tmuxtogo/pkg/launchauth"
 )
 
 type targetConfig struct {
 	LocalPort int `json:"local_port"`
-	// RemotePort is the port the launcher's OWN webtmux listens on, on the
-	// target. Never the port of a webtmux it adopted: that one is used for the
+	// RemotePort is the port the launcher's OWN tmuxtogo listens on, on the
+	// target. Never the port of a tmuxtogo it adopted: that one is used for the
 	// run and not saved (see adopt). It once was saved, and the next launch
-	// then started its own webtmux on the adopted instance's port — e.g. 8090,
-	// where a containerised webtmux publishes — blocking that instance's
+	// then started its own tmuxtogo on the adopted instance's port — e.g. 8090,
+	// where a containerised tmuxtogo publishes — blocking that instance's
 	// restart for as long as the launcher ran.
 	RemotePort int `json:"remote_port"`
 	// RemotePortChosen marks a RemotePort the user asked for with
@@ -43,10 +43,10 @@ type targetConfig struct {
 	// leftover of that old bug and replaced (see ensure).
 	RemotePortChosen bool `json:"remote_port_chosen,omitempty"`
 	// AuthKey (hex) signs login tokens and session cookies. Whoever holds it
-	// can sign in to this target's webtmux — hence the 0600 file.
+	// can sign in to this target's tmuxtogo — hence the 0600 file.
 	AuthKey string `json:"auth_key"`
 	// RemoteTCP is set once a target has refused to forward to a Unix socket
-	// (sshd's AllowStreamLocalForwarding=no, or a non-OpenSSH server). webtmux
+	// (sshd's AllowStreamLocalForwarding=no, or a non-OpenSSH server). tmuxtogo
 	// then listens on 127.0.0.1:RemotePort on the target instead: reachable by
 	// that box's other local users, who still need the session cookie.
 	RemoteTCP bool `json:"remote_tcp,omitempty"`
@@ -55,18 +55,18 @@ type targetConfig struct {
 	URLPath string `json:"url_path,omitempty"`
 	// SignedIn (unix seconds) is when the launcher last opened a login with
 	// AuthKey. While the cookie it bought lasts, an installed Chrome app is
-	// opened without a new login (webtmux-launch/chromeapp.go).
+	// opened without a new login (tmuxtogo-launch/chromeapp.go).
 	SignedIn int64 `json:"signed_in,omitempty"`
-	// Instance is the last answer to "which webtmux instance?" among several
+	// Instance is the last answer to "which tmuxtogo instance?" among several
 	// (ports), so a later connect that finds the same ports does not ask.
 	Instance *rememberedInstance `json:"instance,omitempty"`
-	// LastSession is the tmux session the last start attached webtmux to: the
+	// LastSession is the tmux session the last start attached tmuxtogo to: the
 	// next start takes it again while it exists (no --session given).
 	LastSession string `json:"last_session,omitempty"`
 
 	path  string // where this was loaded from; not serialised
 	host  string // the machine's name for the URL; not serialised
-	local bool   // webtmux runs on this machine: no tunnel, so TCP
+	local bool   // tmuxtogo runs on this machine: no tunnel, so TCP
 }
 
 // configPath sanitises the ssh target into a filename in dir. A target is passed
@@ -122,7 +122,7 @@ func (c *targetConfig) save() error {
 // instance's port the launcher's own. launch applies it (useRemotePort).
 //
 // It returns a note when it replaced a saved remote port, for the caller to
-// show when it starts its own webtmux.
+// show when it starts its own tmuxtogo.
 func (c *targetConfig) ensure(localOverride int) (note string, err error) {
 	if localOverride > 0 {
 		c.LocalPort = localOverride
@@ -136,7 +136,7 @@ func (c *targetConfig) ensure(localOverride int) (note string, err error) {
 	}
 	if c.RemotePort != 0 && !c.RemotePortChosen && !inRandomRange(c.RemotePort) {
 		note = fmt.Sprintf("remote port %d in %s was not one this launcher picked or you asked for "+
-			"(most likely saved from a webtmux it connected to); replacing it", c.RemotePort, c.path)
+			"(most likely saved from a tmuxtogo it connected to); replacing it", c.RemotePort, c.path)
 		c.RemotePort = 0
 	}
 	if c.RemotePort == 0 {
@@ -161,7 +161,7 @@ func (c *targetConfig) ensure(localOverride int) (note string, err error) {
 }
 
 // useRemotePort applies an explicit --remote-port when the launcher starts its
-// own webtmux, and marks it as chosen so ensure never replaces it.
+// own tmuxtogo, and marks it as chosen so ensure never replaces it.
 func (c *targetConfig) useRemotePort(p int) {
 	if p > 0 {
 		c.RemotePort, c.RemotePortChosen = p, true
@@ -187,7 +187,7 @@ func localPortFree(p int) bool {
 	return true
 }
 
-// randomHighPort picks a remote port blind — webtmux has no --port 0, and we
+// randomHighPort picks a remote port blind — tmuxtogo has no --port 0, and we
 // cannot bind on the far side to find out. A collision is handled where it
 // surfaces: the supervisor sees the child die with "address already in use" and
 // reallocates.
@@ -214,7 +214,7 @@ func (c *targetConfig) key() launchauth.Key {
 	return k
 }
 
-// urlPath is what webtmux's --url-path wants and what the browser opens.
+// urlPath is what tmuxtogo's --url-path wants and what the browser opens.
 func (c *targetConfig) urlPath() string {
 	if c.URLPath == "" {
 		return "/tmux/"
@@ -271,7 +271,7 @@ func pathSegment(name string, lower bool) string {
 // BSDs; Linux has 108) with room for the terminating NUL.
 const maxSocketPath = 100
 
-// socketPath is where the launcher's own webtmux listens on a remote target,
+// socketPath is where the launcher's own tmuxtogo listens on a remote target,
 // or "" for TCP: always in local mode (the browser connects to it directly),
 // and remotely when the target refused a socket forward or the path would not
 // fit in a sockaddr. Named by RemotePort so the port-collision handling, which
@@ -280,7 +280,7 @@ func (c *targetConfig) socketPath(dep *deployment) string {
 	if c.local || c.RemoteTCP {
 		return ""
 	}
-	p := path.Join(dep.CacheDir, "run", fmt.Sprintf("webtmux-%d.sock", c.RemotePort))
+	p := path.Join(dep.CacheDir, "run", fmt.Sprintf("tmuxtogo-%d.sock", c.RemotePort))
 	if len(p) > maxSocketPath {
 		return ""
 	}
@@ -304,7 +304,7 @@ func (c *targetConfig) loginURL() string {
 	return fmt.Sprintf("http://127.0.0.1:%d%s%s", c.LocalPort, c.urlPath(), "login")
 }
 
-// signInRequest is a sign-in to this target's webtmux with its saved key. A
+// signInRequest is a sign-in to this target's tmuxtogo with its saved key. A
 // browser handed the login is recorded in the config (SignedIn).
 func (c *targetConfig) signInRequest(noBrowser, explicit bool) SignInRequest {
 	return SignInRequest{

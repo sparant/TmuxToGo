@@ -1,5 +1,5 @@
-// Package sshx is webtmux's launch.Transport over golang.org/x/crypto/ssh,
-// for a front-end with no ssh binary (the webtmux iPhone app, which binds it
+// Package sshx is tmuxtogo's launch.Transport over golang.org/x/crypto/ssh,
+// for a front-end with no ssh binary (the tmuxtogo iPhone app, which binds it
 // with gomobile; see SECURITY.md at the repository root).
 //
 // One SSH client is shared by everything the launcher does on the target — the
@@ -44,7 +44,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"webtmux/pkg/launch"
+	"tmuxtogo/pkg/launch"
 )
 
 // Defaults for the zero values in Config.
@@ -242,10 +242,10 @@ func (t *Transport) Target() string {
 	return "ssh://" + t.cfg.User + "@" + t.addr()
 }
 
-// Where names the machine webtmux runs on, for messages.
+// Where names the machine tmuxtogo runs on, for messages.
 func (t *Transport) Where() string { return "the target" }
 
-// Local is false: webtmux never runs on the phone.
+// Local is false: tmuxtogo never runs on the phone.
 func (t *Transport) Local() bool { return false }
 
 // Abandon is for a network path change: the shared client and any spare were dialled on the
@@ -899,9 +899,9 @@ func (t *Transport) Start(ctx context.Context, spec launch.AttemptSpec) (launch.
 	a := &attempt{forwardTo: spec.ForwardTo, ready: make(chan struct{}), ended: make(chan struct{}), t: t,
 		n: t.attempts.Add(1), began: time.Now()}
 	a.ctx, a.cancel = context.WithCancel(ctx)
-	kind := "start webtmux on the host and forward"
+	kind := "start tmuxtogo on the host and forward"
 	if spec.Remote == "" {
-		kind = "forward to a webtmux already running"
+		kind = "forward to a tmuxtogo already running"
 	}
 	t.trace("attempt", "#%d started: %s -> %s", a.n, kind, t.addr())
 	go a.run(t, spec)
@@ -1045,11 +1045,11 @@ func (a *attempt) Dial(ctx context.Context) (net.Conn, error) {
 	took := time.Since(began)
 	switch {
 	case err != nil:
-		a.t.trace("tunnel", "#%d channel to the host's webtmux failed after %dms: %v", a.n, took.Milliseconds(), err)
+		a.t.trace("tunnel", "#%d channel to the host's tmuxtogo failed after %dms: %v", a.n, took.Milliseconds(), err)
 	case took > 500*time.Millisecond:
-		a.t.trace("tunnel", "#%d channel to the host's webtmux opened slowly: %dms", a.n, took.Milliseconds())
+		a.t.trace("tunnel", "#%d channel to the host's tmuxtogo opened slowly: %dms", a.n, took.Milliseconds())
 	case a.firstDial.CompareAndSwap(false, true):
-		a.t.trace("tunnel", "#%d first channel to the host's webtmux opened in %dms", a.n, took.Milliseconds())
+		a.t.trace("tunnel", "#%d first channel to the host's tmuxtogo opened in %dms", a.n, took.Milliseconds())
 	}
 	return nc, err
 }

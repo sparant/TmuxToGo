@@ -27,7 +27,7 @@ function check(name, ok, detail = '') {
 // ---- reach-ins (same shape as verify-shift-extend.js) ------------------------
 
 const unit = (fn, arg) => page.evaluate(([f, a]) => {
-  const u = window.splitManager?.focusedUnit || window.webtmux;
+  const u = window.splitManager?.focusedUnit || window.tmuxtogo;
   return eval(f)(u, a);
 }, [fn.toString(), arg]);
 

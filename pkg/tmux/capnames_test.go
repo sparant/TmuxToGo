@@ -10,7 +10,7 @@ import (
 
 func TestCaptureNameRoundTrip(t *testing.T) {
 	name, ok := CaptureName("@12", 1731942000123, "build logs/α")
-	if !ok || name != "webtmux-cap-w12-1731942000123-build-logs" {
+	if !ok || name != "tmuxtogo-cap-w12-1731942000123-build-logs" {
 		t.Fatalf("name = %q %v", name, ok)
 	}
 	win, ms, slug, ok := ParseCaptureName(name)
@@ -20,12 +20,12 @@ func TestCaptureNameRoundTrip(t *testing.T) {
 	if _, ok := CaptureName("%3", 1731942000123, "x"); ok {
 		t.Fatal("a pane id is not a window id")
 	}
-	for _, bad := range []string{"buffer0", "webtmux-cap-", "webtmux-cap-w1-12-x", "webtmux-cap-wx-1731942000123-a", "webtmux-cap-w1-1731942000123-a b"} {
+	for _, bad := range []string{"buffer0", "tmuxtogo-cap-", "tmuxtogo-cap-w1-12-x", "tmuxtogo-cap-wx-1731942000123-a", "tmuxtogo-cap-w1-1731942000123-a b"} {
 		if _, _, _, ok := ParseCaptureName(bad); ok {
 			t.Errorf("%q must not parse", bad)
 		}
 	}
-	if !IsCaptureName("webtmux-cap-anything") || IsCaptureName("buffer3") {
+	if !IsCaptureName("tmuxtogo-cap-anything") || IsCaptureName("buffer3") {
 		t.Fatal("IsCaptureName")
 	}
 	if s := CaptureSlug(strings.Repeat("ab ", 40)); len(s) > 40 || strings.HasSuffix(s, "-") {
@@ -62,7 +62,7 @@ func (f *fakeCaptures) run(args ...string) (string, error) {
 	// The snapshot list: display-message ; capture ; marker ; capture ; marker ; capture [-b] ; show-buffer
 	var mark string
 	for i, a := range args {
-		if a == "display-message" && i+3 < len(args) && strings.HasPrefix(args[i+2], "webtmux-reader-") {
+		if a == "display-message" && i+3 < len(args) && strings.HasPrefix(args[i+2], "tmuxtogo-reader-") {
 			mark = args[i+2]
 		}
 	}
@@ -82,7 +82,7 @@ func (f *fakeCaptures) run(args ...string) (string, error) {
 func TestReaderSnapshotStoredKeepsTheBufferAndReadsItBack(t *testing.T) {
 	f := &fakeCaptures{}
 	s := newCaptureStoreWithRunner(f.run, time.Now)
-	name := "webtmux-cap-w4-1731942000123-build"
+	name := "tmuxtogo-cap-w4-1731942000123-build"
 	shot, err := s.ReaderSnapshotStored("@4", "%7", name)
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +108,7 @@ func TestReaderSnapshotStoredKeepsTheBufferAndReadsItBack(t *testing.T) {
 	if err != nil || back.Text != shot.Text || back.Info.Width != 100 || back.Anchor != "" {
 		t.Fatalf("restore %v %#v", err, back)
 	}
-	if _, err := s.ReaderRestore("webtmux-cap-w4-1731942000999-gone"); err == nil {
+	if _, err := s.ReaderRestore("tmuxtogo-cap-w4-1731942000999-gone"); err == nil {
 		t.Fatal("a missing buffer must be an error")
 	}
 	if _, err := s.ReaderRestore("buffer0"); err == nil {
@@ -117,14 +117,14 @@ func TestReaderSnapshotStoredKeepsTheBufferAndReadsItBack(t *testing.T) {
 }
 
 func TestReaderRestoreOfAClosedWindowUsesTheDefaultWidth(t *testing.T) {
-	f := &fakeCaptures{bufs: map[string]string{"webtmux-cap-w9-1731942000123-x": "a\n"}}
+	f := &fakeCaptures{bufs: map[string]string{"tmuxtogo-cap-w9-1731942000123-x": "a\n"}}
 	s := newCaptureStoreWithRunner(func(args ...string) (string, error) {
 		if args[0] == "display-message" {
 			return "", fmt.Errorf("can't find window")
 		}
 		return f.run(args...)
 	}, time.Now)
-	got, err := s.ReaderRestore("webtmux-cap-w9-1731942000123-x")
+	got, err := s.ReaderRestore("tmuxtogo-cap-w9-1731942000123-x")
 	if err != nil || got.Info.Width != defaultCaptureWidth || got.Text != "a\n" {
 		t.Fatalf("%v %#v", err, got)
 	}

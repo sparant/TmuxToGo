@@ -38,11 +38,11 @@ const BOOK = { ...BASE, sidebar: undefined, toolbarPlace: 'panel', panelRegion: 
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
-const state = (page) => page.evaluate(() => window.webtmuxHost.getState());
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
+const state = (page) => page.evaluate(() => window.tmuxToGoHost.getState());
 
 async function newPage(browser, vp, profile, errors) {
   const ctx = await browser.newContext({ httpCredentials: { username: 'wt', password: 'wt' }, viewport: vp, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
@@ -179,20 +179,20 @@ async function regionCase(browser, errors) {
 
 // The bottom reserve: a host whose bottom inset is 60 (the app's buttons) runs the
 // region down to the screen's edge; every panel keeps its content above that, as
-// Exposé does (--wt-panel-pad-bottom, panel-region.js).
+// Exposé does (--ttg-panel-pad-bottom, panel-region.js).
 async function regionBottomCase(browser, errors) {
   const INSET = 60;
   const profile = { ...BOOK, insets: { ...Z, bottom: INSET } };
   const { ctx, page } = await newPage(browser, { width: 951, height: 669 }, profile, errors);
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await sleep(3500);
-  const pad = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--wt-panel-pad-bottom'));
-  check('bottom reserve: --wt-panel-pad-bottom is the bottom inset', parseFloat(pad) === INSET, pad);
+  const pad = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ttg-panel-pad-bottom'));
+  check('bottom reserve: --ttg-panel-pad-bottom is the bottom inset', parseFloat(pad) === INSET, pad);
   // Exposé's reserve: the lowest content edge its grid leaves above the screen's bottom.
   check('bottom reserve: showPanel(expose) answers true', (await cmd(page, 'showPanel', 'expose')) === true);
   await sleep(800);
   const ex = await page.evaluate(() => {
-    const e = document.querySelector('webtmux-expose');
+    const e = document.querySelector('tmuxtogo-expose');
     const root = e?.shadowRoot;
     const items = [...(root?.querySelectorAll('.backdrop > *') || [])];
     const bottoms = items.map((i) => i.getBoundingClientRect().bottom);

@@ -4,7 +4,7 @@ The protocol between the browser and the Go backend.
 
 ## Extended WebSocket Protocol
 
-WebTmux extends the gotty protocol with tmux-specific message types:
+TmuxToGo extends the gotty protocol with tmux-specific message types:
 
 **Client -> Server:**
 
@@ -22,7 +22,7 @@ WebTmux extends the gotty protocol with tmux-specific message types:
 - `S` TmuxScrollbackRequest — a window's entire pane buffer, for a download
 - `T` / `U` TmuxHistoryInfoRequest / TmuxHistoryAction — scrollback size; set the default, resize, clear
 - `V` / `W` TmuxSettingsRequest / TmuxSettingsAction — the tmux settings the link menu shows
-- `X` TmuxSetSessionCmds — a session's new-window menu (`@wt_newcmds`)
+- `X` TmuxSetSessionCmds — a session's new-window menu (`@ttg_newcmds`)
 - `Y` / `Z` TmuxFindRequest / TmuxFindReveal — read a buffer to search it; scroll to and highlight a match
 - `a` TmuxReaderRequest — read a buffer for a scrollback reader (or a mark)
 - `o` TmuxEditApplications — single changes of this server's applications (*Saving applications*)

@@ -1,4 +1,4 @@
-# View profiles — design (reference for `plan-webtmux-view-profiles*.md`)
+# View profiles — design (reference for `plan-tmuxtogo-view-profiles*.md`)
 
 Line numbers are from `local-main` `3af513c` (2026-11-18). Find the code by the quoted text if
 they have moved.
@@ -11,11 +11,11 @@ they have moved.
 | Platform | `iphone` when hosted (see § 3), else `desktop` |
 | Name | `^[a-z0-9][a-z0-9-]{0,23}$`, default `default` |
 | Server key check | `^[a-z0-9]{1,16}-[a-z0-9][a-z0-9-]{0,23}$` |
-| Profile option | `@wt_state_<key>` (tmux global option, `-g`, like `@wt_state`) |
-| Common option | `@wt_common_state` (tmux global option) |
-| Seed | `@wt_state` (read only from now on) |
+| Profile option | `@ttg_state_<key>` (tmux global option, `-g`, like `@ttg_state`) |
+| Common option | `@ttg_common_state` (tmux global option) |
+| Seed | `@ttg_state` (read only from now on) |
 | URL parameter | `viewProfile=<name>` (a name, not a key) |
-| localStorage | `webtmux-view-profile` (the picked name), `webtmux-view-profile-seed` (the key a newly picked name copies from) |
+| localStorage | `tmuxtogo-view-profile` (the picked name), `tmuxtogo-view-profile-seed` (the key a newly picked name copies from) |
 | Init message fields | `Profile` (key), `ProfileSeed` (key or empty) |
 | Layout fields | `state` (as today), `stateFrom` (the option the blob was read from, only when it is not the connection's own), `common` |
 | New client→server message | `TmuxSetCommonState`, the next free letter after `TmuxBufferAction = 'e'` in `webtty/message_types.go` (expected `'f'`; check both the Go constants and `MSG` in `terminal-unit.js`) |
@@ -23,7 +23,7 @@ they have moved.
 
 ## 2. Which state goes where
 
-Profile blob (`stateStore`, option `@wt_state_<key>`) — no call site changes for these:
+Profile blob (`stateStore`, option `@ttg_state_<key>`) — no call site changes for these:
 
 | Section | Fields | Written at |
 |---|---|---|
@@ -35,10 +35,10 @@ Profile blob (`stateStore`, option `@wt_state_<key>`) — no call site changes f
 | `split`, `split@<id>` | the split layout and each app window's own layout | `split-state.js`, `split-manager.js`, `view-identity.js` |
 | `recentTabs` | `windows` (the recents bar) | `recents-strip.js` |
 | `recent` | access recency (last-used order), `gone` | `capture-cache.js` |
-| `look` (new, subplan 03) | `webtmux-font-size`, theme, weight, spacing, family, bottom bar, `migrated` | `look-storage.js` |
+| `look` (new, subplan 03) | `tmuxtogo-font-size`, theme, weight, spacing, family, bottom bar, `migrated` | `look-storage.js` |
 | `marks` | legacy, read once for migration (`split-manager.js:2151`) | leave as is |
 
-Common blob (`commonStore`, option `@wt_common_state`) — call sites move in subplan 02:
+Common blob (`commonStore`, option `@ttg_common_state`) — call sites move in subplan 02:
 
 | Section | Fields | Today |
 |---|---|---|
@@ -47,16 +47,16 @@ Common blob (`commonStore`, option `@wt_common_state`) — call sites move in su
 | `profiles` | `keys: { '<key>': <ms last seen> }` | new |
 | `migrated` | `1` once the two values above were copied in | new |
 
-Not in either blob, unchanged: ClientStore (`client-store.js`, per tab), `@webtmux-marks`, tmux
-paste buffers (clips and captures), `@wt_newcmds`, tmux settings, `@wt_working`, alert
+Not in either blob, unchanged: ClientStore (`client-store.js`, per tab), `@tmuxtogo-marks`, tmux
+paste buffers (clips and captures), `@ttg_newcmds`, tmux settings, `@ttg_working`, alert
 acknowledgement (`AlertsPersistence(clientStore, 'alerts')`).
 
 ## 3. Resolving the key on the page (`resources/js/view-profile.js`, pure, node-tested)
 
 ```js
 export const VIEW_PROFILE_PARAM = 'viewProfile';
-export const NAME_KEY = 'webtmux-view-profile';
-export const SEED_KEY = 'webtmux-view-profile-seed';
+export const NAME_KEY = 'tmuxtogo-view-profile';
+export const SEED_KEY = 'tmuxtogo-view-profile-seed';
 export const NAME_RE = /^[a-z0-9][a-z0-9-]{0,23}$/;
 export const KEY_RE = /^[a-z0-9]{1,16}-[a-z0-9][a-z0-9-]{0,23}$/;
 export function parseName(raw)            // a valid name or null
@@ -67,9 +67,9 @@ export function pageViewProfile({ search, hosted, storage, init })
   // name: URL parameter if valid (fromUrl true; not stored) → init?.viewProfile?.name if valid
   //       → storage NAME_KEY if valid → 'default'
   // seed: storage SEED_KEY if it matches KEY_RE and differs from key, else ''
-export function stateOptionFor(key)       // '@wt_state_' + key
+export function stateOptionFor(key)       // '@ttg_state_' + key
 export const viewProfile = pageViewProfile({ search: globalThis.location?.search,
-  hosted: hostedWindow(globalThis), storage: safeLocalStorage(), init: globalThis.__webtmuxHostInit });
+  hosted: hostedWindow(globalThis), storage: safeLocalStorage(), init: globalThis.__tmuxToGoHostInit });
 ```
 
 `hostedWindow` repeats `findHandler` (`host-bridge.js:335`) instead of importing it:
@@ -83,21 +83,21 @@ Under node there is no `location` and no handler, so the key is `desktop-default
 - `server/handlers.go`, beside `sanitizeSessionName`: `sanitizeProfileKey(s string) string`
   returns `s` if it matches the key check, else `""`. After `tmux.NewController(...)` succeeds
   and before `ctrl.Start()`: `ctrl.SetStateProfile(sanitizeProfileKey(init.Profile), sanitizeProfileKey(init.ProfileSeed))`.
-- `pkg/tmux/controller.go`: fields `stateOption` (default `"@wt_state"`) and `seedOption`
-  (default `""`); `SetStateProfile(key, seed string)` sets `stateOption = "@wt_state_" + key`
-  when key is non-empty and `seedOption = "@wt_state_" + seed` when seed is non-empty and
+- `pkg/tmux/controller.go`: fields `stateOption` (default `"@ttg_state"`) and `seedOption`
+  (default `""`); `SetStateProfile(key, seed string)` sets `stateOption = "@ttg_state_" + key`
+  when key is non-empty and `seedOption = "@ttg_state_" + seed` when seed is non-empty and
   differs from key; `StateOption() string`.
 - `RefreshLayout` (the block that starts "Shared UI visual-state blob", `controller.go:722-739`):
   build one command list, values separated by the existing `layoutSplit` marker:
-  own option; the seed option (only if set); `@wt_state` (only if the own option is not
-  `@wt_state`); `@wt_common_state` (subplan 02); `MarksOption` last, with `-s` as today. Take the
-  first of own → seed → `@wt_state` that is non-empty valid JSON as `layout.State`; if it is not
+  own option; the seed option (only if set); `@ttg_state` (only if the own option is not
+  `@ttg_state`); `@ttg_common_state` (subplan 02); `MarksOption` last, with `-s` as today. Take the
+  first of own → seed → `@ttg_state` that is non-empty valid JSON as `layout.State`; if it is not
   the own option set `layout.StateFrom` to the option name it came from, else leave it empty.
   With no profile the list is exactly today's two reads.
 - `pkg/tmux/types.go`: `StateFrom string \`json:"stateFrom,omitempty"\``; (02) `Common json.RawMessage \`json:"common,omitempty"\``.
 - `webtty/tmux.go` `case TmuxSetState`: write `wt.tmuxCtrl.StateOption()` instead of the literal.
   Size cap, JSON check and log-and-drop stay.
-- (02) `TmuxSetCommonState`: same checks with a 16 KB cap, writes `@wt_common_state`;
+- (02) `TmuxSetCommonState`: same checks with a 16 KB cap, writes `@ttg_common_state`;
   `webtty/authority.go` lists it as `authWrite` beside `TmuxSetState`.
 
 The split regions' connections send the same `Profile`. Only the primary unit loads and sends
@@ -108,7 +108,7 @@ state (`split-manager.js:557` and `:2820`), which does not change.
 `StateStore` constructor takes options, all optional, defaults giving today's behaviour:
 
 ```js
-new StateStore({ cacheKey = 'webtmux-state', profileKey = '', legacy = true } = {})
+new StateStore({ cacheKey = 'tmuxtogo-state', profileKey = '', legacy = true } = {})
 ```
 
 - Offline cache key: `<cacheKey>[:<serverId>][@<profileKey>]`. When `profileKey` is set and its
@@ -120,7 +120,7 @@ new StateStore({ cacheKey = 'webtmux-state', profileKey = '', legacy = true } = 
   seeded content is written to the connection's own option ("claim"). Guard with a flag so one
   page claims at most once per boot.
 - Singletons: `export const stateStore = new StateStore({ profileKey: viewProfile.key })`;
-  (02) `export const commonStore = new StateStore({ cacheKey: 'webtmux-common', legacy: false })`.
+  (02) `export const commonStore = new StateStore({ cacheKey: 'tmuxtogo-common', legacy: false })`.
 - `terminal-unit.js:1957` init object gains `Profile: viewProfile.key, ProfileSeed: viewProfile.seed`.
 - `split-manager.js:2820`: `stateStore.load(layout.state, layout.serverStart, { from: layout.stateFrom })`;
   (02) `commonStore.load(layout.common, layout.serverStart)` on the same line's condition, a
@@ -130,7 +130,7 @@ new StateStore({ cacheKey = 'webtmux-state', profileKey = '', legacy = true } = 
 ## 6. Seeding and migration
 
 - First use of a key: its option is unset, the server answers with the seed (`ProfileSeed`'s
-  option if given and set, else `@wt_state`) and says so in `stateFrom`; the page adopts it and
+  option if given and set, else `@ttg_state`) and says so in `stateFrom`; the page adopts it and
   claims. A read-only server never writes, so that page keeps reading the seed.
 - Common blob: on its first load, if `commonStore.state.migrated !== 1` and the profile store
   has loaded, copy `sessionOrder` and `toolbar.saveDir` from the profile blob when present, set
@@ -145,8 +145,8 @@ new StateStore({ cacheKey = 'webtmux-state', profileKey = '', legacy = true } = 
 - Go: `docker run --rm -v "$PWD":/src -w /src -e HOME=/tmp golang:1.23.12 go test ./...`.
 - Assets: `make sync-assets && make verify-assets` (the Go binary embeds `bindata/`; a commit
   must have them in sync).
-- Drivers: build `webtmux-test` and run one driver per container as `screenshots/harness/README.md`
+- Drivers: build `tmuxtogo-test` and run one driver per container as `screenshots/harness/README.md`
   says (`-e DRIVER=verify-<name>.js … bash /src/screenshots/harness/run.sh`); PASS/FAIL lines,
   non-zero exit on a failure. Sync `bindata/` before building or the binary serves the old page.
 - A driver that reads or clears the state over the tmux socket must name the option through
-  `screenshots/harness/state-option.js` (subplan 01), never the literal `@wt_state`.
+  `screenshots/harness/state-option.js` (subplan 01), never the literal `@ttg_state`.

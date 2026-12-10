@@ -50,13 +50,13 @@ const rlines = () => rd((r) => {
 });
 const viewportY = () => rd((r) => r.terminal.buffer.active.viewportY);
 const bubble = () => page.evaluate(() => {
-  const el = document.querySelector('.wt-touch-bubble');
+  const el = document.querySelector('.ttg-touch-bubble');
   if (!el) return null;
   return { actions: Array.from(el.querySelectorAll('button')).map((b) => b.dataset.action), text: el.textContent };
 });
 const handles = () => page.evaluate(() => {
   const out = {};
-  for (const el of document.querySelectorAll('.wt-sel-handle')) {
+  for (const el of document.querySelectorAll('.ttg-sel-handle')) {
     if (getComputedStyle(el).display === 'none') continue;
     const r = el.getBoundingClientRect();
     out[el.dataset.which] = { x: r.left + r.width / 2, y: r.top + r.height / 2, top: r.top };
@@ -88,7 +88,7 @@ const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchP
 async function tapAt(x, y) { await touch('touchStart', [{ x, y }]); await sleep(40); await touch('touchEnd', []); }
 async function tapAction(action) {
   const b = await page.evaluate((a) => {
-    const el = document.querySelector(`.wt-touch-bubble button[data-action=${a}]`);
+    const el = document.querySelector(`.ttg-touch-bubble button[data-action=${a}]`);
     if (!el) return null;
     const r = el.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };

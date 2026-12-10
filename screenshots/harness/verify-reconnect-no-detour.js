@@ -97,7 +97,7 @@ function recorder() {
   const tick = () => {
     try {
       const sm = window.splitManager;
-      const loaderUp = !!(window.__wtLoader && !window.__wtLoader.done);
+      const loaderUp = !!(window.__ttgLoader && !window.__ttgLoader.done);
       if (sm && !loaderUp) {
         sm.units.forEach((u, i) => {
           const el = u.terminalEl;
@@ -152,7 +152,7 @@ const savedPrimary = () => {
   let page = await ctx.newPage();
   page.on('dialog', (d) => d.dismiss());
   await page.goto(URL);
-  await page.waitForFunction(() => window.splitManager?.units?.[0]?.layout && window.__wtLoader?.done, null, { timeout: 20000 });
+  await page.waitForFunction(() => window.splitManager?.units?.[0]?.layout && window.__ttgLoader?.done, null, { timeout: 20000 });
   await page.evaluate((id) => { const sm = window.splitManager; sm.goToWindowIn(sm.units[0], id, 'dev'); }, wantId);
   const onWant = await waitFor(() => page.evaluate((id) => window.splitManager.units[0].layout?.activeWindowId === id, wantId));
   check('the main terminal went to the window to remember', onWant);
@@ -171,7 +171,7 @@ const savedPrimary = () => {
     await page.goto(URL);
     const settled = await waitFor(() => page.evaluate(([id, m]) => {
       const u = window.splitManager?.units?.[0];
-      return !!u && u.layout?.activeWindowId === id && window.__wtLoader?.done
+      return !!u && u.layout?.activeWindowId === id && window.__ttgLoader?.done
         && window.__seen.some((s) => s.unit === 0 && s.mark === m);
     }, [want, mark]), 20000);
     await sleep(1500);

@@ -64,8 +64,8 @@ cat > /tmp/tail-logs.sh <<'EOF'
 #!/bin/bash
 # Reads no input: keys sent at it (a wheel's arrows) must not echo as ^[[A.
 stty -echo 2>/dev/null
-units=(webtmux.service docker.service tmux-hooks.timer)
-printf '\e[1m$ journalctl -fu webtmux\e[0m\n'
+units=(tmuxtogo.service docker.service tmux-hooks.timer)
+printf '\e[1m$ journalctl -fu tmuxtogo\e[0m\n'
 while true; do
   ts=$(date '+%b %d %H:%M:%S')
   u=${units[$((RANDOM % ${#units[@]}))]}
@@ -91,8 +91,8 @@ EOF
 
 cat > /tmp/state-dump.sh <<'EOF'
 #!/bin/bash
-printf '\e[1m$ tmux show -g @wt_state_desktop-default   \e[0m\e[90m# this view profile's UI state, stored in the tmux server itself\e[0m\n\n'
-tmux -S /tmp/wt.sock show -gv @wt_state_desktop-default 2>/dev/null | python3 -m json.tool 2>/dev/null | head -34 || echo '(no state yet)'
+printf '\e[1m$ tmux show -g @ttg_state_desktop-default   \e[0m\e[90m# this view profile's UI state, stored in the tmux server itself\e[0m\n\n'
+tmux -S /tmp/wt.sock show -gv @ttg_state_desktop-default 2>/dev/null | python3 -m json.tool 2>/dev/null | head -34 || echo '(no state yet)'
 exec sleep infinity
 EOF
 
@@ -110,7 +110,7 @@ T set -g history-limit 5000
 # (SelectionService.disable). A harness left at the default therefore cannot see
 # the class of bug that only bites people with `mouse on`. Default off so the
 # screenshot/gif drivers are unaffected; the verify driver asks for on.
-T set -g mouse "${WT_TMUX_MOUSE:-off}"
+T set -g mouse "${TTG_TMUX_MOUSE:-off}"
 
 T send-keys -t dev:editor "clear; pygmentize -g /src/pkg/tmux/capture.go 2>/dev/null | head -44 || head -44 /src/pkg/tmux/capture.go" Enter
 T new-window -t dev -n build   /tmp/build-loop.sh

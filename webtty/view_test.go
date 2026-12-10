@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"webtmux/pkg/tmux"
+	"tmuxtogo/pkg/tmux"
 )
 
 // viewCtrl is a failCtrl (every write fails and is counted) that also offers

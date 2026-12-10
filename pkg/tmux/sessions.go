@@ -33,14 +33,14 @@ var sessionsFormat = strings.Join([]string{
 // session otherwise has no place to record. Empty/unset means a new window is
 // just a shell, which is what every session did before this existed.
 //
-// It is a tmux option, per session, rather than a field in the @wt_state blob,
+// It is a tmux option, per session, rather than a field in the @ttg_state blob,
 // for two reasons. tmux is where the thing it describes lives, so it dies with
-// the server that owns those sessions — the same argument as @wt_status_show. And
+// the server that owns those sessions — the same argument as @ttg_status_show. And
 // it has a writer that is not a browser: scripts/stack.sh sets it while building
-// the stack (`tmux set-option -t <session_id> @wt_newcmd '<cmd>'`), which is a
+// the stack (`tmux set-option -t <session_id> @ttg_newcmd '<cmd>'`), which is a
 // one-liner against an option and would be a JSON read-modify-write against the
 // blob.
-const newCmdOption = "@wt_newcmd"
+const newCmdOption = "@ttg_newcmd"
 
 // sessionCmdsFormat is a SEPARATE `list-sessions -F` pass from sessionsFormat,
 // and the separation is forced rather than stylistic.

@@ -2,13 +2,13 @@ package webtty
 
 // Where "save this pane's buffer on the machine tmux runs on" actually lands.
 //
-// The complication is that webtmux and tmux need not share a filesystem. The
-// deployment this was written against runs webtmux in a container whose ONLY
+// The complication is that tmuxtogo and tmux need not share a filesystem. The
+// deployment this was written against runs tmuxtogo in a container whose ONLY
 // host mount is the tmux control socket, so tmux truthfully reports a pane
 // directory like /home/you/Projects that simply does not exist for the
 // process doing the write. Resolving a relative path against it produced
 //
-//     open /home/you/Projects/services-13-webtmux.txt: no such file or directory
+//     open /home/you/Projects/services-13-tmuxtogo.txt: no such file or directory
 //
 // — an error about a path the user never typed, naming a directory they can see
 // in their own shell. The path wasn't wrong; the two sides were looking at
@@ -20,26 +20,26 @@ package webtty
 // pane's own directory. Two optional env vars let an operator make the two sides
 // agree rather than merely explain the disagreement:
 //
-//	WEBTMUX_PATH_MAP  host=server[,host2=server2]  prefix rewrites applied to the
+//	TMUXTOGO_PATH_MAP  host=server[,host2=server2]  prefix rewrites applied to the
 //	                  pane directory AND to any absolute path you type, so
 //	                  /home/you/Projects can resolve to /host-home/Projects.
-//	WEBTMUX_SAVE_DIR  where relative saves land when the pane's directory isn't
+//	TMUXTOGO_SAVE_DIR  where relative saves land when the pane's directory isn't
 //	                  visible here. Created if missing. Defaults to $HOME, then
 //	                  the process's own working directory.
-//	WEBTMUX_HOME      what `~` expands to (the container's own $HOME is rarely
+//	TMUXTOGO_HOME      what `~` expands to (the container's own $HOME is rarely
 //	                  the home the user means).
 //
-// WEBTMUX_SAVE_DIR carries more weight than "a default directory": it is the only
-// way webtmux can know that a directory is SHARED. A container's own filesystem
+// TMUXTOGO_SAVE_DIR carries more weight than "a default directory": it is the only
+// way tmuxtogo can know that a directory is SHARED. A container's own filesystem
 // is always there and always writable, so without that declaration a save would
-// succeed into storage that dies with the container. So when webtmux is
+// succeed into storage that dies with the container. So when tmuxtogo is
 // containerized and nothing is declared, saving is refused (SaveEnv.Blocked) and
 // the UI points at downloading to your browser, which needs no mount at all.
 //
-// That is the DEFAULT state of the webtmux container in this repo's deployment:
+// That is the DEFAULT state of the tmuxtogo container in this repo's deployment:
 // it mounts only the tmux control socket, on purpose — no host filesystem is
 // exposed to it. Enabling server-side saves means mounting ONE DEDICATED
-// directory at the same path on both sides and naming it in WEBTMUX_SAVE_DIR.
+// directory at the same path on both sides and naming it in TMUXTOGO_SAVE_DIR.
 
 import (
 	"fmt"
@@ -61,9 +61,9 @@ type SaveEnv struct {
 	// PaneVisible is true when PaneDir (after mapping) exists on this filesystem,
 	// i.e. when BaseDir is the pane's own directory and everything is boring.
 	PaneVisible bool `json:"paneVisible"`
-	// Mapped is true when WEBTMUX_PATH_MAP rewrote PaneDir to reach BaseDir.
+	// Mapped is true when TMUXTOGO_PATH_MAP rewrote PaneDir to reach BaseDir.
 	Mapped bool `json:"mapped"`
-	// Container is true when webtmux appears to be running inside a container —
+	// Container is true when tmuxtogo appears to be running inside a container —
 	// the usual reason PaneVisible is false, and worth saying out loud because it
 	// explains an otherwise baffling "no such directory".
 	Container bool `json:"container"`
@@ -72,14 +72,14 @@ type SaveEnv struct {
 	// Writable is false when BaseDir can't be written by this process; the UI
 	// warns before the user types a name and presses Save.
 	Writable bool `json:"writable"`
-	// Blocked is true when there is nowhere honest to write at all: webtmux is
+	// Blocked is true when there is nowhere honest to write at all: tmuxtogo is
 	// containerized, the pane's directory isn't reachable, and neither the
-	// operator (WEBTMUX_SAVE_DIR) nor the user (Chosen) has named a shared
+	// operator (TMUXTOGO_SAVE_DIR) nor the user (Chosen) has named a shared
 	// directory. Saving is refused in that state — see fallbackSaveDir for why
 	// refusing beats writing into the image's own filesystem.
 	Blocked bool `json:"blocked"`
 	// Chosen is the directory the USER named in the save dropdown, echoed back
-	// when it checks out. webtmux cannot tell a bind mount from an image
+	// when it checks out. tmuxtogo cannot tell a bind mount from an image
 	// directory, but the person who ran the container can — so when there is no
 	// operator declaration, the UI asks, and this is the answer in force.
 	Chosen string `json:"chosen"`
@@ -96,9 +96,9 @@ var (
 	probeVal  bool
 )
 
-// inContainer reports whether webtmux is running inside a container.
+// inContainer reports whether tmuxtogo is running inside a container.
 //
-// WEBTMUX_IN_CONTAINER=1/0 forces the answer for deployments the probes miss (or
+// TMUXTOGO_IN_CONTAINER=1/0 forces the answer for deployments the probes miss (or
 // wrongly flag), and is re-read every call so it stays a live switch; only the
 // filesystem PROBE is memoized (it cannot change during a process's life, and it
 // is asked on every save).
@@ -107,7 +107,7 @@ var (
 // is what makes a save refuse rather than write into storage that disappears —
 // see fallbackSaveDir.
 func inContainer() bool {
-	switch strings.TrimSpace(os.Getenv("WEBTMUX_IN_CONTAINER")) {
+	switch strings.TrimSpace(os.Getenv("TMUXTOGO_IN_CONTAINER")) {
 	case "1", "true", "yes":
 		return true
 	case "0", "false", "no":
@@ -137,7 +137,7 @@ func probeContainer() bool {
 	return false
 }
 
-// pathMapping is one host-prefix -> server-prefix rewrite from WEBTMUX_PATH_MAP.
+// pathMapping is one host-prefix -> server-prefix rewrite from TMUXTOGO_PATH_MAP.
 type pathMapping struct{ from, to string }
 
 // parsePathMap reads "from=to,from2=to2". Entries missing a '=' , or with an
@@ -165,11 +165,11 @@ func parsePathMap(spec string) []pathMapping {
 	return out
 }
 
-// configuredPathMap is the process's WEBTMUX_PATH_MAP, parsed. Read at each use
+// configuredPathMap is the process's TMUXTOGO_PATH_MAP, parsed. Read at each use
 // rather than cached so a test (and an operator restarting with a corrected
 // value) sees what the environment currently says.
 func configuredPathMap() []pathMapping {
-	return parsePathMap(os.Getenv("WEBTMUX_PATH_MAP"))
+	return parsePathMap(os.Getenv("TMUXTOGO_PATH_MAP"))
 }
 
 // applyPathMap rewrites p under the longest matching prefix. Matching is on path
@@ -206,7 +206,7 @@ func dirWritable(dir string) bool {
 	if !dirExists(dir) {
 		return false
 	}
-	f, err := os.CreateTemp(dir, ".webtmux-write-probe-*")
+	f, err := os.CreateTemp(dir, ".tmuxtogo-write-probe-*")
 	if err != nil {
 		return false
 	}
@@ -218,13 +218,13 @@ func dirWritable(dir string) bool {
 
 // serverHome is what `~` expands to, or "" when `~` has no honest meaning here.
 //
-// WEBTMUX_HOME wins. Inside a container with nothing declared it is "": the
+// TMUXTOGO_HOME wins. Inside a container with nothing declared it is "": the
 // image's own home (/root, or a service account) is a real, writable directory
 // that is NOT the home of the person typing `~/out.txt`, so expanding to it
 // would quietly write the file into storage that vanishes. Same rule as
 // fallbackSaveDir — refuse rather than resolve to the wrong machine's home.
 func serverHome() string {
-	if h := strings.TrimSpace(os.Getenv("WEBTMUX_HOME")); h != "" {
+	if h := strings.TrimSpace(os.Getenv("TMUXTOGO_HOME")); h != "" {
 		return filepath.Clean(h)
 	}
 	if inContainer() {
@@ -236,15 +236,15 @@ func serverHome() string {
 	return ""
 }
 
-// configuredSaveDir is WEBTMUX_SAVE_DIR, created if missing — naming it is an
+// configuredSaveDir is TMUXTOGO_SAVE_DIR, created if missing — naming it is an
 // instruction, not a question. "" when unset or unusable.
 //
-// Setting it is also a DECLARATION, and the only one webtmux gets: a container
+// Setting it is also a DECLARATION, and the only one tmuxtogo gets: a container
 // cannot tell a bind-mounted directory from one that exists solely inside the
-// image. WEBTMUX_SAVE_DIR is the operator saying "this directory is shared and a
+// image. TMUXTOGO_SAVE_DIR is the operator saying "this directory is shared and a
 // file written here is a file you can reach". See fallbackSaveDir.
 func configuredSaveDir() string {
-	d := strings.TrimSpace(os.Getenv("WEBTMUX_SAVE_DIR"))
+	d := strings.TrimSpace(os.Getenv("TMUXTOGO_SAVE_DIR"))
 	if d == "" {
 		return ""
 	}
@@ -260,7 +260,7 @@ func configuredSaveDir() string {
 
 // checkChosenDir validates a directory the USER named in the save dropdown. It
 // must already exist — the point of the question is "which mounted directory is
-// this?", and a path webtmux would have to CREATE is, by definition, not one that
+// this?", and a path tmuxtogo would have to CREATE is, by definition, not one that
 // was mounted. Returns (cleanPath, "") or ("", reason).
 func checkChosenDir(dir string) (string, string) {
 	dir = strings.TrimSpace(dir)
@@ -268,30 +268,30 @@ func checkChosenDir(dir string) (string, string) {
 		return "", ""
 	}
 	if !filepath.IsAbs(dir) {
-		return "", fmt.Sprintf("%s is not an absolute path — give the directory as webtmux sees it, e.g. /workspace", dir)
+		return "", fmt.Sprintf("%s is not an absolute path — give the directory as tmuxtogo sees it, e.g. /workspace", dir)
 	}
 	dir = filepath.Clean(dir)
 	if !dirExists(dir) {
-		return "", fmt.Sprintf("there is no directory %s inside the container webtmux runs in", dir)
+		return "", fmt.Sprintf("there is no directory %s inside the container tmuxtogo runs in", dir)
 	}
 	if !dirWritable(dir) {
-		return "", fmt.Sprintf("%s exists but webtmux cannot write to it (it runs as uid %d)", dir, os.Getuid())
+		return "", fmt.Sprintf("%s exists but tmuxtogo cannot write to it (it runs as uid %d)", dir, os.Getuid())
 	}
 	return dir, ""
 }
 
 // fallbackSaveDir is where relative saves land when the pane's own directory
-// isn't visible here: the user's chosen directory, else WEBTMUX_SAVE_DIR, else
+// isn't visible here: the user's chosen directory, else TMUXTOGO_SAVE_DIR, else
 // $HOME, else the process's cwd.
 //
-// The USER's choice outranks WEBTMUX_SAVE_DIR because it is the more specific,
+// The USER's choice outranks TMUXTOGO_SAVE_DIR because it is the more specific,
 // more recent statement of intent — the operator's variable is a default for the
 // deployment, not a veto on where this person wants this file.
 //
 // Returns "" INSIDE A CONTAINER when nobody has named a directory — the case
 // where there is no honest answer. The image's own home and cwd are always
 // present and always writable, so falling back to them would report a cheerful
-// "Saved: /home/webtmux/out.txt" for a file nobody can open and that dies with
+// "Saved: /home/tmuxtogo/out.txt" for a file nobody can open and that dies with
 // the container. A refusal that names the escape hatch beats a success that lies.
 func fallbackSaveDir(chosen string) string {
 	if chosen != "" {
@@ -318,7 +318,7 @@ func fallbackSaveDir(chosen string) string {
 // is never on offer by ACCIDENT: a service started with WorkingDirectory=/, a
 // home of /, or a pane that happens to sit at / would otherwise put the entire
 // filesystem on the allowlist and make containment a formality. It is still
-// allowed when somebody names it — WEBTMUX_SAVE_DIR=/ or / chosen in the dropdown.
+// allowed when somebody names it — TMUXTOGO_SAVE_DIR=/ or / chosen in the dropdown.
 func isFilesystemRoot(dir string) bool {
 	if dir == "" {
 		return false
@@ -380,7 +380,7 @@ func describeSaveEnv(paneDir, chosen string) SaveEnv {
 // destination. The roots are the same facts the SaveEnv is already built from,
 // which is what keeps the rule explainable: the place a relative save resolves
 // to, the directory the user chose in the dropdown, the operator's
-// WEBTMUX_SAVE_DIR, the `~` in force, and — outside a container, where webtmux
+// TMUXTOGO_SAVE_DIR, the `~` in force, and — outside a container, where tmuxtogo
 // and tmux share a filesystem — the server's own home and working directory.
 //
 // Matching is on the SYMLINK-RESOLVED parent, not on string prefixes: a symlink
@@ -407,8 +407,8 @@ func saveRoots(env SaveEnv) []string {
 			add(d)
 		}
 	}
-	// Where a relative save actually goes — the pane's own directory when webtmux
-	// can see it (possibly via WEBTMUX_PATH_MAP), else the fallback.
+	// Where a relative save actually goes — the pane's own directory when tmuxtogo
+	// can see it (possibly via TMUXTOGO_PATH_MAP), else the fallback.
 	implicit(env.BaseDir)
 	// Named on purpose, so honored even when it is /.
 	add(env.Chosen)
@@ -469,14 +469,14 @@ func contained(target string, roots []string) bool {
 // outsideMessage explains a refusal in terms of what IS on offer. It has to name
 // the directories, because "outside the allowed directories" is unactionable
 // when the reader cannot see which ones those are — they are a property of how
-// webtmux was started, not of anything on their screen.
+// tmuxtogo was started, not of anything on their screen.
 func outsideMessage(resolved string, roots []string) string {
 	if len(roots) == 0 {
 		return blockedMessage()
 	}
-	return fmt.Sprintf("%s is outside the directories webtmux may write to (%s). "+
+	return fmt.Sprintf("%s is outside the directories tmuxtogo may write to (%s). "+
 		"Save inside one of them, name a different directory in the save dropdown, "+
-		`or set WEBTMUX_SAVE_DIR; downloading to your browser always works.`,
+		`or set TMUXTOGO_SAVE_DIR; downloading to your browser always works.`,
 		resolved, strings.Join(roots, ", "))
 }
 
@@ -496,7 +496,7 @@ func expandPath(env SaveEnv, path string) (string, error) {
 	path = strings.TrimSpace(path)
 	// Nowhere shared to write: no path of any shape has an honest destination.
 	// Absolute paths used to be waved through here on the theory that someone who
-	// mounted a directory knows something webtmux can't infer — but the save
+	// mounted a directory knows something tmuxtogo can't infer — but the save
 	// dropdown is now how they say so (env.Chosen), and it is checked. An
 	// unchecked absolute path is just the containment hole with a rationale.
 	if env.Blocked {
@@ -505,8 +505,8 @@ func expandPath(env SaveEnv, path string) (string, error) {
 	if path == "~" || strings.HasPrefix(path, "~/") {
 		if env.Home == "" {
 			// `~` on which machine? Not this one's — see serverHome.
-			return "", fmt.Errorf("~ has no meaning here: webtmux's own home is inside its container, "+
-				"not the home you see in your shell. Use a plain file name%s, an absolute path, or set WEBTMUX_HOME",
+			return "", fmt.Errorf("~ has no meaning here: tmuxtogo's own home is inside its container, "+
+				"not the home you see in your shell. Use a plain file name%s, an absolute path, or set TMUXTOGO_HOME",
 				baseDirSuffix(env))
 		}
 		if path == "~" {
@@ -563,7 +563,7 @@ func resolveSavePath(env SaveEnv, path string) (string, error) {
 	if link, err := filepath.EvalSymlinks(resolved); err == nil && link != resolved {
 		if !contained(link, roots) {
 			return "", fmt.Errorf("%s is a symlink to %s, which is outside the directories "+
-				"webtmux may write to (%s)", resolved, link, strings.Join(roots, ", "))
+				"tmuxtogo may write to (%s)", resolved, link, strings.Join(roots, ", "))
 		}
 	}
 	return resolved, nil
@@ -583,23 +583,23 @@ func existsMessage(path string) string {
 	return fmt.Sprintf("%s already exists. Overwrite it?", path)
 }
 
-// blockedMessage is what a save gets when webtmux has no directory it shares
+// blockedMessage is what a save gets when tmuxtogo has no directory it shares
 // with the machine tmux runs on. It has to do two jobs at once: tell the user the
 // thing that always works (the browser download needs no mount at all), and tell
-// whoever deploys webtmux the one switch that turns this on — because the reader
+// whoever deploys tmuxtogo the one switch that turns this on — because the reader
 // of the message is often both people.
 func blockedMessage() string {
 	if !inContainer() {
 		// Outside a container the only way here is that every default was / — the
 		// pane, the home directory and the working directory — and / is never a
 		// default (see isFilesystemRoot).
-		return "webtmux has no directory to save in: the pane, the server's home and its working " +
+		return "tmuxtogo has no directory to save in: the pane, the server's home and its working " +
 			"directory are all /, and / is only used when you name it. Name a directory in the save " +
-			"dropdown, download to your browser instead, or set WEBTMUX_SAVE_DIR."
+			"dropdown, download to your browser instead, or set TMUXTOGO_SAVE_DIR."
 	}
-	return "webtmux does not know a directory it shares with the machine tmux runs on, so a file saved " +
+	return "tmuxtogo does not know a directory it shares with the machine tmux runs on, so a file saved " +
 		`here could land inside the container and vanish with it. Name a mounted directory in the ` +
-		`save dropdown (webtmux checks it), download to your browser instead, or set WEBTMUX_SAVE_DIR.`
+		`save dropdown (tmuxtogo checks it), download to your browser instead, or set TMUXTOGO_SAVE_DIR.`
 }
 
 // baseDirSuffix is " (saves in <dir>)" when there is one, else "" — so a message
@@ -616,9 +616,9 @@ func baseDirSuffix(env SaveEnv) string {
 // explicitly: without that sentence the message is indistinguishable from a
 // typo, and the user has a shell open in a directory that plainly exists.
 func missingDirMessage(env SaveEnv, dir string) string {
-	msg := fmt.Sprintf("there is no directory %s on the machine webtmux runs on", dir)
+	msg := fmt.Sprintf("there is no directory %s on the machine tmuxtogo runs on", dir)
 	if env.Container {
-		msg += " — webtmux is running in a container, so it does not see your host's filesystem"
+		msg += " — tmuxtogo is running in a container, so it does not see your host's filesystem"
 	}
 	if env.BaseDir != "" {
 		msg += fmt.Sprintf(". A plain file name saves in %s", env.BaseDir)
@@ -628,12 +628,12 @@ func missingDirMessage(env SaveEnv, dir string) string {
 }
 
 // writeErrorMessage turns a failed write into something actionable. os.WriteFile
-// reports permission problems as "permission denied" with no hint that webtmux
+// reports permission problems as "permission denied" with no hint that tmuxtogo
 // is a different user than the shell you're looking at, which is the usual cause
 // under a container that pins its uid.
 func writeErrorMessage(resolved string, err error) string {
 	if os.IsPermission(err) {
-		return fmt.Sprintf("no permission to write %s — webtmux runs as uid %d on that machine", resolved, os.Getuid())
+		return fmt.Sprintf("no permission to write %s — tmuxtogo runs as uid %d on that machine", resolved, os.Getuid())
 	}
 	return fmt.Sprintf("could not write %s: %v", resolved, err)
 }

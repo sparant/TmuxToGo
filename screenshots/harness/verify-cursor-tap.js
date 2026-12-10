@@ -1,15 +1,15 @@
 // Verification driver: the cursor's tap target (resources/js/cursor-tap.js, worklist item 167;
 // hello feature cursorTap, profile cursorTap, message { type: 'cursorTap', x, y },
-// webtmuxHost.getCursorTarget()).
+// tmuxToGoHost.getCursorTarget()).
 //
-// A fake native host (window.webkit.messageHandlers.webtmuxHost recording every message) at
+// A fake native host (window.webkit.messageHandlers.tmuxToGoHost recording every message) at
 // phone size, with real touches on the terminal:
 //   - hello lists cursorTap; the applied profile carries it; getCursorTarget() names the
 //     cursor's cell with ONE rect (the cell enlarged to 44) while the window reports no status;
 //   - a tap on the cursor posts one cursorTap (at the tap, page coordinates) and no raiseKeyboard;
 //   - a wobble of ~12 px on the cursor still posts cursorTap and scrolls nothing (no copy mode);
 //   - a tap on the cursor's line far to its right: raiseKeyboard while the window reports no
-//     status or Busy (@wt_working 1); cursorTap once it reports Stopped (0) or Needs you (2):
+//     status or Busy (@ttg_working 1); cursorTap once it reports Stopped (0) or Needs you (2):
 //     the line joins the target only while the window accepts input;
 //   - a drag that starts on the cursor posts neither; a long press on the cursor selects
 //     (xterm has a selection) and posts no cursorTap;
@@ -37,16 +37,16 @@ const tmux = (...args) => execFileSync('tmux', ['-S', SOCK, ...args], { encoding
 
 const fakeHost = ({ cursorTap }) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  window.__webtmuxHostInit = { v: 2, profile: { toolbar: 'recents', tapKeyboard: true, cursorTap } };
+  window.__tmuxToGoHostInit = { v: 2, profile: { toolbar: 'recents', tapKeyboard: true, cursorTap } };
 };
 const msgs = (page) => page.evaluate(() => window.__hostMsgs || []);
 const count = async (page, type) => (await msgs(page)).filter((m) => m.type === type).length;
 // The target in CLIENT coordinates (the bridge gives page coordinates).
 const target = (page) => page.evaluate(() => {
-  const t = window.webtmuxHost.getCursorTarget();
+  const t = window.tmuxToGoHost.getCursorTarget();
   if (!t) return null;
   const mv = (r) => ({ x: r.x - scrollX, y: r.y - scrollY, width: r.width, height: r.height });
   return { cell: mv(t.cell), rects: t.rects.map(mv), accepting: t.accepting, page: t.cell };
@@ -81,7 +81,7 @@ async function newPage(browser, arg, errors) {
   return { ctx, page, touch };
 }
 const onWin = (page) => page.evaluate((id) => window.splitManager.focusedView.layout?.activeWindowId === id, tmux('display', '-p', '-t', WIN, '#{window_id}').trim());
-const working = (v) => (v === null ? tmux('set-option', '-wu', '-t', WIN, '@wt_working') : tmux('set-option', '-w', '-t', WIN, '@wt_working', v));
+const working = (v) => (v === null ? tmux('set-option', '-wu', '-t', WIN, '@ttg_working') : tmux('set-option', '-w', '-t', WIN, '@ttg_working', v));
 
 async function flagged(browser, errors) {
   const { ctx, page, touch } = await newPage(browser, { cursorTap: true }, errors);

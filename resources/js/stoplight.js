@@ -1,4 +1,4 @@
-// The work-status stoplight — one source of truth for what @wt_working means.
+// The work-status stoplight — one source of truth for what @ttg_working means.
 //
 // The dot shows up in three places (recents tabs, the sidebar's window list, the
 // preview tiles) and each used to carry its own copy of the class mapping and its
@@ -8,7 +8,7 @@
 // imports them.
 //
 // The values are set by whatever runs IN the window (agent hooks, a shell prompt
-// hook, a script) with:  tmux set -w -t "$TMUX_PANE" @wt_working 1|0|2|3 (-u to clear).
+// hook, a script) with:  tmux set -w -t "$TMUX_PANE" @ttg_working 1|0|2|3 (-u to clear).
 // The pane target is part of the contract, not a flourish: a bare `set -w` writes to
 // whatever window is CURRENT, i.e. the one being watched, so an unaddressed write is
 // right only while nobody needs it and lands on the wrong window the moment they do.
@@ -16,7 +16,7 @@
 // This module has no imports on purpose: the components, the SplitManager and the
 // node test runner can all load it.
 
-// Raw @wt_working value -> the CSS class the dot carries. '' (no class) is the
+// Raw @ttg_working value -> the CSS class the dot carries. '' (no class) is the
 // unfilled "not reporting" dot.
 export function workClass(working) {
   return working === '1' ? 'on'
@@ -30,7 +30,7 @@ export function workClass(working) {
 // setting the current one.
 export const WORK_CLASSES = ['on', 'off', 'wait', 'bg'];
 
-// Set a dot element's state class from a raw @wt_working value, for the surfaces
+// Set a dot element's state class from a raw @ttg_working value, for the surfaces
 // that paint dots imperatively instead of through a lit template. Driven by
 // WORK_CLASSES so a new state can't be forgotten by one surface (the preview and
 // Exposé once toggled on/off/wait by hand and never learned 'bg').
@@ -75,7 +75,7 @@ export function acceptsInput(working) {
 // is the only place there's room to say it. Colour NAMES lead each line: the tooltip
 // has to be readable by someone who can't tell the fills apart.
 export const WORK_LEGEND = [
-  'Work status — set by the window itself (tmux set -w @wt_working):',
+  'Work status — set by the window itself (tmux set -w @ttg_working):',
   '  ● Green — working',
   '  ◉ Green ring — working in the background: it is waiting on something it started,',
   '                 and can take input while it waits',
@@ -167,7 +167,7 @@ export function workBadgeTip(sinceSeconds, activitySeconds, nowSeconds = Date.no
     return [
       `In this state for ${formatDuration(nowSeconds - since)}`,
       '',
-      'Time since @wt_working (the stoplight colour) last actually CHANGED — not',
+      'Time since @ttg_working (the stoplight colour) last actually CHANGED — not',
       'since it was last re-asserted. The window’s own hooks stamp this only on a',
       'real transition, so re-reporting the same colour every ~60s does not reset it.',
     ].join('\n') + cycleHint;
@@ -179,7 +179,7 @@ export function workBadgeTip(sinceSeconds, activitySeconds, nowSeconds = Date.no
       '',
       'Time since anything was last written to this pane, from tmux’s own',
       '#{window_activity} clock.' + (mode === 'activity' ? '' :
-        ' Shown because this window has no stoplight state (@wt_working) reported at all —' +
+        ' Shown because this window has no stoplight state (@ttg_working) reported at all —' +
         ' this is the only timing tmux itself can give it.'),
     ].join('\n') + cycleHint;
   }
@@ -190,7 +190,7 @@ export function workBadgeTip(sinceSeconds, activitySeconds, nowSeconds = Date.no
 // been that way, then the key.
 //
 // Two independent "how long" readings, because they answer different questions:
-//   sinceSeconds    from @wt_working_since — how long the AGENT has reported this
+//   sinceSeconds    from @ttg_working_since — how long the AGENT has reported this
 //                   exact colour (stamped only on a real transition, never on a
 //                   re-assert of the same value).
 //   activitySeconds from tmux's own #{window_activity} — how long since ANYTHING
@@ -239,14 +239,14 @@ export const STATUS_FILTERS = [
 ];
 
 // Coerce a stored/typed filter id into a real one. Total, like the other readers of
-// @wt_state: the blob is user-writable tmux state, and an unknown id must degrade to
+// @ttg_state: the blob is user-writable tmux state, and an unknown id must degrade to
 // showing everything rather than to an empty grid with no way back — 'all' is the only
 // safe default because it is the only value that can't hide the control's own effect.
 export function normalizeStatusFilter(raw) {
   return STATUS_FILTERS.some((f) => f.id === raw) ? raw : 'all';
 }
 
-// Does a window with this @wt_working value pass the filter?
+// Does a window with this @ttg_working value pass the filter?
 //
 // '' (never set, or `set -u`) passes ONLY under 'all'. It is tempting to fold it into
 // idle — a silent window is usually doing nothing — but "not reporting" is the absence

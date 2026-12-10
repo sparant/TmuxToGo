@@ -21,11 +21,11 @@ type BufferRef struct {
 	Size    int    `json:"size"`
 }
 
-// MaxSharedBuffer is the largest clip webtmux WRITES into tmux. Bigger copies stay
+// MaxSharedBuffer is the largest clip tmuxtogo WRITES into tmux. Bigger copies stay
 // in the browser tab that made them.
 const MaxSharedBuffer = 100 * 1024
 
-// MaxReadBuffer is the largest buffer webtmux READS back for the panel. tmux's own
+// MaxReadBuffer is the largest buffer tmuxtogo READS back for the panel. tmux's own
 // yanks can be any size (a whole scrollback); past this the panel skips the buffer
 // rather than ship megabytes to every browser. tmux still has it.
 const MaxReadBuffer = 1024 * 1024
@@ -82,7 +82,7 @@ func (c *Controller) ReadBuffer(name string) (string, error) {
 // it hears of. Without the check every copy-mode yank would be listed twice.
 //
 // Always automatic (never `-b name`): a named buffer is exempt from tmux's
-// buffer-limit, and webtmux must not make clips that tmux will never trim. The
+// buffer-limit, and tmuxtogo must not make clips that tmux will never trim. The
 // panel's "reuse the pasted slot" is a new buffer plus a delete of the old one
 // (see the TmuxBufferAction handler), not an overwrite.
 func (c *Controller) SetBuffer(text string) (BufferRef, error) {

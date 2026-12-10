@@ -1,6 +1,6 @@
-# webtmux stoplight hooks (bash) — HOST side
+# tmuxtogo stoplight hooks (bash) — HOST side
 #
-# Sets a per-window tmux variable @wt_working:
+# Sets a per-window tmux variable @ttg_working:
 #   1 = a command is running   -> green
 #   0 = back at the prompt      -> red
 #
@@ -8,17 +8,17 @@
 # not executed. The DEBUG trap / PROMPT_COMMAND / functions have to be
 # installed into the live shell environment. In ~/.bashrc add:
 #
-#     [[ -f /path/to/webtmux/install_stoplight_hooks_bash.sh ]] && \
-#         source /path/to/webtmux/install_stoplight_hooks_bash.sh
+#     [[ -f /path/to/tmuxtogo/install_stoplight_hooks_bash.sh ]] && \
+#         source /path/to/tmuxtogo/install_stoplight_hooks_bash.sh
 #
 # The code lives in integrations/bash/files/hooks.sh (the same code the launcher's
 # `bash` integration installs on a machine); this file only points it at this
 # checkout's scripts/stoplight-delegates.env.sh and sources it. Everything it
-# documents (WT_STOPLIGHT_SUPPRESS, WT_STOPLIGHT_DELEGATES, wt_stoplight_status)
+# documents (TTG_STOPLIGHT_SUPPRESS, TTG_STOPLIGHT_DELEGATES, ttg_stoplight_status)
 # is described at the top of that file.
 
-__wt_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
-WT_STOPLIGHT_SITE_FILE="$__wt_root/scripts/stoplight-delegates.env.sh"
+__ttg_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
+TTG_STOPLIGHT_SITE_FILE="$__ttg_root/scripts/stoplight-delegates.env.sh"
 # shellcheck disable=SC1091
-source "$__wt_root/integrations/bash/files/hooks.sh"
-unset __wt_root WT_STOPLIGHT_SITE_FILE
+source "$__ttg_root/integrations/bash/files/hooks.sh"
+unset __ttg_root TTG_STOPLIGHT_SITE_FILE

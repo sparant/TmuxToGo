@@ -15,7 +15,7 @@
 // its US legend would (Option+the key labelled Z on a German keyboard sends ESC y): the
 // physical key is all a composing keyboard tells the page.
 //
-// Untouched: anything with Control (webtmux's own ⌃⌥ chords) or Command; keys outside the
+// Untouched: anything with Control (tmuxtogo's own ⌃⌥ chords) or Command; keys outside the
 // table (arrows, Backspace, Enter … xterm.js and arrow-keys.js already send their Alt
 // forms); every platform but a Mac (xterm.js already sends ESC + key for Alt there); and a
 // page under a native host, which supplies its own keyboard.
@@ -23,7 +23,7 @@
 // Import-free and pure apart from the default storage and navigator, so it runs under node
 // (test/option-alt.test.mjs).
 
-export const LEFT_OPTION_KEY = 'webtmux-left-option-alt';
+export const LEFT_OPTION_KEY = 'tmuxtogo-left-option-alt';
 export const LEFT_OPTION_DEFAULT = true;
 
 // US-layout base and shifted character for each physical key the setting covers.
@@ -52,7 +52,7 @@ export function optionComposes(platform) {
 
 // Where the setting means anything: Option composes, and no native host supplies the
 // keyboard. The settings entry is present, and the key handler acts, only here.
-export function leftOptionApplies(platform = globalThis.navigator?.platform, hosted = !!globalThis.webtmuxHost) {
+export function leftOptionApplies(platform = globalThis.navigator?.platform, hosted = !!globalThis.tmuxToGoHost) {
   return optionComposes(platform) && !hosted;
 }
 

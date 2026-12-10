@@ -46,8 +46,8 @@ const base = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'si
 const FULL = { ...base, sidebar: 'floating', panelFull: true };
 const PANEL = { ...base, panelRegion: { x: 0, y: 470, width: 734, height: 430 }, hinge: { x: 0, y: 450, width: 734, height: 20 } };
 const fakeHost = (profile) => {
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: () => {} } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: () => {} } } };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 const helpers = () => {
   // A drag from `g` (a grip) to `to`, with touch events built in the page.
@@ -162,7 +162,7 @@ async function barPart(browser) {
     await page.evaluate((e) => window.splitManager.pip.setEdge(e), edge);
     await sleep(1200);
     const b0 = await barOrder(page);
-    await gripDrag(env, 'pip', `.ptile[data-window="${b0[0]}"] .wt-grip`, `(r) => { const t = r.querySelector('.ptile[data-window="${b0[1]}"]').getBoundingClientRect(); const v = ['left','right'].includes(window.splitManager.pip.edge); return v ? { x: Math.round(t.left + t.width / 2), y: Math.round(t.bottom - 6) } : { x: Math.round(t.right - 6), y: Math.round(t.top + t.height / 2) }; }`);
+    await gripDrag(env, 'pip', `.ptile[data-window="${b0[0]}"] .ttg-grip`, `(r) => { const t = r.querySelector('.ptile[data-window="${b0[1]}"]').getBoundingClientRect(); const v = ['left','right'].includes(window.splitManager.pip.edge); return v ? { x: Math.round(t.left + t.width / 2), y: Math.round(t.bottom - 6) } : { x: Math.round(t.right - 6), y: Math.round(t.top + t.height / 2) }; }`);
     await sleep(1000);
     const b1 = await barOrder(page);
     check(`${ENGINE}: the bar docked ${edge} — the first tile's grip dragged past the second reorders the bar`, b1.indexOf(b0[0]) > 0, `${b0} → ${b1}`);
@@ -173,7 +173,7 @@ async function barPart(browser) {
   const fid = b0[1];
   await page.evaluate((id) => window.splitManager.pip.setSlot(id, 'tr'), fid);
   await sleep(1200);
-  await gripDrag(env, 'pip', `.pipbox .ptile[data-window="${fid}"] .wt-grip`, (r) => { const b = r.querySelector('.bar .tg-scroller').getBoundingClientRect(); return { x: Math.round(b.left + 40), y: Math.round(b.top + b.height / 2) }; });
+  await gripDrag(env, 'pip', `.pipbox .ptile[data-window="${fid}"] .ttg-grip`, (r) => { const b = r.querySelector('.bar .tg-scroller').getBoundingClientRect(); return { x: Math.round(b.left + 40), y: Math.round(b.top + b.height / 2) }; });
   await sleep(1200);
   const slot = await page.evaluate((id) => window.splitManager.pip.slotOf(id), fid);
   check(`${ENGINE}: a tile floated in a corner, dragged by its grip into the bar, docks there`, slot === 'bar', `slot=${slot}`);
@@ -194,7 +194,7 @@ async function gridPart(browser, tag, vp, profile, open) {
   const p0 = await pinOrder(page);
   // Within the page: the first tile's grip dropped on the third tile's far half (inside
   // the tile: its last pixels can be the pages' end zone, where a drag turns the page).
-  await gripDrag(env, 'pip', `.ptile[data-window="${p0[0]}"] .wt-grip`, `(r) => { const t = r.querySelector('.ptile[data-window="${p0[2]}"]').getBoundingClientRect(); return { x: Math.round(t.right - t.width / 4), y: Math.round(t.top + t.height / 2) }; }`);
+  await gripDrag(env, 'pip', `.ptile[data-window="${p0[0]}"] .ttg-grip`, `(r) => { const t = r.querySelector('.ptile[data-window="${p0[2]}"]').getBoundingClientRect(); return { x: Math.round(t.right - t.width / 4), y: Math.round(t.top + t.height / 2) }; }`);
   await sleep(1200);
   const p1 = await pinOrder(page);
   check(`${ENGINE}: ${tag} — a grip drag within the page reorders the pins`, p1.indexOf(p0[0]) === 2, `${p0} → ${p1} (${JSON.stringify(info)})`);
@@ -205,7 +205,7 @@ async function gridPart(browser, tag, vp, profile, open) {
     await sleep(800);
     const q0 = await pinOrder(page);
     const before = await page.evaluate(() => window.splitManager.pip.page);
-    await gripDrag(env, 'pip', `.ptile[data-window="${q0[0]}"] .wt-grip`, (r) => { const b = r.querySelector('.bar.paged .tg-scroller').getBoundingClientRect(); return r.host._grid?.axis === 'y' ? { x: Math.round(b.left + b.width / 2), y: Math.round(b.bottom - 6) } : { x: Math.round(b.right - 6), y: Math.round(b.top + b.height / 2) }; }, { hold: 1500 });
+    await gripDrag(env, 'pip', `.ptile[data-window="${q0[0]}"] .ttg-grip`, (r) => { const b = r.querySelector('.bar.paged .tg-scroller').getBoundingClientRect(); return r.host._grid?.axis === 'y' ? { x: Math.round(b.left + b.width / 2), y: Math.round(b.bottom - 6) } : { x: Math.round(b.right - 6), y: Math.round(b.top + b.height / 2) }; }, { hold: 1500 });
     await sleep(1200);
     const after = await page.evaluate(() => ({ page: window.splitManager.pip.page, dot: [...window.splitManager.pip.shadowRoot.querySelectorAll('.tg-dot')].findIndex((d) => d.classList.contains('tg-on')) }));
     const q1 = await pinOrder(page);
@@ -230,7 +230,7 @@ async function rowPart(browser, tag, vp, profile, open) {
   const p = await page.evaluate((sel) => { const el = window.splitManager.sidebar.shadowRoot.querySelector(sel); el.scrollIntoView({ block: 'center' }); const b = el.getBoundingClientRect(); return { x: Math.round(b.left + 24), y: Math.round(b.top + b.height / 2) }; }, sel);
   await hold(env, p.x, p.y);
   await sleep(600);
-  await gripDrag(env, 'sidebar', `${sel} > .wt-grip`, `(r) => { const f = r.querySelector('.window-tab[data-win="${before[0]}"]').getBoundingClientRect(); return { x: Math.round(f.left + 80), y: Math.round(f.top + 3) }; }`);
+  await gripDrag(env, 'sidebar', `${sel} > .ttg-grip`, `(r) => { const f = r.querySelector('.window-tab[data-win="${before[0]}"]').getBoundingClientRect(); return { x: Math.round(f.left + 80), y: Math.round(f.top + 3) }; }`);
   await sleep(1300);
   const after = order();
   check(`${ENGINE}: ${tag} — an armed row's grip dragged above the first row moves the window (tmux order)`, after[0] === last, `${before} → ${after}`);
@@ -245,7 +245,7 @@ async function sectionLink(env) {
   const p = await page.evaluate((sel) => { const el = window.splitManager.sidebar.shadowRoot.querySelector(sel); el.scrollIntoView({ block: 'center' }); const b = el.getBoundingClientRect(); return { x: Math.round(b.left + 24), y: Math.round(b.top + b.height / 2) }; }, sel);
   await hold(env, p.x, p.y);
   await sleep(600);
-  await gripDrag(env, 'sidebar', `${sel} > .wt-grip`, (r) => { const t = r.querySelector('.session-tab[data-sname="ops"]'); if (!t) return null; t.scrollIntoView({ block: 'nearest' }); const b = t.getBoundingClientRect(); return { x: Math.round(b.left + 20), y: Math.round(b.top + b.height / 2) }; });
+  await gripDrag(env, 'sidebar', `${sel} > .ttg-grip`, (r) => { const t = r.querySelector('.session-tab[data-sname="ops"]'); if (!t) return null; t.scrollIntoView({ block: 'nearest' }); const b = t.getBoundingClientRect(); return { x: Math.round(b.left + 20), y: Math.round(b.top + b.height / 2) }; });
   await sleep(1500);
   const linked = tmux('list-windows', '-t', 'ops', '-F', '#{window_id}').includes(w);
   check(`${ENGINE}: windows section alone — a row dropped on another session's tab links the window there`, linked, `${w} in ops: ${linked}`);
@@ -279,13 +279,13 @@ async function gripsEverywhere(browser) {
     try { browser = await pw[e].launch(); } catch (err) { check(`${e} is available`, false, String(err.message).split('\n')[0]); continue; }
     try {
       await barPart(browser);
-      await gridPart(browser, 'the full-screen paged grid (closed phone)', [382, 678], FULL, (page) => page.evaluate(() => window.webtmuxHost.command('setPreviewShown', true)));
-      await gridPart(browser, 'the panel region showing Pinned', [734, 900], PANEL, (page) => page.evaluate(() => window.webtmuxHost.command('showPanel', 'preview')));
-      let env = await rowPart(browser, 'the closed full-screen list', [382, 678], FULL, (page) => page.evaluate(() => window.webtmuxHost.command('toggleSidebar')));
+      await gridPart(browser, 'the full-screen paged grid (closed phone)', [382, 678], FULL, (page) => page.evaluate(() => window.tmuxToGoHost.command('setPreviewShown', true)));
+      await gridPart(browser, 'the panel region showing Pinned', [734, 900], PANEL, (page) => page.evaluate(() => window.tmuxToGoHost.command('showPanel', 'preview')));
+      let env = await rowPart(browser, 'the closed full-screen list', [382, 678], FULL, (page) => page.evaluate(() => window.tmuxToGoHost.command('toggleSidebar')));
       await env.ctx.close();
-      env = await rowPart(browser, 'the panel region', [734, 900], PANEL, (page) => page.evaluate(() => window.webtmuxHost.command('showPanel', 'sidebar')));
+      env = await rowPart(browser, 'the panel region', [734, 900], PANEL, (page) => page.evaluate(() => window.tmuxToGoHost.command('showPanel', 'sidebar')));
       await env.ctx.close();
-      env = await rowPart(browser, 'the windows section alone', [382, 678], { ...FULL }, (page) => page.evaluate(() => window.webtmuxHost.command('toggleSidebar', { section: 'windows' })));
+      env = await rowPart(browser, 'the windows section alone', [382, 678], { ...FULL }, (page) => page.evaluate(() => window.tmuxToGoHost.command('toggleSidebar', { section: 'windows' })));
       await sectionLink(env);
       await env.ctx.close();
       await gripsEverywhere(browser);

@@ -11,31 +11,31 @@ import (
 	"testing"
 )
 
-// The user's box (2026-11-17): one webtmux in a container publishing 8090 for
+// The user's box (2026-11-17): one tmuxtogo in a container publishing 8090 for
 // session "services", and test harnesses in containers of their own each running
-// a webtmux that binds 8090 in its own network namespace, session "dev". pgrep
+// a tmuxtogo that binds 8090 in its own network namespace, session "dev". pgrep
 // on the box sees them all (rootless containers run as the user). The old menu
 // listed one row per process: "the same port, with different sessions".
-const userBoxProbe = probeNothingRunning + `WTL_SELFPIDNS=pid:[4026531836]
-WTL_SELFNETNS=net:[4026531840]
-WTL_PID=1100
-WTL_CMDLINE=1100 /usr/local/bin/webtmux -w -p 8090 -a 0.0.0.0 -c me:secret /usr/local/bin/attach.sh
-WTL_ENVIRON=1100 WEBTMUX_SESSION=services
-WTL_PIDNS=1100 pid:[4026532101]
-WTL_NETNS=1100 net:[4026532104]
-WTL_ETIME=1100 600000
-WTL_PID=2200
-WTL_CMDLINE=2200 /src/webtmux-test -w -p 8090 -a 0.0.0.0 --allow-insecure-http -c wt:wt /src/screenshots/harness/attach.sh
-WTL_ENVIRON=2200 WEBTMUX_SESSION=dev
-WTL_PIDNS=2200 pid:[4026532201]
-WTL_NETNS=2200 net:[4026532204]
-WTL_ETIME=2200 40
-WTL_PID=2300
-WTL_CMDLINE=2300 /src/webtmux-test -w -p 8090 -a 0.0.0.0 --allow-insecure-http -c wt:wt /src/screenshots/harness/attach.sh
-WTL_ENVIRON=2300 WEBTMUX_SESSION=dev
-WTL_PIDNS=2300 pid:[4026532301]
-WTL_NETNS=2300 net:[4026532304]
-WTL_ETIME=2300 90
+const userBoxProbe = probeNothingRunning + `TTGL_SELFPIDNS=pid:[4026531836]
+TTGL_SELFNETNS=net:[4026531840]
+TTGL_PID=1100
+TTGL_CMDLINE=1100 /usr/local/bin/tmuxtogo -w -p 8090 -a 0.0.0.0 -c me:secret /usr/local/bin/attach.sh
+TTGL_ENVIRON=1100 TMUXTOGO_SESSION=services
+TTGL_PIDNS=1100 pid:[4026532101]
+TTGL_NETNS=1100 net:[4026532104]
+TTGL_ETIME=1100 600000
+TTGL_PID=2200
+TTGL_CMDLINE=2200 /src/tmuxtogo-test -w -p 8090 -a 0.0.0.0 --allow-insecure-http -c wt:wt /src/screenshots/harness/attach.sh
+TTGL_ENVIRON=2200 TMUXTOGO_SESSION=dev
+TTGL_PIDNS=2200 pid:[4026532201]
+TTGL_NETNS=2200 net:[4026532204]
+TTGL_ETIME=2200 40
+TTGL_PID=2300
+TTGL_CMDLINE=2300 /src/tmuxtogo-test -w -p 8090 -a 0.0.0.0 --allow-insecure-http -c wt:wt /src/screenshots/harness/attach.sh
+TTGL_ENVIRON=2300 TMUXTOGO_SESSION=dev
+TTGL_PIDNS=2300 pid:[4026532301]
+TTGL_NETNS=2300 net:[4026532304]
+TTGL_ETIME=2300 90
 `
 
 type countingChooser struct {
@@ -77,7 +77,7 @@ func TestOneInstanceWithManySessionsIsNoQuestion(t *testing.T) {
 	if got.PID != 1100 || got.Session != "services" {
 		t.Fatalf("took pid %d (session %q), want the one that answers on the port", got.PID, got.Session)
 	}
-	if !strings.Contains(log.String(), "port 8090: 3 webtmux processes") || !strings.Contains(log.String(), "answers on the target's 127.0.0.1:8090") {
+	if !strings.Contains(log.String(), "port 8090: 3 tmuxtogo processes") || !strings.Contains(log.String(), "answers on the target's 127.0.0.1:8090") {
 		t.Errorf("the log must say which and why:\n%s", log.String())
 	}
 }
@@ -150,14 +150,14 @@ func TestTwoPortsAskAndTheAnswerIsRemembered(t *testing.T) {
 }
 
 func TestGroupedSessionsAreNeverCandidates(t *testing.T) {
-	probe := probeNothingRunning + `WTL_SESSION=3 1 100 services
-WTL_SESSION=3 0 300 web-v-a1b2c3
-WTL_SESSION=3 0 200 web-k9x8
-WTL_SESSION=1 0 50 notes
-WTL_SESSIONGROUP=1|services|services
-WTL_SESSIONGROUP=1|services|web-v-a1b2c3
-WTL_SESSIONGROUP=1|services|web-k9x8
-WTL_SESSIONGROUP=0||notes
+	probe := probeNothingRunning + `TTGL_SESSION=3 1 100 services
+TTGL_SESSION=3 0 300 web-v-a1b2c3
+TTGL_SESSION=3 0 200 web-k9x8
+TTGL_SESSION=1 0 50 notes
+TTGL_SESSIONGROUP=1|services|services
+TTGL_SESSIONGROUP=1|services|web-v-a1b2c3
+TTGL_SESSIONGROUP=1|services|web-k9x8
+TTGL_SESSIONGROUP=0||notes
 `
 	p := parseProbe(probe)
 	if strings.Join(p.Sessions, ",") != "services,notes" {
@@ -169,8 +169,8 @@ WTL_SESSIONGROUP=0||notes
 		t.Fatalf("picked %q", name)
 	}
 	// A renamed base keeps its group's old name: not taken for a derived one.
-	renamed := parseProbe(probeNothingRunning + "WTL_SESSION=3 0 100 svc\nWTL_SESSION=3 0 300 web-v-1\n" +
-		"WTL_SESSIONGROUP=1|services|svc\nWTL_SESSIONGROUP=1|services|web-v-1\n")
+	renamed := parseProbe(probeNothingRunning + "TTGL_SESSION=3 0 100 svc\nTTGL_SESSION=3 0 300 web-v-1\n" +
+		"TTGL_SESSIONGROUP=1|services|svc\nTTGL_SESSIONGROUP=1|services|web-v-1\n")
 	if strings.Join(renamed.Sessions, ",") != "svc" {
 		t.Fatalf("renamed base: %v", renamed.Sessions)
 	}

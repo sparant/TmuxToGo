@@ -1,4 +1,4 @@
-// Settings > Applications (item 302), the desktop's screen: the applications webtmux
+// Settings > Applications (item 302), the desktop's screen: the applications tmuxtogo
 // recognises (built in, marked) and the person's own, the running one marked; and for one of
 // them how it is recognised (patterns, tried against the focused terminal's command line), its
 // sequence groups, suggestions in Compose, and the one prose override, Always monospace.
@@ -20,7 +20,7 @@ import { proseMode } from '../prose-mode.js';
 
 const READ_ONLY = 'This server is read-only (started without -w): applications can be seen but not changed.';
 
-class WebtmuxApplications extends LitElement {
+class TmuxToGoApplications extends LitElement {
   static properties = {
     open: { type: Boolean, reflect: true },
     sel: { state: true },
@@ -37,58 +37,58 @@ class WebtmuxApplications extends LitElement {
     :host([open]) { display: block; }
     .backdrop {
       position: absolute; inset: 0;
-      background: rgba(var(--wt-c-060a16-rgb, 6, 10, 22), 0.66);
+      background: rgba(var(--ttg-c-060a16-rgb, 6, 10, 22), 0.66);
       backdrop-filter: blur(2px);
     }
     .card {
       position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
       width: min(860px, calc(100vw - 32px)); height: min(640px, calc(100vh - 64px));
       display: flex; flex-direction: column; box-sizing: border-box; overflow: hidden;
-      background: var(--wt-c-16213e, #16213e); color: var(--wt-c-dfe6f5, #dfe6f5);
-      border: 1px solid var(--wt-c-0f3460, #0f3460); border-radius: 10px;
-      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6); font-family: var(--wt-ui-font); font-size: 13px;
+      background: var(--ttg-c-16213e, #16213e); color: var(--ttg-c-dfe6f5, #dfe6f5);
+      border: 1px solid var(--ttg-c-0f3460, #0f3460); border-radius: 10px;
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6); font-family: var(--ttg-ui-font); font-size: 13px;
     }
     .card:focus { outline: none; }
     .head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px 10px; }
-    h2 { margin: 0; font-size: 17px; color: var(--wt-c-e94560, #e94560); text-transform: uppercase; letter-spacing: 1px; }
-    h3 { margin: 16px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--wt-c-4a9eff, #4a9eff); }
-    .note { color: var(--wt-c-7f8db0, #7f8db0); font-size: 12px; line-height: 1.4; margin: 4px 0; }
-    .warn { color: var(--wt-c-e94560, #e94560); font-size: 12px; margin: 4px 18px; }
-    .body { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--wt-c-0f3460, #0f3460); }
-    .list { flex: 0 0 240px; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--wt-c-0f3460, #0f3460); }
+    h2 { margin: 0; font-size: 17px; color: var(--ttg-c-e94560, #e94560); text-transform: uppercase; letter-spacing: 1px; }
+    h3 { margin: 16px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ttg-c-4a9eff, #4a9eff); }
+    .note { color: var(--ttg-c-7f8db0, #7f8db0); font-size: 12px; line-height: 1.4; margin: 4px 0; }
+    .warn { color: var(--ttg-c-e94560, #e94560); font-size: 12px; margin: 4px 18px; }
+    .body { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--ttg-c-0f3460, #0f3460); }
+    .list { flex: 0 0 240px; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--ttg-c-0f3460, #0f3460); }
     .items { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; }
-    .add { flex: 0 0 auto; display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--wt-c-0f3460, #0f3460); }
+    .add { flex: 0 0 auto; display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--ttg-c-0f3460, #0f3460); }
     .add input { flex: 1; min-width: 0; }
     .app {
       display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; padding: 6px 8px;
       background: none; border: 1px solid transparent; border-radius: 6px; color: inherit; font: inherit; cursor: pointer;
     }
-    .app:hover { border-color: var(--wt-c-0f3460, #0f3460); }
-    .app.sel { background: var(--wt-c-1a1a2e, #1a1a2e); border-color: var(--wt-c-4a9eff, #4a9eff); }
+    .app:hover { border-color: var(--ttg-c-0f3460, #0f3460); }
+    .app.sel { background: var(--ttg-c-1a1a2e, #1a1a2e); border-color: var(--ttg-c-4a9eff, #4a9eff); }
     .app .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .tag { flex: 0 0 auto; font-size: 10px; padding: 0 5px; border-radius: 8px; border: 1px solid var(--wt-c-0f3460, #0f3460); color: var(--wt-c-7f8db0, #7f8db0); }
-    .tag.running { color: var(--wt-c-ffffff, #fff); border-color: var(--wt-c-4a9eff, #4a9eff); }
+    .tag { flex: 0 0 auto; font-size: 10px; padding: 0 5px; border-radius: 8px; border: 1px solid var(--ttg-c-0f3460, #0f3460); color: var(--ttg-c-7f8db0, #7f8db0); }
+    .tag.running { color: var(--ttg-c-ffffff, #fff); border-color: var(--ttg-c-4a9eff, #4a9eff); }
     .detail { flex: 1; min-width: 0; overflow-y: auto; padding: 0 18px 18px; }
     input[type=text], textarea {
-      box-sizing: border-box; padding: 5px 8px; border-radius: 5px; border: 1px solid var(--wt-c-0f3460, #0f3460);
-      background: var(--wt-c-1a1a2e, #1a1a2e); color: var(--wt-c-dfe6f5, #dfe6f5); font: inherit;
+      box-sizing: border-box; padding: 5px 8px; border-radius: 5px; border: 1px solid var(--ttg-c-0f3460, #0f3460);
+      background: var(--ttg-c-1a1a2e, #1a1a2e); color: var(--ttg-c-dfe6f5, #dfe6f5); font: inherit;
     }
-    input:focus, textarea:focus { outline: none; border-color: var(--wt-c-4a9eff, #4a9eff); }
-    textarea { width: 100%; resize: vertical; font-family: var(--wt-code-font); font-size: 12px; }
+    input:focus, textarea:focus { outline: none; border-color: var(--ttg-c-4a9eff, #4a9eff); }
+    textarea { width: 100%; resize: vertical; font-family: var(--ttg-code-font); font-size: 12px; }
     button.btn {
       padding: 5px 10px; border-radius: 5px; cursor: pointer; font: inherit;
-      background: var(--wt-c-1a1a2e, #1a1a2e); color: var(--wt-c-cccccc, #ccc); border: 1px solid var(--wt-c-0f3460, #0f3460);
+      background: var(--ttg-c-1a1a2e, #1a1a2e); color: var(--ttg-c-cccccc, #ccc); border: 1px solid var(--ttg-c-0f3460, #0f3460);
     }
-    button.btn:hover:not(:disabled) { border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); }
+    button.btn:hover:not(:disabled) { border-color: var(--ttg-c-4a9eff, #4a9eff); color: var(--ttg-c-ffffff, #fff); }
     button.btn:disabled, input:disabled, textarea:disabled { opacity: 0.5; cursor: default; }
-    button.danger:hover:not(:disabled) { border-color: var(--wt-c-e94560, #e94560); }
+    button.danger:hover:not(:disabled) { border-color: var(--ttg-c-e94560, #e94560); }
     .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
     .row.name input { flex: 1; min-width: 160px; }
     label.opt { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; cursor: pointer; }
     .group { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
     .group label { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: baseline; }
-    .line { font-family: var(--wt-code-font); font-size: 12px; white-space: pre-wrap; word-break: break-all; padding: 4px 8px; background: var(--wt-c-1a1a2e, #1a1a2e); border-radius: 5px; }
-    .line mark { background: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); border-radius: 2px; }
+    .line { font-family: var(--ttg-code-font); font-size: 12px; white-space: pre-wrap; word-break: break-all; padding: 4px 8px; background: var(--ttg-c-1a1a2e, #1a1a2e); border-radius: 5px; }
+    .line mark { background: var(--ttg-c-4a9eff, #4a9eff); color: var(--ttg-c-ffffff, #fff); border-radius: 2px; }
   `];
 
   constructor() {
@@ -374,4 +374,4 @@ class WebtmuxApplications extends LitElement {
   }
 }
 
-customElements.define('webtmux-applications', WebtmuxApplications);
+customElements.define('tmuxtogo-applications', TmuxToGoApplications);

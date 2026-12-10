@@ -3,7 +3,7 @@
 //
 // A terminal paste is text, so an image cannot be pasted as itself. Claude Code,
 // which is what people paste screenshots into, reads Ctrl+V's image from the OS
-// clipboard of the machine IT runs on — through webtmux that is the far end, which
+// clipboard of the machine IT runs on — through tmuxtogo that is the far end, which
 // has no clipboard, so the image on this laptop never arrives. What it DOES take
 // is a pasted absolute path to an image file. So: when the clipboard holds an image
 // (and no text), upload it to the machine tmux runs on and paste the path the

@@ -3,7 +3,7 @@ package launch
 // The seam between the launcher's logic and the machine it runs on: where it
 // keeps its files, what its environment says, and how it hears that the
 // network changed. The command-line launcher fills it from $HOME, the process
-// environment and its network watcher (webtmux-launch/netwatch.go); another front-end brings
+// environment and its network watcher (tmuxtogo-launch/netwatch.go); another front-end brings
 // its own directories and may leave the rest unset.
 
 import "context"
@@ -14,8 +14,8 @@ type Env struct {
 	ConfigDir string
 	// CacheDir holds downloaded releases and cached GitHub answers.
 	CacheDir string
-	// Getenv reads the environment ($WEBTMUX_LAUNCH_SOURCE and
-	// $WEBTMUX_LAUNCH_NO_UPDATE_CHECK); nil reads it as empty.
+	// Getenv reads the environment ($TMUXTOGO_LAUNCH_SOURCE and
+	// $TMUXTOGO_LAUNCH_NO_UPDATE_CHECK); nil reads it as empty.
 	Getenv func(string) string
 	// NetReady, if set, starts watching the network for a supervisor: the
 	// channel receives each time the network changed (or the machine woke)

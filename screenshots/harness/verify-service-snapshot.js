@@ -1,15 +1,15 @@
 // Verification driver for the launcher's service snapshot (item 354b: pkg/launch/fixlinks.js).
 //
-// Offline, no webtmux needed: three stub origins run in this process. SERVICE (18291) serves a
+// Offline, no tmuxtogo needed: three stub origins run in this process. SERVICE (18291) serves a
 // sample page that includes the REAL launcher script, its config naming PARENT (18292) as
-// webtmux's origin. PARENT frames SERVICE and asks for a snapshot; OTHER (18293) frames it too but is not
-// webtmux's origin; SIBLING (18294) is a second frame in PARENT that tries to ask.
+// tmuxtogo's origin. PARENT frames SERVICE and asks for a snapshot; OTHER (18293) frames it too but is not
+// tmuxtogo's origin; SIBLING (18294) is a second frame in PARENT that tries to ask.
 //
 // The config says links:false (Fix links off): the snapshot works regardless.
 // Checks: the framing page's request gets one valid jpeg data URL <= 60 KB from the frame we built,
 // at SERVICE's origin, drawn from the page (not blank, <= 480x320); a second request inside 2 s
 // gets nothing, one after it does; a request from a page that is not the frame's parent, or
-// from a parent that is not webtmux's origin, gets nothing; a hide event pushes one picture
+// from a parent that is not tmuxtogo's origin, gets nothing; a hide event pushes one picture
 // without a request; the picture shows the page's own colours.
 const { chromium } = require('playwright');
 const http = require('http');
@@ -25,7 +25,7 @@ function check(name, ok, detail = '') {
 }
 
 const script = fs.readFileSync(path.join(__dirname, '../../pkg/launch/fixlinks.js'), 'utf8').replace(
-  '})(__WEBTMUX_FIX_CONFIG__);',
+  '})(__TMUXTOGO_FIX_CONFIG__);',
   `})(${JSON.stringify({ links: false, services: [], parents: [`http://127.0.0.1:${PARENT}`] })});`);
 
 const SAMPLE = `<!doctype html><html><head><meta charset="utf-8"><title>sample</title>
@@ -33,7 +33,7 @@ const SAMPLE = `<!doctype html><html><head><meta charset="utf-8"><title>sample</
 .card{margin:30px;padding:20px;background:#facc15;color:#111;border-radius:12px;height:120px}
 .band{height:80px;background:#dc2626}</style></head>
 <body><div class="band"></div><div class="card"><h1>Sample service</h1><p>Hello</p></div>
-<input value="secret-ish"><script src="/__webtmux/fix-links.js"></script></body></html>`;
+<input value="secret-ish"><script src="/__tmuxtogo/fix-links.js"></script></body></html>`;
 
 function serve(port, handler) {
   const srv = http.createServer(handler);
@@ -43,25 +43,25 @@ const parentPage = (extra = '') => `<!doctype html><body><iframe id="f" src="htt
 <script>
 window.got = [];
 window.addEventListener('message', (e) => window.got.push({ origin: e.origin, fromFrame: e.source === document.getElementById('f').contentWindow, data: e.data }));
-window.ask = () => document.getElementById('f').contentWindow.postMessage({ webtmux: 'snapshot-request' }, 'http://127.0.0.1:${SERVICE}');
+window.ask = () => document.getElementById('f').contentWindow.postMessage({ tmuxtogo: 'snapshot-request' }, 'http://127.0.0.1:${SERVICE}');
 </script></body>`;
 
 (async () => {
   const servers = [
     await serve(SERVICE, (req, res) => {
-      if (req.url.startsWith('/__webtmux/fix-links.js')) { res.writeHead(200, { 'Content-Type': 'text/javascript' }); return res.end(script); }
+      if (req.url.startsWith('/__tmuxtogo/fix-links.js')) { res.writeHead(200, { 'Content-Type': 'text/javascript' }); return res.end(script); }
       res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(SAMPLE);
     }),
     await serve(PARENT, (req, res) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(parentPage(`<iframe src="http://127.0.0.1:${SIBLING}/" width="10" height="10"></iframe>`)); }),
     await serve(OTHER, (req, res) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(parentPage()); }),
     await serve(SIBLING, (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html' });
-      res.end(`<script>window.addEventListener('load',()=>{parent.frames[0].postMessage({webtmux:'snapshot-request'},'*')});</script>`);
+      res.end(`<script>window.addEventListener('load',()=>{parent.frames[0].postMessage({tmuxtogo:'snapshot-request'},'*')});</script>`);
     }),
   ];
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 900, height: 700 } });
-  const got = (p) => p.evaluate(() => window.got.filter((m) => m.data && m.data.webtmux === 'snapshot'));
+  const got = (p) => p.evaluate(() => window.got.filter((m) => m.data && m.data.tmuxtogo === 'snapshot'));
   const waitFor = async (fn, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await fn()) return true; await sleep(100); } return false; };
 
   // The sibling frame's request (no request from window.parent) draws nothing.
@@ -105,13 +105,13 @@ window.ask = () => document.getElementById('f').contentWindow.postMessage({ webt
   await svc.evaluate(() => window.dispatchEvent(new Event('pagehide')));
   check('hiding pushes one picture without a request', await waitFor(async () => (await got(p)).length === n2 + 1, 8000));
 
-  // A parent that is not webtmux's origin.
+  // A parent that is not tmuxtogo's origin.
   const o = await ctx.newPage();
   await o.goto(`http://127.0.0.1:${OTHER}/`);
   await sleep(2500);
   await o.evaluate(() => window.ask());
   await sleep(4000);
-  check('a framing page that is not webtmux\'s origin gets no picture', (await got(o)).length === 0);
+  check('a framing page that is not tmuxtogo\'s origin gets no picture', (await got(o)).length === 0);
   const osvc = o.frames().find((f) => f.url().startsWith(`http://127.0.0.1:${SERVICE}`));
   await osvc.evaluate(() => window.dispatchEvent(new Event('pagehide')));
   await sleep(3000);

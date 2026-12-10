@@ -1,5 +1,5 @@
 // rename-lift.js: the row being renamed in the windows sidebar is scrolled above the
-// keyboard's top before the keyboard comes up (webtmux-ios item 152).
+// keyboard's top before the keyboard comes up (tmuxtogo-ios item 152).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { keyboardTop, renameLift, RENAME_LIFT_MARGIN } from '../resources/js/rename-lift.js';

@@ -48,8 +48,8 @@ const FULL = { ...base, sidebar: 'floating', panelFull: true };
 const CLOSED = { ...base, sidebar: 'floating' };
 const PANEL = { ...base, panelRegion: { x: 0, y: 470, width: 734, height: 430 }, hinge: { x: 0, y: 450, width: 734, height: 20 } };
 const fakeHost = (profile) => {
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: () => {} } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: () => {} } } };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 const helpers = () => {
   window.__deepTop = (x, y) => {
@@ -114,7 +114,7 @@ async function newPage(browser, vp, profile) {
       for (const [a, b] of pairs) { if (!body.includes(a)) console.log('BREAK: replacement did not apply ' + a.slice(0, 40)); body = body.split(a).join(b); }
       await route.fulfill({ response: res, body });
     });
-    await patch('**/js/components/sidebar.js', [[".wt-grip::after {", ".wt-grip-x::after {"], ["g.className = 'wt-grip';", "g.className = 'wt-grip'; g.textContent = '⠿';"]]);
+    await patch('**/js/components/sidebar.js', [[".ttg-grip::after {", ".ttg-grip-x::after {"], ["g.className = 'ttg-grip';", "g.className = 'ttg-grip'; g.textContent = '⠿';"]]);
   }
   if (profile) await ctx.addInitScript(fakeHost, profile);
   await ctx.addInitScript(helpers);
@@ -130,8 +130,8 @@ const S = (j) => JSON.stringify(j);
 async function openSidebar(page, region) {
   await page.evaluate((region) => {
     const m = window.splitManager;
-    if (region) window.webtmuxHost.command('showPanel', 'sidebar');
-    else if (m.sidebar.collapsed) { if (window.webtmuxHost) window.webtmuxHost.command('toggleSidebar'); else m.sidebar.collapsed = false; }
+    if (region) window.tmuxToGoHost.command('showPanel', 'sidebar');
+    else if (m.sidebar.collapsed) { if (window.tmuxToGoHost) window.tmuxToGoHost.command('toggleSidebar'); else m.sidebar.collapsed = false; }
   }, region);
   await sleep(900);
 }
@@ -147,7 +147,7 @@ async function armRow(page, sel) {
 }
 const sbGrip = (page, sel) => page.evaluate((sel) => {
   const el = window.splitManager.sidebar.shadowRoot.querySelector(sel);
-  return el ? window.__grip(el.querySelector(':scope > .wt-grip'), el) : null;
+  return el ? window.__grip(el.querySelector(':scope > .ttg-grip'), el) : null;
 }, sel);
 
 async function rowPart(browser, tag, vp, profile, region) {
@@ -168,7 +168,7 @@ async function rowPart(browser, tag, vp, profile, region) {
   // Drag it above the first row.
   const prevented = await page.evaluate(async ([sel, first]) => {
     const sr = window.splitManager.sidebar.shadowRoot;
-    const g = sr.querySelector(`${sel} > .wt-grip`);
+    const g = sr.querySelector(`${sel} > .ttg-grip`);
     const f = sr.querySelector(`.window-tab[data-win="${first}"]`).getBoundingClientRect();
     return g ? window.__touchDrag(g, { x: f.left + 80, y: f.top + 3 }) : null;
   }, [sel, before[0]]);
@@ -193,7 +193,7 @@ async function sessionPart(browser) {
   await page.screenshot({ path: `${SHOTS}/grip-webkit-session.png` });
   await page.evaluate(async ([sel, lastName]) => {
     const sr = window.splitManager.sidebar.shadowRoot;
-    const g = sr.querySelector(`${sel} > .wt-grip`);
+    const g = sr.querySelector(`${sel} > .ttg-grip`);
     const l = sr.querySelector(`.session-tab[data-sname="${lastName}"]`).getBoundingClientRect();
     if (g) await window.__touchDrag(g, { x: l.right - 6, y: l.top + l.height / 2 });
   }, [sel, names[names.length - 1]]);
@@ -223,7 +223,7 @@ async function tabPart(browser) {
   await sleep(600);
   const j = await page.evaluate(() => {
     const rr = window.splitManager.toolbar.shadowRoot;
-    const g = rr.querySelector('.rtab .wt-grip');
+    const g = rr.querySelector('.rtab .ttg-grip');
     return g ? window.__grip(g, g.closest('.rtab')) : null;
   });
   check(`${L}: shows a grip ≥ 28×44, inside the strip and the viewport, on top, dots drawn, no glyph`, !!j && j.w >= 28 && j.h >= 44 && j.inView && j.onTop && j.dots && !j.text.trim(), S(j));
@@ -232,7 +232,7 @@ async function tabPart(browser) {
   await page.screenshot({ path: `${SHOTS}/grip-webkit-tab.png` });
   const prevented = await page.evaluate(async () => {
     const rr = window.splitManager.toolbar.shadowRoot;
-    const g = rr.querySelector('.rtab .wt-grip');
+    const g = rr.querySelector('.rtab .ttg-grip');
     const t = rr.querySelector('.tabs').getBoundingClientRect();
     return g ? window.__touchDrag(g, { x: t.right - 8, y: t.top + t.height / 2 }, 16) : null;
   });
@@ -254,13 +254,13 @@ async function tilePart(browser) {
   const b0 = await bar();
   const j = await page.evaluate((id) => {
     const t = window.splitManager.pip.shadowRoot.querySelector(`.ptile[data-window="${id}"]`);
-    return window.__grip(t?.querySelector('.wt-grip'), t);
+    return window.__grip(t?.querySelector('.ttg-grip'), t);
   }, b0[0]);
   check(`${L}: shows a grip (a 44 px target into the frame), inside the tile and the viewport, on top, dots drawn`, gripOK(j), S(j));
   await page.screenshot({ path: `${SHOTS}/grip-webkit-tile.png` });
   await page.evaluate(async ([a, b]) => {
     const sr = window.splitManager.pip.shadowRoot;
-    const g = sr.querySelector(`.ptile[data-window="${a}"] .wt-grip`);
+    const g = sr.querySelector(`.ptile[data-window="${a}"] .ttg-grip`);
     const t = sr.querySelector(`.ptile[data-window="${b}"]`).getBoundingClientRect();
     const x = Math.min(t.right - 6, innerWidth - 4);
     if (g) await window.__touchDrag(g, { x, y: t.top + t.height / 2 }, 16);

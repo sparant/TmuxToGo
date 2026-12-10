@@ -26,16 +26,16 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 30
 const ALL = ['status', 'tools', 'mode', 'sidebar'];
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 const msgs = (page) => page.evaluate(() => window.__hostMsgs || []);
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
-const st = (page) => page.evaluate(() => window.webtmuxHost?.getState() || null);
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
+const st = (page) => page.evaluate(() => window.tmuxToGoHost?.getState() || null);
 const dom = (page) => page.evaluate(() => {
-  const sr = document.querySelector('webtmux-expose')?.shadowRoot;
+  const sr = document.querySelector('tmuxtogo-expose')?.shadowRoot;
   const vis = (el) => { const r = el?.getBoundingClientRect(); return !!r && r.width > 0 && r.height > 0; };
   return {
     field: vis(sr?.querySelector('.filter-field')),
@@ -108,7 +108,7 @@ async function open(browser, profile, errors) {
   check('compact Exposé: a titled section per session, dev, ops, scratch', d.compact && JSON.stringify(d.heads) === '["dev","ops","scratch"]' && d.loose === 0, JSON.stringify(d));
   // The app sends exposeFilterSet on every keystroke: the tiles shrink live, and the ones left
   // are real tiles (not squashed into a strip), the phrase readout following the text.
-  const tileHs = () => page.evaluate(() => [...(document.querySelector('webtmux-expose')?.shadowRoot?.querySelectorAll('.grid .tile') || [])]
+  const tileHs = () => page.evaluate(() => [...(document.querySelector('tmuxtogo-expose')?.shadowRoot?.querySelectorAll('.grid .tile') || [])]
     .map((t) => Math.round(t.getBoundingClientRect().height)).filter((h) => h > 0));
   await cmd(page, 'exposeFilterSet', { query: 'e' });
   d = await until(() => dom(page), (v) => v.tiles > 0 && v.tiles < all && v.askText.includes('e'));
@@ -127,7 +127,7 @@ async function open(browser, profile, errors) {
   check('exposeFilterMove moves the highlight', i0 >= 1 && s?.exposeFilter?.index === i0 - 1, JSON.stringify({ i0, now: s?.exposeFilter }));
 
   const nAsk = (await msgs(page)).filter((m) => m.type === 'exposeFilter').length;
-  await page.evaluate(() => document.querySelector('webtmux-expose').shadowRoot.querySelector('.filter-ask').click());
+  await page.evaluate(() => document.querySelector('tmuxtogo-expose').shadowRoot.querySelector('.filter-ask').click());
   await sleep(400);
   check('tapping the phrase posts { type: exposeFilter }', (await msgs(page)).filter((m) => m.type === 'exposeFilter').length === nAsk + 1);
 

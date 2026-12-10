@@ -206,7 +206,7 @@ test('containerOffset: the nearest positioned ancestor, in document coordinates'
 });
 
 test('fullBoxInputs: what the bridge put on the root', () => {
-  const vars = { '--wt-full-inset-bottom': '300px' };
+  const vars = { '--ttg-full-inset-bottom': '300px' };
   const doc = { documentElement: { clientWidth: 382, clientHeight: 678, style: { getPropertyValue: (k) => vars[k] || '' },
     getAttribute: () => '[{"x":382,"y":44,"width":84,"height":38}]' } };
   const i = fullBoxInputs(doc);
@@ -233,7 +233,7 @@ test('FullPlacer: places at once and on the next two frames, then on events; sto
   assert.equal(n, 1, 'at once');
   while (frames.length) frames.shift()();
   assert.equal(n, 1 + SETTLE_FRAMES, 'and on the next two frames');
-  for (const t of ['resize', 'webtmux-full-layout', 'transitionend', 'doc:visibilitychange']) listeners.get(t)();
+  for (const t of ['resize', 'tmuxtogo-full-layout', 'transitionend', 'doc:visibilitychange']) listeners.get(t)();
   assert.equal(n, 1 + SETTLE_FRAMES + 4);
   p.stop();
   assert.equal([...listeners.keys()].length, 0, 'every listener removed');

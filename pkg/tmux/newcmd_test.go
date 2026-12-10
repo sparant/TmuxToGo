@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// A session's new-window MENU (@wt_newcmds) is the one tmux option in this
+// A session's new-window MENU (@ttg_newcmds) is the one tmux option in this
 // package whose contents end up being TYPED INTO A SHELL, so these tests are
 // about three things: that the right entry reaches the right window, that reads
 // and writes address an exactly-identified session, and that the encoding
@@ -63,7 +63,7 @@ func TestNewCmdDisplay(t *testing.T) {
 // dollar in one command would make the entire menu unparseable and every button on
 // the session disappear.
 func TestEncodeNewCmdsHidesDollarsFromTmux(t *testing.T) {
-	enc, err := encodeNewCmds([]NewCmd{{Label: "pane", Cmd: `WT_WINDOW="$TMUX_PANE" run $HOME/x`}})
+	enc, err := encodeNewCmds([]NewCmd{{Label: "pane", Cmd: `TTG_WINDOW="$TMUX_PANE" run $HOME/x`}})
 	if err != nil {
 		t.Fatalf("encodeNewCmds: %v", err)
 	}
@@ -74,7 +74,7 @@ func TestEncodeNewCmdsHidesDollarsFromTmux(t *testing.T) {
 		t.Errorf("expected the dollars as \\u0024 escapes: %s", enc)
 	}
 	back := decodeNewCmds(enc)
-	if len(back) != 1 || back[0].Cmd != `WT_WINDOW="$TMUX_PANE" run $HOME/x` {
+	if len(back) != 1 || back[0].Cmd != `TTG_WINDOW="$TMUX_PANE" run $HOME/x` {
 		t.Errorf("round trip lost the dollars: %+v", back)
 	}
 }
@@ -103,7 +103,7 @@ func TestDecodeNewCmdsRejectsJunk(t *testing.T) {
 		"   ",
 		"not json",
 		"launch_new.sh",    // the legacy single-command form
-		"#{@wt_newcmds}",   // a tmux too old to expand the format
+		"#{@ttg_newcmds}",   // a tmux too old to expand the format
 		`{"cmd":"x"}`,      // an object, not an array
 		`[{"cmd":"a\$b"}]`, // what tmux 3.4 would make of an unencoded '$'
 	} {
@@ -201,7 +201,7 @@ func TestSetSessionNewCmdsTargetsTheSessionID(t *testing.T) {
 		}
 	}
 	if wrote == nil {
-		t.Fatalf("@wt_newcmds was never written; calls: %v", f.calls)
+		t.Fatalf("@ttg_newcmds was never written; calls: %v", f.calls)
 	}
 	if got := flagValue(wrote, "-t"); got != "$0" {
 		t.Errorf("write targeted %q, want the session id $0", got)
@@ -212,7 +212,7 @@ func TestSetSessionNewCmdsTargetsTheSessionID(t *testing.T) {
 	// Writing a menu retires the legacy single-command option, so the two can
 	// never disagree about what the "+" does.
 	if _, still := f.options["$0/"+newCmdOption]; still {
-		t.Errorf("the legacy @wt_newcmd survived a menu write")
+		t.Errorf("the legacy @ttg_newcmd survived a menu write")
 	}
 }
 

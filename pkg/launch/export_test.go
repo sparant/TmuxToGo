@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// SuperviseAdopted supervises a bare forward over tr to the webtmux on the
+// SuperviseAdopted supervises a bare forward over tr to the tmuxtogo on the
 // target's 127.0.0.1:remote, as adopt mode does, until ctx ends. host hears
 // the ladder; services returns the supervisor's own command on the target (as
 // the services list reads its option).

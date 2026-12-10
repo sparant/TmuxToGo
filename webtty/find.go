@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"log"
 
-	"webtmux/pkg/tmux"
+	"tmuxtogo/pkg/tmux"
 )
 
 // findOutcome is one TmuxFindData frame: a scrollbackOutcome that also names

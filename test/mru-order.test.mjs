@@ -22,7 +22,7 @@ const cap = (id, sessionName = 'services', index = 1) => ({ windowId: id, sessio
 const ids = (order) => order.map((e) => e.id);
 
 test('works with an EMPTY capture cache — the after-reload bug', () => {
-  // Exactly the reported state: recency survived the reload (it lives in @wt_state),
+  // Exactly the reported state: recency survived the reload (it lives in @ttg_state),
   // the window directory arrived with the first layout push, and no capture has been
   // requested because the sidebar is collapsed.
   const order = buildMruOrder({

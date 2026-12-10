@@ -18,13 +18,13 @@ const PANELS = ['windows', 'clipboard', 'marks', 'pinned', 'expose', 'workQueue'
 const panels = () => Object.fromEntries(PANELS.map((id) => [id, { shown: false }]));
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 const intents = (page) => page.evaluate(() => (window.__hostMsgs || []).filter((m) => m.type === 'intent'));
 const open = (page) => page.evaluate(() => !!window.splitManager.toolbar.toolsOpen);
 const until = async (page, want, ms = 4000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if ((await open(page)) === want) return true; await sleep(100); } return false; };
-const view = (page, v) => page.evaluate((v) => window.webtmuxHost.view(v), v);
+const view = (page, v) => page.evaluate((v) => window.tmuxToGoHost.view(v), v);
 const fold = (page) => page.locator('button.fold').first().click();
 
 async function run(name, type) {

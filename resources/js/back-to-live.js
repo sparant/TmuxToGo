@@ -59,10 +59,10 @@ export class LiveButton {
     if (this.el && this.el.isConnected) return true;
     const el = document.createElement('button');
     el.type = 'button';
-    el.className = 'wt-live-button';
+    el.className = 'ttg-live-button';
     Object.assign(el.style, {
       position: 'absolute', zIndex: '8', padding: '8px 16px', border: '0',
-      borderRadius: '18px', font: '600 14px/1.2 var(--wt-ui-font)',
+      borderRadius: '18px', font: '600 14px/1.2 var(--ttg-ui-font)',
       color: '#fff', background: 'rgba(40,110,220,.92)', boxShadow: '0 2px 10px rgba(0,0,0,.45)',
       pointerEvents: 'auto', touchAction: 'manipulation', whiteSpace: 'nowrap',
       transform: 'translateX(-50%)', minHeight: '36px',

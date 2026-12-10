@@ -1,6 +1,6 @@
 // Verification driver: a double tap on a low window row in the windows sidebar starts its
 // rename with the row ABOVE where the keyboard will be, before the keyboard comes up
-// (webtmux-ios item 152; resources/js/rename-lift.js, sidebar.js _liftRename).
+// (tmuxtogo-ios item 152; resources/js/rename-lift.js, sidebar.js _liftRename).
 //
 // A fake native host, the side-by-side book pose (the panel region on the right, the sidebar
 // in it), touch. The keyboard spans both halves there and the region keeps its size, so a
@@ -39,11 +39,11 @@ const BOOK = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'si
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
-const setProfile = (page, p) => page.evaluate((p) => window.webtmuxHost?.setProfile(p), p);
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
+const setProfile = (page, p) => page.evaluate((p) => window.tmuxToGoHost?.setProfile(p), p);
 async function until(fn, pred, ms = 4000) {
   const t0 = Date.now();
   let v;

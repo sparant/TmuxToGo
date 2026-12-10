@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"webtmux/pkg/tmux"
+	"tmuxtogo/pkg/tmux"
 )
 
 // The contract under test: while only activity clocks move, the poller sends

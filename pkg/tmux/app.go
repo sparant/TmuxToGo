@@ -151,7 +151,7 @@ type recogKey struct {
 // only when that changed) only when the active pane, its pid, its command, the key
 // its title names (apptitle.go) or the rules in force differ from the last time, or a trace asked for it (AppTrace).
 // Otherwise the last answer is reused: a refresh is not a reason to look again
-// (item 246), and the layout watcher's wt-panes subscription refreshes as soon as
+// (item 246), and the layout watcher's ttg-panes subscription refreshes as soon as
 // a pane's command or pid changes.
 func (c *Controller) recogniseActive(layout *Layout) {
 	for _, w := range layout.Windows {

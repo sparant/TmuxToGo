@@ -16,7 +16,7 @@
 // being dragged around.
 //
 // Run exactly like run.sh does, with DRIVER=verify-reconnect-restore.js (and
-// WT_RECONNECT_TIME=1, so the wait is seconds rather than tens of them).
+// TTG_RECONNECT_TIME=1, so the wait is seconds rather than tens of them).
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 
@@ -36,7 +36,7 @@ const tmux = (...args) => execFileSync('tmux', ['-S', SOCK, ...args], { encoding
 // ---- reach-ins ---------------------------------------------------------------
 
 const primary = (fn, arg) => page.evaluate(([f, a]) => {
-  const u = window.splitManager?.units?.[0] || window.webtmux;
+  const u = window.splitManager?.units?.[0] || window.tmuxtogo;
   return eval(f)(u, a);
 }, [fn.toString(), arg]);
 

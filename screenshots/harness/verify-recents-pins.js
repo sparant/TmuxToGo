@@ -36,8 +36,8 @@ function check(name, ok, detail = '') {
 const Z = { top: 0, right: 0, bottom: 0, left: 0 };
 const base = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], hostInput: true, insets: Z };
 const fakeHost = (profile) => {
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: () => {} } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: () => {} } } };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 async function newPage(browser, vp, profile, touch = true) {
@@ -92,10 +92,10 @@ async function closedPart(browser) {
   let r = await expect(page, P, true);
   check(`${L}: the grid closed — the pinned window keeps its tab`, r.ok && r.t.includes(Q) && r.t.includes(U), JSON.stringify(r));
   const o0 = others(r.t, [P, Q]);
-  await page.evaluate(() => window.webtmuxHost.command('setPreviewShown', true));
+  await page.evaluate(() => window.tmuxToGoHost.command('setPreviewShown', true));
   r = await expect(page, P, false);
   check(`${L}: the grid opened — its windows' tabs stand down (within 700 ms)`, r.ok && !r.t.includes(Q), JSON.stringify(r));
-  await page.evaluate(() => window.webtmuxHost.command('setPreviewShown', false));
+  await page.evaluate(() => window.tmuxToGoHost.command('setPreviewShown', false));
   r = await expect(page, P, true);
   check(`${L}: the grid closed again — back, the other tabs in the same order`, r.ok && others(r.t, [P, Q]) === o0, JSON.stringify({ r, o0 }));
   check(`${L}: no page errors`, errors.length === 0, errors.join(' | '));
@@ -107,7 +107,7 @@ async function splitPart(browser) {
   const { ctx, page, errors } = await newPage(browser, [734, 900], { ...base,
     panelRegion: { x: 0, y: 470, width: 734, height: 430 }, hinge: { x: 0, y: 450, width: 734, height: 20 } });
   const { P, U } = await setup(page);
-  const panel = (p) => page.evaluate((p) => window.webtmuxHost.command('showPanel', p), p);
+  const panel = (p) => page.evaluate((p) => window.tmuxToGoHost.command('showPanel', p), p);
   await panel('preview');
   let r = await expect(page, P, false);
   check(`${L}: the region showing Pinned — the pinned window's tab stands down`, r.ok && r.t.includes(U), JSON.stringify(r));

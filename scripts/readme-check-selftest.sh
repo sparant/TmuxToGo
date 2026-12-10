@@ -19,7 +19,7 @@ mk; echo 'See [x](docs/gone.md).' >> "$T/R/README.md"; expect fail "dead file li
 mk; echo '![x](screenshots/gone.png)' >> "$T/R/README.md"; expect fail "missing image"
 mk; echo '<img src="screenshots/gone.gif" width="20%">' >> "$T/R/README.md"; expect fail "missing img tag"
 mk; echo 'Fixed in item 289.' >> "$T/R/README.md"; expect fail "item number"
-mk; echo 'Run /workspace/webtmux/x' >> "$T/R/README.md"; expect fail "/workspace path"
+mk; echo 'Run /workspace/tmuxtogo/x' >> "$T/R/README.md"; expect fail "/workspace path"
 mk; echo 'Copy ~/Projects/foo' >> "$T/R/README.md"; expect fail "~/Projects path"
 mk; printf '# B\n' > "$T/R/docs/b.md"; expect fail "docs page not linked"
 mk; expect fail "README over the line limit" README_MAX_LINES=3

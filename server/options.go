@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"webtmux/pkg/launchauth"
+	"tmuxtogo/pkg/launchauth"
 )
 
 type Options struct {
@@ -15,10 +15,10 @@ type Options struct {
 	EnableBasicAuth bool   `hcl:"enable_basic_auth" default:"true"`
 	Credential      string `hcl:"credential" flagName:"credential" flagSName:"c" flagDescribe:"Credential for Basic Authentication (ex: user:pass)" default:""`
 	NoAuth          bool   `hcl:"no_auth" flagName:"no-auth" flagDescribe:"Disable authentication (NOT RECOMMENDED)" default:"false"`
-	// LauncherAuth is how webtmux-launch starts webtmux: browsers sign in with a
+	// LauncherAuth is how tmuxtogo-launch starts tmuxtogo: browsers sign in with a
 	// one-time token the launcher mints, exchanged for a session cookie. The
 	// key arrives in the environment (launchauth.EnvVar), never in argv.
-	LauncherAuth        bool   `hcl:"launcher_auth" flagName:"launcher-auth" flagDescribe:"Sign browsers in with one-time tokens from webtmux-launch (key read from $WEBTMUX_LAUNCH_KEY)" default:"false"`
+	LauncherAuth        bool   `hcl:"launcher_auth" flagName:"launcher-auth" flagDescribe:"Sign browsers in with one-time tokens from tmuxtogo-launch (key read from $TMUXTOGO_LAUNCH_KEY)" default:"false"`
 	UnixSocket          string `hcl:"unix_socket" flagName:"unix-socket" flagDescribe:"Listen on this Unix socket (created 0600) instead of a TCP address and port" default:""`
 	AllowedHosts        string `hcl:"allowed_hosts" flagName:"allowed-hosts" flagDescribe:"Comma-separated Host header names to accept (default: loopback names when bound to loopback or a Unix socket, anything otherwise)" default:""`
 	EnableRandomUrl     bool   `hcl:"enable_random_url" flagName:"random-url" flagSName:"r" flagDescribe:"Add a random string to the URL" default:"false"`
@@ -52,7 +52,7 @@ type Options struct {
 	Quiet       bool `hcl:"quiet" flagName:"quiet" flagDescribe:"Don't log" default:"false"`
 
 	// AllowInsecureHTTP is the explicit opt-out from the non-loopback guard in
-	// Validate: for a listener whose network is secured by something webtmux
+	// Validate: for a listener whose network is secured by something tmuxtogo
 	// cannot see (a container published only on the host's loopback, a
 	// Tailscale-only interface, a TLS-terminating proxy).
 	AllowInsecureHTTP bool `hcl:"allow_insecure_http" flagName:"allow-insecure-http" flagDescribe:"Serve plain HTTP on a non-loopback address (passwords and keystrokes travel unencrypted unless something else encrypts the network)" default:"false"`
@@ -68,7 +68,7 @@ func (options *Options) Validate() error {
 	}
 	if options.servesPlainHTTPOffLoopback() && !options.AllowInsecureHTTP {
 		return fmt.Errorf("refusing to serve plain HTTP on %s: the login and every keystroke would cross the network unencrypted.\n"+
-			"  Reach it securely instead: bind loopback (-a 127.0.0.1, the default) and use webtmux-launch or ssh -L,\n"+
+			"  Reach it securely instead: bind loopback (-a 127.0.0.1, the default) and use tmuxtogo-launch or ssh -L,\n"+
 			"  or serve HTTPS with --tls --tls-crt FILE --tls-key FILE,\n"+
 			"  or, if the network is already encrypted (Tailscale, a loopback-only container publish, a TLS proxy),\n"+
 			"  pass --allow-insecure-http", options.Address)

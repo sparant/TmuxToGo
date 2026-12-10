@@ -35,7 +35,7 @@ const T = (args) => execSync(`tmux -u -S ${SOCK} ${args}`, { stdio: 'pipe' });
 
 // Reach into the sidebar's shadow root, same pattern the toolbar driver uses.
 const sidebar = (fn, arg) => page.evaluate(([f, a]) => {
-  const el = document.querySelector('webtmux-sidebar');
+  const el = document.querySelector('tmuxtogo-sidebar');
   return eval(f)(el, el.shadowRoot, a);
 }, [fn.toString(), arg]);
 

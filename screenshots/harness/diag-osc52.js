@@ -10,7 +10,7 @@
 //   C. `tmux load-buffer -w -`
 //
 // Each is gated by a different tmux option, so this prints which ones actually
-// arrive in copyBuffers with the tmux server webtmux is talking to.
+// arrive in copyBuffers with the tmux server tmuxtogo is talking to.
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 
@@ -24,7 +24,7 @@ let page;
 // The ring is a module singleton, not a global — read it through the sidebar's
 // clipboard that draws it, exactly as verify-copybuffers.js does.
 const panel = (fn) => page.evaluate((f) => {
-  const node = document.querySelector('webtmux-sidebar');
+  const node = document.querySelector('tmuxtogo-sidebar');
   if (!node) return null;
   return eval(f)(node, node.shadowRoot);
 }, fn.toString());

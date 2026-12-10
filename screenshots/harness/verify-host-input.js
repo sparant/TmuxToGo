@@ -1,7 +1,7 @@
 // Verification driver: host input, bridge version 2 (resources/js/host-input.js and
 // the key, text and paste commands of resources/js/host-bridge.js).
 //
-// A fake native host (window.webkit.messageHandlers.webtmuxHost, recording every
+// A fake native host (window.webkit.messageHandlers.tmuxToGoHost, recording every
 // message) with hostInput: true in its init profile, at desktop size. A program in
 // tmux (a raw-mode python reader in its own window) writes every byte it receives
 // to a file, so each check reads exactly what reached the program:
@@ -195,12 +195,12 @@ const ALL = ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'sh
 const fakeHost = ({ handler, profile }) => {
   window.__hostMsgs = [];
   if (handler) {
-    window.webkit = { messageHandlers: { webtmuxHost: {
+    window.webkit = { messageHandlers: { tmuxToGoHost: {
       postMessage: (m) => window.__hostMsgs.push({ at: performance.now(), m: JSON.parse(JSON.stringify(m)) }),
     } } };
-    if (profile) window.__webtmuxHostInit = { v: 2, profile };
+    if (profile) window.__tmuxToGoHostInit = { v: 2, profile };
   }
-  try { localStorage.setItem('webtmux-bottom-bar', '1'); } catch (e) { /* none */ }
+  try { localStorage.setItem('tmuxtogo-bottom-bar', '1'); } catch (e) { /* none */ }
   const fake = new EventTarget();
   Object.assign(fake, { height: innerHeight, width: innerWidth, offsetTop: 0, offsetLeft: 0, scale: 1, pageTop: 0 });
   Object.defineProperty(window, 'visualViewport', { value: fake, configurable: true });
@@ -231,7 +231,7 @@ async function stateUntil(page, pred, ms = 4000) {
   }
   return s;
 }
-const cmd = (page, name, arg) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, arg]);
+const cmd = (page, name, arg) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, arg]);
 const key = (page, arg) => cmd(page, 'key', arg);
 // Where the keyboard is: the xterm input of the focused view, a field, the body.
 const focusInfo = (page) => page.evaluate(() => {
@@ -242,7 +242,7 @@ const focusInfo = (page) => page.evaluate(() => {
   return {
     xterm: !!el?.classList?.contains('xterm-helper-textarea'), focusedXterm: !!ta && el === ta,
     tag: el?.tagName, hosts, inputmode: ta?.getAttribute('inputmode') ?? null, xtermFocus: window.__xtermFocus,
-    bar: (() => { const b = document.querySelector('webtmux-mobile-controls'); return !!b && !b.hidden && b.getBoundingClientRect().height > 0; })(),
+    bar: (() => { const b = document.querySelector('tmuxtogo-mobile-controls'); return !!b && !b.hidden && b.getBoundingClientRect().height > 0; })(),
   };
 });
 const follow = async (page) => {
@@ -349,9 +349,9 @@ async function hostedRun(browser, errors) {
   // 'field'. Closed, the keyboard goes back to the terminal side.
   check(`${label}: hello's state has inputTarget`, ['terminal', 'field'].includes(h?.state?.inputTarget), JSON.stringify(h?.state));
   let f0 = await focusInfo(page);
-  let st = await page.evaluate(() => window.webtmuxHost.getState());
+  let st = await page.evaluate(() => window.tmuxToGoHost.getState());
   check(`${label}: inputTarget follows the keyboard: 'field' exactly while the sidebar has it`,
-    (st.inputTarget === 'field') === f0.hosts.includes('WEBTMUX-SIDEBAR') && st.inputTarget !== 'none', JSON.stringify({ st, f0 }));
+    (st.inputTarget === 'field') === f0.hosts.includes('TMUXTOGO-SIDEBAR') && st.inputTarget !== 'none', JSON.stringify({ st, f0 }));
   if (st.inputTarget === 'field') {
     check(`${label}: while the sidebar has the keyboard the cursor is drawn unfocused (outline)`, (await cursorUntil(page, 'outline')) === 'outline', await cursorOf(page));
   }
@@ -361,7 +361,7 @@ async function hostedRun(browser, errors) {
   check(`${label}: …and the cursor is drawn focused (the block, blinking as configured) although xterm's input has no DOM focus`,
     (await cursorUntil(page, 'focused')) === 'focused' && !(await focusInfo(page)).xterm, await cursorOf(page));
   check(`${label}: hello's profile echoes hostInput: true`, h?.profile?.hostInput === true, JSON.stringify(h?.profile));
-  check(`${label}: window.webtmuxHost.version is 2`, await page.evaluate(() => window.webtmuxHost?.version === 2));
+  check(`${label}: window.tmuxToGoHost.version is 2`, await page.evaluate(() => window.tmuxToGoHost?.version === 2));
 
   // ---- hostInput's effects ----
   let f = await focusInfo(page);
@@ -421,7 +421,7 @@ async function hostedRun(browser, errors) {
   check(`${label}: the sidebar has the keyboard (its type-ahead filter): inputTarget 'field'`, s?.inputTarget === 'field', JSON.stringify({ s, f }));
   await page.keyboard.type('ed');   // the system keyboard the host yields to, typing into the filter
   await sleep(400);
-  const filter = await page.evaluate(() => !!document.querySelector('webtmux-sidebar')?.shadowRoot?.querySelector('.filter-chip'));
+  const filter = await page.evaluate(() => !!document.querySelector('tmuxtogo-sidebar')?.shadowRoot?.querySelector('.filter-chip'));
   check(`${label}: …typing there filters the sidebar`, filter);
   await key(page, { key: 'w', ctrl: true, alt: true });
   s = await stateUntil(page, (x) => x.sidebarOpen === false && x.inputTarget === 'terminal');
@@ -468,7 +468,7 @@ async function hostedRun(browser, errors) {
 
   // ---- hostInput off and on again, no reload ----
   await page.evaluate(() => { window.__noReload = 'kept'; });
-  check(`${label}: setProfile without hostInput answers true`, (await page.evaluate(() => window.webtmuxHost.setProfile({ toolbar: 'full' }))) === true);
+  check(`${label}: setProfile without hostInput answers true`, (await page.evaluate(() => window.tmuxToGoHost.setProfile({ toolbar: 'full' }))) === true);
   await sleep(500);
   f = await focusInfo(page);
   check(`${label}, off: the picked bottom bar is back and the terminal's input takes a keyboard again`, f.bar && f.inputmode === null, JSON.stringify(f));
@@ -479,7 +479,7 @@ async function hostedRun(browser, errors) {
   check(`${label}, off: the cursor follows DOM focus as before: focused with the input focused`, (await cursorUntil(page, 'focused')) === 'focused', await cursorOf(page));
   await page.evaluate(() => document.activeElement?.blur());
   check(`${label}, off: …and an outline once the input loses focus`, (await cursorUntil(page, 'outline')) === 'outline', await cursorOf(page));
-  await page.evaluate(() => window.webtmuxHost.setProfile({ toolbar: 'full', hostInput: true }));
+  await page.evaluate(() => window.tmuxToGoHost.setProfile({ toolbar: 'full', hostInput: true }));
   await sleep(500);
   f = await focusInfo(page);
   check(`${label}, on again: the bar hides and the input asks for no keyboard`, !f.bar && f.inputmode === 'none', JSON.stringify(f));
@@ -498,7 +498,7 @@ async function hostedRun(browser, errors) {
 async function phoneRun(browser, errors) {
   const label = 'phone, hostInput';
   // A fresh strip, as a new tmux server has: the recents checks below start from none.
-  for (const o of [stateOption({ hosted: true }), '@wt_state']) try { tmux('set', '-gu', o); } catch (e) { /* never set */ }
+  for (const o of [stateOption({ hosted: true }), '@ttg_state']) try { tmux('set', '-gu', o); } catch (e) { /* never set */ }
   const { ctx, page } = await newPage(browser, { handler: true, profile: { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], hostInput: true } }, errors,
     { viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const h = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
@@ -552,7 +552,7 @@ async function phoneRun(browser, errors) {
 
 // The page as before: with a handler but no hostInput, and with no host at all.
 async function asBeforeRun(browser, label, arg, errors) {
-  for (const o of [stateOption({ hosted: true }), stateOption(), '@wt_state']) try { tmux('set', '-gu', o); } catch (e) { /* never set */ }
+  for (const o of [stateOption({ hosted: true }), stateOption(), '@ttg_state']) try { tmux('set', '-gu', o); } catch (e) { /* never set */ }
   const { ctx, page } = await newPage(browser, arg, errors);
   const f = await focusInfo(page);
   check(`${label}: the terminal takes the keyboard on load`, f.focusedXterm && f.xtermFocus > 0, JSON.stringify(f));
@@ -571,10 +571,10 @@ async function asBeforeRun(browser, label, arg, errors) {
   if (arg.handler) {
     const h = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
     check(`${label}: the profile echoes hostInput: false`, h?.profile?.hostInput === false, JSON.stringify(h?.profile));
-    const st = await page.evaluate(() => window.webtmuxHost.getState());
+    const st = await page.evaluate(() => window.tmuxToGoHost.getState());
     check(`${label}: inputTarget with the terminal focused is 'terminal'`, st?.inputTarget === 'terminal', JSON.stringify(st));
   } else {
-    check(`${label}: no window.webtmuxHost`, await page.evaluate(() => !('webtmuxHost' in window)));
+    check(`${label}: no window.tmuxToGoHost`, await page.evaluate(() => !('tmuxToGoHost' in window)));
   }
   await ctx.close();
 }

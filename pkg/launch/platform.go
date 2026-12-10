@@ -1,6 +1,6 @@
 package launch
 
-// Platform naming and the local architecture pre-check for --webtmux-binary.
+// Platform naming and the local architecture pre-check for --tmuxtogo-binary.
 
 import (
 	"encoding/binary"
@@ -52,7 +52,7 @@ func platformFor(unameS, unameM string) (string, error) {
 	}
 	p := os_ + "-" + arch
 	if !supportedPlatform(p) {
-		return "", fmt.Errorf("no webtmux is published for %s\n(releases publish: %s)", p, strings.Join(releasePlatforms, ", "))
+		return "", fmt.Errorf("no tmuxtogo is published for %s\n(releases publish: %s)", p, strings.Join(releasePlatforms, ", "))
 	}
 	return p, nil
 }
@@ -67,7 +67,7 @@ func supportedPlatform(p string) bool {
 }
 
 // binaryPlatform sniffs an executable's own OS/arch from its ELF or Mach-O
-// header. --webtmux-binary cannot check that the file matches the target, and a
+// header. --tmuxtogo-binary cannot check that the file matches the target, and a
 // mismatch would otherwise surface as a bare `Exec format error` on the remote
 // after a full transfer; catching it locally names both architectures.
 //
@@ -131,7 +131,7 @@ func binaryPlatform(path string) (string, error) {
 	return "", nil
 }
 
-// checkBinaryArch refuses a --webtmux-binary whose architecture cannot run on
+// checkBinaryArch refuses a --tmuxtogo-binary whose architecture cannot run on
 // the probed target, before any transfer happens.
 func checkBinaryArch(path, targetPlatform string) error {
 	got, err := binaryPlatform(path)
@@ -144,7 +144,7 @@ func checkBinaryArch(path, targetPlatform string) error {
 	gotOS, gotArch, _ := strings.Cut(got, "-")
 	wantOS, wantArch, _ := strings.Cut(targetPlatform, "-")
 	if gotArch != wantArch || (gotOS == "darwin") != (wantOS == "darwin") {
-		return fmt.Errorf("%s is a %s binary but %s is %s\n(build it with GOOS=%s GOARCH=%s, or use --webtmux-source)",
+		return fmt.Errorf("%s is a %s binary but %s is %s\n(build it with GOOS=%s GOARCH=%s, or use --tmuxtogo-source)",
 			path, got, "the target", targetPlatform, wantOS, wantArch)
 	}
 	return nil

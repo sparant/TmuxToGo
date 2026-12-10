@@ -8,7 +8,7 @@
 //     ESC ] 52 ; <selection> ; <base64 of the text> BEL        (or … ESC \)
 //
 // and the terminal emulator at the far end decodes it onto ITS clipboard. When the
-// far end is webtmux, "its clipboard" is the clipboard of the machine running the
+// far end is tmuxtogo, "its clipboard" is the clipboard of the machine running the
 // browser — which is the machine the person is actually sitting at. That is the
 // entire reason "(c to copy)" in a program on a remote box can put something on a
 // local clipboard at all.
@@ -79,7 +79,7 @@ function danglingIntro(tail) {
 // Decode one OSC 52 payload — "<selection>;<base64>" — to the text it carries, or
 // null when there is nothing to copy.
 //
-// A Pd of "?" is a QUERY: the program is asking what the clipboard holds. webtmux
+// A Pd of "?" is a QUERY: the program is asking what the clipboard holds. tmuxtogo
 // answers nothing (see the note in pkg/tmux/settings.go about the trust here being
 // one-directional), so it decodes to null and is stripped from the output like any
 // other control sequence rather than being drawn.

@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// TestSetGlobalOptionRoundTrip verifies the @wt_state persistence path end to end:
+// TestSetGlobalOptionRoundTrip verifies the @ttg_state persistence path end to end:
 // SetGlobalOption writes the shared UI-state blob into the tmux global option, and
 // RefreshLayout reads it back into Layout.State. It also checks the two guards:
 // a non-JSON value is dropped (omitted), and clearing round-trips to nil.
@@ -20,23 +20,23 @@ func TestSetGlobalOptionRoundTrip(t *testing.T) {
 		t.Skip("tmux not installed")
 	}
 	socket := filepath.Join(t.TempDir(), "wt.sock")
-	c, err := NewController("wtst", socket, false, "")
+	c, err := NewController("ttgst", socket, false, "")
 	if err != nil {
 		t.Fatalf("NewController: %v", err)
 	}
 	// A detached session gives the server (and one window) for RefreshLayout to read.
-	if _, err := c.runTmux("new-session", "-d", "-s", "wtst"); err != nil {
+	if _, err := c.runTmux("new-session", "-d", "-s", "ttgst"); err != nil {
 		t.Fatalf("new-session: %v", err)
 	}
 	defer c.runTmux("kill-server")
 
 	blob := `{"v":1,"rev":7,"sidebar":{"pinned":true}}`
-	if err := c.SetGlobalOption("@wt_state", blob); err != nil {
+	if err := c.SetGlobalOption("@ttg_state", blob); err != nil {
 		t.Fatalf("SetGlobalOption: %v", err)
 	}
 
 	// Direct read (the exact command RefreshLayout uses).
-	if out, err := c.runTmux("show-options", "-gqv", "@wt_state"); err != nil {
+	if out, err := c.runTmux("show-options", "-gqv", "@ttg_state"); err != nil {
 		t.Fatalf("show-options: %v", err)
 	} else if got := strings.TrimSpace(out); got != blob {
 		t.Errorf("show-options round-trip: got %q want %q", got, blob)
@@ -51,19 +51,19 @@ func TestSetGlobalOptionRoundTrip(t *testing.T) {
 	}
 
 	// A non-JSON value must be IGNORED (omitted), never break the layout marshal.
-	if err := c.SetGlobalOption("@wt_state", "not-json"); err != nil {
+	if err := c.SetGlobalOption("@ttg_state", "not-json"); err != nil {
 		t.Fatalf("SetGlobalOption(non-json): %v", err)
 	}
 	if err := c.RefreshLayout(); err != nil {
 		t.Fatalf("RefreshLayout(non-json): %v", err)
 	}
 	if s := c.GetLayout().State; s != nil {
-		t.Errorf("non-JSON @wt_state should be omitted, got %q", string(s))
+		t.Errorf("non-JSON @ttg_state should be omitted, got %q", string(s))
 	}
 }
 
 // TestServerIdentity pins the sanitizer behind Layout.ServerStart. Its whole job is
-// to be TOTAL and to fail CLOSED: a client keys its offline @wt_state cache by this
+// to be TOTAL and to fail CLOSED: a client keys its offline @ttg_state cache by this
 // string, so a wrong-but-plausible value is worse than none — every tmux server too
 // old to expand the format would share one identity and go on poisoning each other's
 // cached revs, which is the bug the field exists to remove.
@@ -102,11 +102,11 @@ func TestServerStartInLayout(t *testing.T) {
 	}
 	start := func(t *testing.T) *Controller {
 		socket := filepath.Join(t.TempDir(), "wt.sock")
-		c, err := NewController("wtst", socket, false, "")
+		c, err := NewController("ttgst", socket, false, "")
 		if err != nil {
 			t.Fatalf("NewController: %v", err)
 		}
-		if _, err := c.runTmux("new-session", "-d", "-s", "wtst"); err != nil {
+		if _, err := c.runTmux("new-session", "-d", "-s", "ttgst"); err != nil {
 			t.Fatalf("new-session: %v", err)
 		}
 		t.Cleanup(func() { c.runTmux("kill-server") })
@@ -190,8 +190,8 @@ func profiledLayout(t *testing.T, key, seed string, opts map[string]string) (*La
 }
 
 func TestNoProfileReadsExactlyTheOldCommands(t *testing.T) {
-	l, r := profiledLayout(t, "", "", map[string]string{"@wt_state": `{"v":1}`})
-	want := []string{"show-options", "-gqv", "@wt_state", ";",
+	l, r := profiledLayout(t, "", "", map[string]string{"@ttg_state": `{"v":1}`})
+	want := []string{"show-options", "-gqv", "@ttg_state", ";",
 		"display-message", "-p", layoutSplit, ";",
 		"show-options", "-gqv", CommonStateOption, ";",
 		"display-message", "-p", layoutSplit, ";",
@@ -209,9 +209,9 @@ func TestNoProfileReadsExactlyTheOldCommands(t *testing.T) {
 
 func TestProfileOwnOptionWins(t *testing.T) {
 	l, r := profiledLayout(t, "iphone-default", "desktop-default", map[string]string{
-		"@wt_state_iphone-default":  `{"own":1}`,
-		"@wt_state_desktop-default": `{"seed":1}`,
-		"@wt_state":                 `{"old":1}`,
+		"@ttg_state_iphone-default":  `{"own":1}`,
+		"@ttg_state_desktop-default": `{"seed":1}`,
+		"@ttg_state":                 `{"old":1}`,
 	})
 	if string(l.State) != `{"own":1}` || l.StateFrom != "" {
 		t.Errorf("state = %q from %q, want own and no stateFrom", l.State, l.StateFrom)
@@ -226,24 +226,24 @@ func TestProfileOwnOptionWins(t *testing.T) {
 
 func TestProfileUnsetFallsBackToTheSeed(t *testing.T) {
 	l, _ := profiledLayout(t, "iphone-default", "desktop-work", map[string]string{
-		"@wt_state_desktop-work": `{"seed":1}`,
-		"@wt_state":              `{"old":1}`,
+		"@ttg_state_desktop-work": `{"seed":1}`,
+		"@ttg_state":              `{"old":1}`,
 	})
-	if string(l.State) != `{"seed":1}` || l.StateFrom != "@wt_state_desktop-work" {
+	if string(l.State) != `{"seed":1}` || l.StateFrom != "@ttg_state_desktop-work" {
 		t.Errorf("state = %q from %q", l.State, l.StateFrom)
 	}
 }
 
-func TestProfileUnsetAndSeedUnsetFallsBackToWtState(t *testing.T) {
+func TestProfileUnsetAndSeedUnsetFallsBackToTtgState(t *testing.T) {
 	l, _ := profiledLayout(t, "iphone-default", "desktop-work", map[string]string{
-		"@wt_state": `{"old":1}`,
+		"@ttg_state": `{"old":1}`,
 	})
-	if string(l.State) != `{"old":1}` || l.StateFrom != "@wt_state" {
+	if string(l.State) != `{"old":1}` || l.StateFrom != "@ttg_state" {
 		t.Errorf("state = %q from %q", l.State, l.StateFrom)
 	}
-	// No seed given: straight to @wt_state.
-	l, _ = profiledLayout(t, "iphone-default", "", map[string]string{"@wt_state": `{"old":1}`})
-	if string(l.State) != `{"old":1}` || l.StateFrom != "@wt_state" {
+	// No seed given: straight to @ttg_state.
+	l, _ = profiledLayout(t, "iphone-default", "", map[string]string{"@ttg_state": `{"old":1}`})
+	if string(l.State) != `{"old":1}` || l.StateFrom != "@ttg_state" {
 		t.Errorf("no seed: state = %q from %q", l.State, l.StateFrom)
 	}
 }
@@ -257,25 +257,25 @@ func TestProfileEverythingUnsetHasNoState(t *testing.T) {
 
 func TestProfileOwnInvalidJSONFallsThrough(t *testing.T) {
 	l, _ := profiledLayout(t, "iphone-default", "", map[string]string{
-		"@wt_state_iphone-default": "not-json",
-		"@wt_state":                `{"old":1}`,
+		"@ttg_state_iphone-default": "not-json",
+		"@ttg_state":                `{"old":1}`,
 	})
-	if string(l.State) != `{"old":1}` || l.StateFrom != "@wt_state" {
+	if string(l.State) != `{"old":1}` || l.StateFrom != "@ttg_state" {
 		t.Errorf("state = %q from %q", l.State, l.StateFrom)
 	}
 }
 
 func TestSetStateProfileRules(t *testing.T) {
 	c := newControllerWithRunner("s", false, "", func(...string) (string, error) { return "", nil })
-	if c.StateOption() != "@wt_state" {
+	if c.StateOption() != "@ttg_state" {
 		t.Errorf("default option = %q", c.StateOption())
 	}
 	c.SetStateProfile("", "desktop-default")
-	if c.StateOption() != "@wt_state" || c.seedOption != "" {
+	if c.StateOption() != "@ttg_state" || c.seedOption != "" {
 		t.Errorf("empty key must change nothing: %q seed %q", c.StateOption(), c.seedOption)
 	}
 	c.SetStateProfile("iphone-default", "iphone-default")
-	if c.StateOption() != "@wt_state_iphone-default" || c.seedOption != "" {
+	if c.StateOption() != "@ttg_state_iphone-default" || c.seedOption != "" {
 		t.Errorf("seed equal to key is ignored: %q seed %q", c.StateOption(), c.seedOption)
 	}
 }
@@ -287,18 +287,18 @@ func TestProfileRoundTripOnRealTmux(t *testing.T) {
 		t.Skip("tmux not installed")
 	}
 	socket := filepath.Join(t.TempDir(), "wt.sock")
-	plain, _ := NewController("wtp", socket, false, "")
-	if _, err := plain.runTmux("new-session", "-d", "-s", "wtp"); err != nil {
+	plain, _ := NewController("ttgp", socket, false, "")
+	if _, err := plain.runTmux("new-session", "-d", "-s", "ttgp"); err != nil {
 		t.Fatalf("new-session: %v", err)
 	}
 	defer plain.runTmux("kill-server")
 	mk := func(key, seed string) *Controller {
-		c, _ := NewController("wtp", socket, false, "")
+		c, _ := NewController("ttgp", socket, false, "")
 		c.SetStateProfile(key, seed)
 		return c
 	}
 	old := `{"v":1,"rev":1,"old":true}`
-	if err := plain.SetGlobalOption("@wt_state", old); err != nil {
+	if err := plain.SetGlobalOption("@ttg_state", old); err != nil {
 		t.Fatal(err)
 	}
 	a, b := mk("iphone-default", "desktop-default"), mk("desktop-work", "")
@@ -313,7 +313,7 @@ func TestProfileRoundTripOnRealTmux(t *testing.T) {
 	if got := string(a.GetLayout().State); got != `{"v":1,"rev":2,"a":true}` || a.GetLayout().StateFrom != "" {
 		t.Errorf("a = %q from %q", got, a.GetLayout().StateFrom)
 	}
-	if got := string(b.GetLayout().State); got != old || b.GetLayout().StateFrom != "@wt_state" {
+	if got := string(b.GetLayout().State); got != old || b.GetLayout().StateFrom != "@ttg_state" {
 		t.Errorf("b = %q from %q", got, b.GetLayout().StateFrom)
 	}
 	if got := string(plain.GetLayout().State); got != old {
@@ -321,11 +321,11 @@ func TestProfileRoundTripOnRealTmux(t *testing.T) {
 	}
 }
 
-// ---- common blob: @wt_common_state rides every layout push ----
+// ---- common blob: @ttg_common_state rides every layout push ----
 
 func TestLayoutCommonUnsetSetAndInvalid(t *testing.T) {
 	for _, key := range []string{"", "iphone-default"} {
-		l, _ := profiledLayout(t, key, "", map[string]string{"@wt_state": `{"v":1}`})
+		l, _ := profiledLayout(t, key, "", map[string]string{"@ttg_state": `{"v":1}`})
 		if l.Common != nil {
 			t.Errorf("key %q: unset common = %q, want omitted", key, l.Common)
 		}
@@ -351,12 +351,12 @@ func TestCommonRoundTripOnRealTmux(t *testing.T) {
 		t.Skip("tmux not installed")
 	}
 	socket := filepath.Join(t.TempDir(), "wt.sock")
-	a, _ := NewController("wtc", socket, false, "")
-	if _, err := a.runTmux("new-session", "-d", "-s", "wtc"); err != nil {
+	a, _ := NewController("ttgc", socket, false, "")
+	if _, err := a.runTmux("new-session", "-d", "-s", "ttgc"); err != nil {
 		t.Fatalf("new-session: %v", err)
 	}
 	defer a.runTmux("kill-server")
-	b, _ := NewController("wtc", socket, false, "")
+	b, _ := NewController("ttgc", socket, false, "")
 	b.SetStateProfile("iphone-default", "")
 	blob := `{"v":1,"rev":3,"sessionOrder":["a","b"]}`
 	if err := a.SetGlobalOption(CommonStateOption, blob); err != nil {

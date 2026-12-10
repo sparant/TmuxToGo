@@ -1,4 +1,4 @@
-// The common blob (commonStore, tmux option @wt_common_state): the pure rules for filling
+// The common blob (commonStore, tmux option @ttg_common_state): the pure rules for filling
 // it. Three jobs, all node-tested (test/common-migrate.test.mjs):
 //   migrateCommon   the one-time copy of the two values that used to live in the profile
 //                   blob (the session order and the save directory);

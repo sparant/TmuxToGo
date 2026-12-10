@@ -1,5 +1,5 @@
 name: desktop-foreground-restarts-attempt-not-up
-source: webtmux pkg/launch/supervise_test.go TestForegroundReturnRestartsAnAttemptNotUp (supervisor before the ladder)
+source: tmuxtogo pkg/launch/supervise_test.go TestForegroundReturnRestartsAnAttemptNotUp (supervisor before the ladder)
 break: no-cancel
 why: an attempt begun on the connection that died while suspended never comes up; the foreground return must not wait for it
 rungs: listener ssh remote

@@ -1,4 +1,4 @@
-// What the help overlay explains — every piece of webtmux's UI, in sections.
+// What the help overlay explains — every piece of tmuxtogo's UI, in sections.
 //
 // THE COVERAGE RULE: every control in the app is either a top-level callout here or
 // a DETAIL of a section, and a section opens into its details as the pointer comes
@@ -35,7 +35,7 @@ const sb = (sel) => (m) => q(m.sidebar, sel);
 const ex = (sel) => (m) => q(m.expose, sel);
 const shown = (el) => el && !el.classList.contains('collapsed');
 
-const STOPLIGHT = 'green = working · green ring = working in the background · amber = it needs your answer · red = out of work · hollow = no status. Set by the window (tmux @wt_working).';
+const STOPLIGHT = 'green = working · green ring = working in the background · amber = it needs your answer · red = out of work · hollow = no status. Set by the window (tmux @ttg_working).';
 
 // ---- toolbar ----------------------------------------------------------------
 
@@ -47,7 +47,7 @@ const TOOLBAR = [
     find: (m) => [tb('.spin-wrap')(m), tb('.build')(m), tb('.ro-badge')(m), tb('.notice')(m)],
     details: [
       { id: 'status.spin', title: 'Link gear', text: 'Click: connection details and tmux settings (mouse, clipboard, rename hook).', keys: [R('click', 'menu')], find: tb('.spin') },
-      { id: 'status.build', title: 'Build chip', text: 'Which webtmux build this is. Click copies it.', keys: [C('B', 'show / hide')], find: tb('.build'), alt: tb('.spin') },
+      { id: 'status.build', title: 'Build chip', text: 'Which tmuxtogo build this is. Click copies it.', keys: [C('B', 'show / hide')], find: tb('.build'), alt: tb('.spin') },
       { id: 'status.ro', title: 'Read-only', text: 'This server was started without -w: watching works, changing tmux does not.', find: tb('.ro-badge') },
       { id: 'status.notice', title: 'Notice', text: 'Why the last action did nothing. Fades by itself.', find: tb('.notice') },
     ],
@@ -245,7 +245,7 @@ function regionSpots(m) {
       title: 'View header',
       text: 'The window this view shows. Point near it for the controls: ← ↑ ↓ → move the view, keeping every size; ✕ closes it.',
       keys: [R('click', 'move / close')],
-      find: () => r.querySelector('webtmux-region-head'),
+      find: () => r.querySelector('tmuxtogo-region-head'),
     }));
   }
   document.querySelectorAll('#app .divider').forEach((d, i) => spots.push({

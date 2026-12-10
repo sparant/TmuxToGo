@@ -6,11 +6,11 @@
 //
 // WHILE A REGION EXISTS
 //   • The terminals stay out of it: the layout's chrome distances go out as
-//     --wt-host-inset-*, which the body pads by (index.html), so #app — and every
+//     --ttg-host-inset-*, which the body pads by (index.html), so #app — and every
 //     terminal in it — shrinks, xterm refits and tmux is resized. Fixed chrome that
 //     keeps inside those insets (floating sidebar, tools tray, status menu, preview
 //     bar, corner boxes) keeps out of the region and the hinge too.
-//   • #wt-panel-host fills the region (index.html styles it), as the backdrop the one
+//   • #ttg-panel-host fills the region (index.html styles it), as the backdrop the one
 //     panel is drawn on; it leaves the hinge empty.
 //   • The sidebar and Exposé are in their `region` placement for the whole time, so
 //     opening either one by ANY route (its toolbar button, a chord, a command) puts it
@@ -33,15 +33,15 @@
 // THE TOOLBAR IN THE REGION (the profile's `toolbarPlace: 'panel'`): the toolbar row
 // is drawn across the top of the region and the panel fills the rest under it; the
 // terminals get their whole side, with no toolbar row (html[data-wt-toolbar-panel]
-// and --wt-bar-*, index.html; the tools tray and the status menu hang under the row,
-// --wt-tray-*). Without an active region the field does nothing.
+// and --ttg-bar-*, index.html; the tools tray and the status menu hang under the row,
+// --ttg-tray-*). Without an active region the field does nothing.
 // `toolbarPlace: 'span'`, with the region beside the terminals: the same fixed row,
 // across the full width of the inset box (over the hinge), with the terminals, the
 // hinge and the panel all starting under it; the tray and the menu hang under its
 // right end. With the region above or below it is 'terminals'.
 //
 // THE TOOLBAR HIDDEN (the profile's `toolbarHidden`): html[data-wt-toolbar-hidden]
-// takes the toolbar out of the page (index.html) and --wt-toolbar-h is 0, so the
+// takes the toolbar out of the page (index.html) and --ttg-toolbar-h is 0, so the
 // terminals, the panel and every piece of floating chrome have its room; with blocked
 // rectangles the rule runs with no row. Wherever toolbarPlace would put the row.
 //
@@ -109,7 +109,7 @@ export function createPanelHost({ win = globalThis } = {}) {
   const ensureHostEl = () => {
     if (hostEl || !doc?.body) return hostEl;
     hostEl = doc.createElement('div');
-    hostEl.id = 'wt-panel-host';
+    hostEl.id = 'ttg-panel-host';
     doc.body.appendChild(hostEl);
     return hostEl;
   };
@@ -123,7 +123,7 @@ export function createPanelHost({ win = globalThis } = {}) {
     } else {
       root.removeAttribute?.('data-wt-panel-region');
     }
-    // The toolbar row in the region: its variables, and --wt-toolbar-h 0 for the
+    // The toolbar row in the region: its variables, and --ttg-toolbar-h 0 for the
     // terminal side. Removed (back to index.html's defaults) when it is not.
     const tv = toolbarVars(viewport(), layout);
     if (tv) {
@@ -144,21 +144,21 @@ export function createPanelHost({ win = globalThis } = {}) {
       blockedOn = true;
     } else if (blockedOn) {
       for (const k of BLOCKED_VARS) {
-        if (k.startsWith('--wt-host-inset-')) continue;   // layoutVars set those just now
-        if (k === '--wt-toolbar-h' && toolbarOn) continue; // the toolbar row's 0, set just now
+        if (k.startsWith('--ttg-host-inset-')) continue;   // layoutVars set those just now
+        if (k === '--ttg-toolbar-h' && toolbarOn) continue; // the toolbar row's 0, set just now
         root.style.removeProperty?.(k);
       }
       root.removeAttribute?.('data-wt-blocked');
       blockedOn = false;
     }
     // The toolbar hidden: no row anywhere, so nothing hangs under one. Shown again,
-    // --wt-toolbar-h goes back to whoever set it above, or to index.html's 44px.
+    // --ttg-toolbar-h goes back to whoever set it above, or to index.html's 44px.
     if (rowHidden) {
-      root.style.setProperty('--wt-toolbar-h', '0px');
+      root.style.setProperty('--ttg-toolbar-h', '0px');
       root.setAttribute?.('data-wt-toolbar-hidden', '');
       hiddenOn = true;
     } else if (hiddenOn) {
-      if (!toolbarOn && !blocked?.active) root.style.removeProperty?.('--wt-toolbar-h');
+      if (!toolbarOn && !blocked?.active) root.style.removeProperty?.('--ttg-toolbar-h');
       root.removeAttribute?.('data-wt-toolbar-hidden');
       hiddenOn = false;
     }
@@ -313,9 +313,9 @@ export function createPanelHost({ win = globalThis } = {}) {
     win.addEventListener('resize', resized);
     // The visual viewport can follow the window's resize later (FIXES-B in the app, fixb-ui3).
     win.visualViewport?.addEventListener?.('resize', resized);
-    win.addEventListener('webtmux-sidebar-collapsed', onSidebar);
-    win.addEventListener('webtmux-expose-open', onExpose);
-    win.addEventListener('webtmux-preview-wanted', onPreviewWanted);
+    win.addEventListener('tmuxtogo-sidebar-collapsed', onSidebar);
+    win.addEventListener('tmuxtogo-expose-open', onExpose);
+    win.addEventListener('tmuxtogo-preview-wanted', onPreviewWanted);
   }
 
   return {

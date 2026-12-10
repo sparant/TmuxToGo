@@ -20,7 +20,7 @@ function check(name, ok, detail = '') {
 }
 
 const unit = (fn, arg) => page.evaluate(([f, a]) => {
-  const u = window.splitManager?.focusedUnit || window.webtmux;
+  const u = window.splitManager?.focusedUnit || window.tmuxtogo;
   return eval(f)(u, a);
 }, [fn.toString(), arg]);
 const selection = () => unit((u) => u.terminal.getSelection());
@@ -33,7 +33,7 @@ const lines = () => unit((u) => {
 const clip = () => page.evaluate(() => navigator.clipboard.readText());
 const setClip = (s) => page.evaluate((t) => navigator.clipboard.writeText(t), s);
 const bubble = () => page.evaluate(() => {
-  const el = document.querySelector('.wt-touch-bubble');
+  const el = document.querySelector('.ttg-touch-bubble');
   if (!el) return null;
   return { actions: Array.from(el.querySelectorAll('button')).map((b) => b.dataset.action), text: el.textContent };
 });
@@ -51,7 +51,7 @@ async function cellPoint(row, col, at = 0.5) {
   const d = await unit((u, [y, x]) => {
     const t = u.terminal, screen = t.element.querySelector('.xterm-screen');
     const rows = t.element.querySelector('.xterm-rows');
-    if (!rows?.children[y]?.classList.contains('wt-prose-hide')) return null;
+    if (!rows?.children[y]?.classList.contains('ttg-prose-hide')) return null;
     return u.prose.cellBox(y, x, screen.getBoundingClientRect()) || { missing: true };
   }, [row, col]);
   if (d?.missing) throw new Error(`prose row ${row}: no drawn character at col ${col}`);
@@ -137,7 +137,7 @@ async function main() {
   let b = await bubble();
   check('with a selection the bubble offers Copy, Copy and Paste, Mark (no Paste)', !!b && b.actions.join() === 'copy,copypaste,mark' && /Copy and Paste/.test(b.text), JSON.stringify(b));
   check('a hold that never moved did not enter copy mode', (await inCopy()) === false);
-  await tapSelector('.wt-touch-bubble button[data-action=copy]');
+  await tapSelector('.ttg-touch-bubble button[data-action=copy]');
   check('Copy puts the selection on the clipboard', (await clip()) === 'HELLO-WORLD-123', JSON.stringify(await clip()));
   check('…and clears the selection', !(await selection()));
   await sleep(1000);
@@ -149,7 +149,7 @@ async function main() {
   await longPress(await cellPoint(rowOf(ls, 'HELLO-WORLD-123'), 4));
   check('a selection is made again for Copy and Paste', (await selection()) === 'HELLO-WORLD-123', JSON.stringify(await selection()));
   await setClip('stale-clipboard');
-  await tapSelector('.wt-touch-bubble button[data-action=copypaste]');
+  await tapSelector('.ttg-touch-bubble button[data-action=copypaste]');
   await sleep(1000);
   check('Copy and Paste puts the selection on the clipboard', (await clip()) === 'HELLO-WORLD-123', JSON.stringify(await clip()));
   check('…and in the copy buffers', await page.evaluate(async () => (await import('./js/copy-buffer-store.js')).copyBuffers.entries.some((e) => e.text === 'HELLO-WORLD-123')));
@@ -177,7 +177,7 @@ async function main() {
   await sleep(450);
   check('dragging after the hold selects the span', (await selection()) === 'alpha beta', JSON.stringify(await selection()));
   check('…with the pane frozen in copy mode while dragging', midCopy === true);
-  await tapSelector('.wt-touch-bubble button[data-action=copy]');
+  await tapSelector('.ttg-touch-bubble button[data-action=copy]');
   check('Copy copies the dragged span', (await clip()) === 'alpha beta', JSON.stringify(await clip()));
   await sleep(500);
   check('…and leaves copy mode', (await inCopy()) === false);
@@ -198,7 +198,7 @@ async function main() {
   await longPress(await cellPoint(blankRow, 20));
   b = await bubble();
   check('with nothing selected the bubble offers only Paste', !!b && b.actions.join() === 'paste', JSON.stringify(b));
-  await tapSelector('.wt-touch-bubble button[data-action=paste]');
+  await tapSelector('.ttg-touch-bubble button[data-action=paste]');
   await sleep(800);
   check("the bubble's Paste types the clipboard at the prompt", (await promptLine()).includes('echo PASTED-ONE'), JSON.stringify(await promptLine()));
   await clearPrompt();
@@ -217,27 +217,27 @@ async function main() {
   await clearPrompt();
 
   // 4. Bottom bar Paste.
-  await page.evaluate(() => { localStorage.setItem('webtmux-bottom-bar', '1'); window.dispatchEvent(new CustomEvent('webtmux-bottom-bar', { detail: { on: true } })); });
+  await page.evaluate(() => { localStorage.setItem('tmuxtogo-bottom-bar', '1'); window.dispatchEvent(new CustomEvent('tmuxtogo-bottom-bar', { detail: { on: true } })); });
   await sleep(800);
   await setClip('echo FROM-BOTTOM-BAR');
-  await tapSelector('webtmux-mobile-controls button.paste-btn');
+  await tapSelector('tmuxtogo-mobile-controls button.paste-btn');
   await sleep(800);
   check("the bottom bar's Paste types the clipboard", (await promptLine()).includes('echo FROM-BOTTOM-BAR'), JSON.stringify(await promptLine()));
   await clearPrompt();
 
   // …and the paste box when the clipboard cannot be read.
   await page.evaluate(() => { navigator.clipboard.read = () => Promise.reject(new Error('denied')); navigator.clipboard.readText = () => Promise.reject(new Error('denied')); });  // read() first (image-paste.js), then readText()
-  await tapSelector('webtmux-mobile-controls button.paste-btn');
+  await tapSelector('tmuxtogo-mobile-controls button.paste-btn');
   await sleep(400);
-  check('a refused read opens the paste box', await page.locator('.wt-paste-box').count() === 1);
+  check('a refused read opens the paste box', await page.locator('.ttg-paste-box').count() === 1);
   await page.evaluate(() => {
-    const ta = document.querySelector('.wt-paste-box textarea');
+    const ta = document.querySelector('.ttg-paste-box textarea');
     const dt = new DataTransfer(); dt.setData('text/plain', 'echo VIA-PASTE-BOX');
     ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
   });
   await sleep(800);
   check('pasting into the box types it at the prompt and closes the box',
-    (await promptLine()).includes('echo VIA-PASTE-BOX') && await page.locator('.wt-paste-box').count() === 0,
+    (await promptLine()).includes('echo VIA-PASTE-BOX') && await page.locator('.ttg-paste-box').count() === 0,
     JSON.stringify(await promptLine()));
   await page.evaluate(() => { delete navigator.clipboard.readText; });
   await clearPrompt();
@@ -254,7 +254,7 @@ async function main() {
   b = await bubble();
   check('a refused terminal copy shows a tap-to-copy prompt', !!b && b.actions.join() === 'retry', JSON.stringify(b));
   await page.evaluate(() => { navigator.clipboard.writeText = window.__realWrite; document.execCommand = window.__realExec; });
-  await tapSelector('.wt-touch-bubble button[data-action=retry]');
+  await tapSelector('.ttg-touch-bubble button[data-action=retry]');
   await sleep(400);
   check('tapping it puts the copy on the clipboard', (await clip()) === 'FROM-TMUX-YANK', JSON.stringify(await clip()));
 

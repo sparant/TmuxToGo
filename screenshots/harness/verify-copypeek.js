@@ -47,7 +47,7 @@ const el = (tag) => (fn, arg) => page.evaluate(([t, f, a]) => {
   return eval(f)(node, node.shadowRoot, a);
 }, [tag, fn.toString(), arg]);
 
-const copyPanel = el('webtmux-sidebar');
+const copyPanel = el('tmuxtogo-sidebar');
 const tmux = (...args) => execFileSync('tmux', ['-S', SOCK, ...args], { encoding: 'utf8' });
 
 // The panel's live state, as the peek machinery sees it.
@@ -63,7 +63,7 @@ const state = () => copyPanel((n) => ({
 // Where the keyboard actually is, piercing shadow roots — "took focus" is only
 // answerable this way, because the panel's focusable div is inside one.
 const focusInfo = () => page.evaluate(() => {
-  const panel = document.querySelector('webtmux-sidebar');
+  const panel = document.querySelector('tmuxtogo-sidebar');
   let a = document.activeElement;
   let inPanel = false;
   while (a) {
@@ -136,7 +136,7 @@ async function main() {
   await sleep(4500);
 
   // The sidebar starts open; shut it, as the peek is about a shut panel.
-  await page.evaluate(() => { document.querySelector('webtmux-sidebar').collapsed = true; });
+  await page.evaluate(() => { document.querySelector('tmuxtogo-sidebar').collapsed = true; });
   await sleep(500);
   check('setup: the sidebar is shut', (await state()).collapsed === true);
 
@@ -168,8 +168,8 @@ async function main() {
 
   // ---- 4. it does not persist as open ----------------------------------------
   const persisted = await page.evaluate(() => {
-    const id = sessionStorage.getItem('webtmux-client-id');
-    const blob = JSON.parse(sessionStorage.getItem('webtmux-client:' + id) || '{}');
+    const id = sessionStorage.getItem('tmuxtogo-client-id');
+    const blob = JSON.parse(sessionStorage.getItem('tmuxtogo-client:' + id) || '{}');
     return blob.sidebar || {};
   });
   check('a peek is not persisted as "open"', persisted.collapsed !== false, JSON.stringify(persisted));
@@ -282,7 +282,7 @@ async function main() {
   s = await state();
   check('a second copy re-arms the countdown instead of letting the first close it',
     s.collapsed === false && s.peeking === true, JSON.stringify(s));
-  const panels = await page.evaluate(() => document.querySelectorAll('webtmux-sidebar, webtmux-copy-sidebar').length);
+  const panels = await page.evaluate(() => document.querySelectorAll('tmuxtogo-sidebar, tmuxtogo-copy-sidebar').length);
   check('and there is still exactly one panel', panels === 1, `${panels} found`);
   await sleep(AFTER_PEEK);
   check('which then closes as usual', (await state()).collapsed === true);

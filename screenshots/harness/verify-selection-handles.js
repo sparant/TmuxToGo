@@ -27,7 +27,7 @@ function check(name, ok, detail = '') {
 }
 let page;
 const unit = (fn, arg) => page.evaluate(([f, a]) => {
-  const u = window.splitManager?.focusedUnit || window.webtmux;
+  const u = window.splitManager?.focusedUnit || window.tmuxtogo;
   return eval(f)(u, a);
 }, [fn.toString(), arg]);
 const selection = () => unit((u) => u.terminal.getSelection());
@@ -38,7 +38,7 @@ const lines = () => unit((u) => {
 });
 const handles = () => page.evaluate(() => {
   const out = {};
-  for (const el of document.querySelectorAll('.wt-sel-handle')) {
+  for (const el of document.querySelectorAll('.ttg-sel-handle')) {
     if (getComputedStyle(el).display === 'none') continue;
     const r = el.getBoundingClientRect();
     const cs = getComputedStyle(el), b = getComputedStyle(el, '::before'), a = getComputedStyle(el, '::after');
@@ -49,7 +49,7 @@ const handles = () => page.evaluate(() => {
   }
   return out;
 });
-const bubble = () => page.evaluate(() => !!document.querySelector('.wt-touch-bubble'));
+const bubble = () => page.evaluate(() => !!document.querySelector('.ttg-touch-bubble'));
 const geom = async () => {
   const box = await page.locator('.xterm-screen').first().boundingBox();
   const { rows, cols } = await unit((u) => ({ rows: u.terminal.rows, cols: u.terminal.cols }));
@@ -70,7 +70,7 @@ async function selectWord(row, col) {
 // Touch drag on a page element with in-page events (works in both engines).
 async function touchDrag(which, dxCells, cw) {
   return page.evaluate(async ([which, dx]) => {
-    const g = document.querySelector(`.wt-sel-handle[data-which="${which}"]`);
+    const g = document.querySelector(`.ttg-sel-handle[data-which="${which}"]`);
     const b = g.getBoundingClientRect();
     const from = { x: b.left + b.width / 2, y: b.top + b.height / 2 };
     const to = { x: from.x + dx, y: from.y };
@@ -90,7 +90,7 @@ async function touchDrag(which, dxCells, cw) {
   }, [which, dxCells * cw]);
 }
 async function mouseDrag(h, which, dxCells, cw) {
-  const g = await page.evaluate((w) => { const r = document.querySelector(`.wt-sel-handle[data-which="${w}"]`).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, which);
+  const g = await page.evaluate((w) => { const r = document.querySelector(`.ttg-sel-handle[data-which="${w}"]`).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, which);
   await page.mouse.move(g.x, g.y);
   await page.mouse.down();
   for (let i = 1; i <= 10; i++) { await page.mouse.move(g.x + dxCells * cw * i / 10, g.y); await sleep(20); }
@@ -101,8 +101,8 @@ async function mouseDrag(h, which, dxCells, cw) {
 // HOSTED=1: the page as the iPhone app runs it — a native host with hostControls and
 // hostInput in its init profile, touch on.
 const fakeHost = () => {
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: () => {} } } };
-  window.__webtmuxHostInit = { v: 2, profile: { hostControls: ['status', 'tools', 'mode', 'sidebar', 'expose', 'pinned'], hostInput: true } };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: () => {} } } };
+  window.__tmuxToGoHostInit = { v: 2, profile: { hostControls: ['status', 'tools', 'mode', 'sidebar', 'expose', 'pinned'], hostInput: true } };
 };
 async function session(touch, hosted = false) {
   const browser = await pw[ENGINE].launch();
@@ -216,21 +216,21 @@ async function main() {
   check('touch: dragging the end handle 5 cells right grows the selection by 5', sel.length === 15 && sel === ls[trow].slice(tcol, tcol + 15), JSON.stringify(sel));
   await sleep(400);
   check('touch: the bubble is back after the drag', await bubble());
-  const hb = await page.evaluate(() => { const b = document.querySelector('.wt-touch-bubble')?.getBoundingClientRect(); return b && { top: b.top, bottom: b.bottom }; });
+  const hb = await page.evaluate(() => { const b = document.querySelector('.ttg-touch-bubble')?.getBoundingClientRect(); return b && { top: b.top, bottom: b.bottom }; });
   h = await handles();
   check('touch: the bubble sits above the selection, not over a handle', !!hb && hb.bottom <= h.start.y + h.start.h, JSON.stringify([hb, h.start.y]));
   await touchDrag('start', 4, tg.cw);
   sel = await selection();
   check('touch: dragging the start handle 4 cells right shrinks it', sel.length === 11 && sel === ls[trow].slice(tcol + 4, tcol + 15), JSON.stringify(sel));
   await sleep(400);
-  await page.locator('.wt-touch-bubble button[data-action=copy]').first().click().catch(() => {});
+  await page.locator('.ttg-touch-bubble button[data-action=copy]').first().click().catch(() => {});
   await sleep(600);
   check('touch: Copy clears the selection and the handles', !(await selection()) && Object.keys(await handles()).length === 0);
   await browser.close();
 
   // ---------- hosted touch (the iPhone app: hostControls + hostInput) ----------
   browser = await session(true, true);
-  await page.evaluate(() => window.webtmux?.terminal?.write?.(''));
+  await page.evaluate(() => window.tmuxtogo?.terminal?.write?.(''));
   ls = await lines();
   const hrow = rowOf(ls, 'alpha-one');
   check('hosted: marker line on screen', hrow >= 0, JSON.stringify(ls.slice(0, 3)));

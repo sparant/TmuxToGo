@@ -1,4 +1,4 @@
-// Find keeps the terminal's size (feature findKeepsSize; webtmux-ios worklist item 245).
+// Find keeps the terminal's size (feature findKeepsSize; tmuxtogo-ios worklist item 245).
 //
 // While the host's find is open the host sends the profile with `findKeepsSize: true`. The
 // terminals then keep the layout they had before the flag (panel-host.js keeps it, as for
@@ -99,12 +99,12 @@ export function createFindKeep({ win = globalThis } = {}) {
     if (!root?.style) return;
     if (on) {
       root.setAttribute?.('data-wt-find-keep', '');
-      root.style.setProperty('--wt-find-pan-x', `${Math.round(pan.x * 100) / 100}px`);
-      root.style.setProperty('--wt-find-pan-y', `${Math.round(pan.y * 100) / 100}px`);
+      root.style.setProperty('--ttg-find-pan-x', `${Math.round(pan.x * 100) / 100}px`);
+      root.style.setProperty('--ttg-find-pan-y', `${Math.round(pan.y * 100) / 100}px`);
     } else {
       root.removeAttribute?.('data-wt-find-keep');
-      root.style.removeProperty?.('--wt-find-pan-x');
-      root.style.removeProperty?.('--wt-find-pan-y');
+      root.style.removeProperty?.('--ttg-find-pan-x');
+      root.style.removeProperty?.('--ttg-find-pan-y');
     }
   };
   const setPan = (p) => {

@@ -17,8 +17,8 @@ export function installLauncher({ manager, win = window, hosted = false } = {}) 
   let bridge = null;
   const link = createLauncherLink({
     WebSocketCtor: function LauncherSocket(u) { return new win.WebSocket(u); },
-    url: () => launcherUrl(win.location, win.webtmux_launch_token),
-    canProbe: () => !hosted && !isDriven() && !!win.webtmux_launch_token,
+    url: () => launcherUrl(win.location, win.tmuxtogo_launch_token),
+    canProbe: () => !hosted && !isDriven() && !!win.tmuxtogo_launch_token,
     onOwner: (o) => {
       setLauncherOwned(o === OWNER_LAUNCHER);
       manager._launcherOwner?.(o);

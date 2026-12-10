@@ -11,7 +11,7 @@
 // well-formed entries. recentsSignature is the only thing standing between a 500ms
 // refresh tick and a write storm on the shared blob — if it ever starts returning a
 // fresh value per call, nothing breaks visibly, the strip just quietly republishes
-// @wt_state twice a second forever. And RecentsPersistence enforces the ordering
+// @ttg_state twice a second forever. And RecentsPersistence enforces the ordering
 // rule whose violation shipped as "recents never restore" while quietly destroying
 // the saved strip (see the block at the bottom of this file).
 import { test } from 'node:test';
@@ -152,7 +152,7 @@ test('the strip survives a full write -> tmux -> reload round trip', async () =>
   await delay(500);
   assert.ok(blob, 'a strip change reaches the wire');
 
-  // Client B boots fresh (empty cache) and receives that blob as @wt_state, exactly
+  // Client B boots fresh (empty cache) and receives that blob as @ttg_state, exactly
   // as SplitManager does via layout.state -> stateStore.load().
   const b = new StateStore();
   b.load(blob);
@@ -276,7 +276,7 @@ test('the full boot order restores the strip end to end', async () => {
   const b = new StateStore();
   const pb = new RecentsPersistence(b);
   pb.persist([]);                       // the constructor's premature write
-  b.load(wire);                         // the first layout push carries @wt_state
+  b.load(wire);                         // the first layout push carries @ttg_state
   const restored = pb.restore();
 
   assert.deepEqual(restored.map((e) => [e.id, e.name]), [['@1', '@1'], ['@2', 'editors']],

@@ -1,6 +1,6 @@
 // Client-OS helpers for keybinding labels.
 //
-// The webtmux SERVER runs on Linux, but the page is viewed in a browser that may
+// The tmuxtogo SERVER runs on Linux, but the page is viewed in a browser that may
 // be on a Mac, Windows, or Linux machine (typically tunnelled/port-forwarded). The
 // modifier NAMES a user sees in tooltips and the shortcuts overlay must match the
 // keyboard in front of them — a Mac calls the global chord "Control+Option" (⌃⌥),

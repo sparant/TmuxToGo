@@ -3,7 +3,7 @@
 The tests list what they skipped in `doc-shots-report.txt` beside the shots. Known limits:
 
 - Stoplight colours, durations, flashing alerts (duo-stoplights-closed, duo-alerts-closed): no control-helper endpoint gives windows states.
-- Realistic window names, several sessions: the rig seeds wtrec-NN, wtpin-NN, wN windows in one session `main`.
+- Realistic window names, several sessions: the rig seeds ttgrec-NN, ttgpin-NN, wN windows in one session `main`.
 - Hover preview (duo-preview-propped): no pointer on the simulator.
 - Split views across the fold (duo-split-flat-landscape, duo-splitchooser-flat-landscape): need the system's Split View with two app windows.
 - Work Queue content (duo-workqueue-*): taken only if the page has the feature; no queue items are seeded.

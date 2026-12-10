@@ -16,8 +16,8 @@ fs.mkdirSync(OUT, { recursive: true });
 const Z = { top: 0, right: 0, bottom: 0, left: 0 };
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
 const watch = () => {
   window.__classes = new Set();
@@ -40,7 +40,7 @@ const SCEN = [
   const classes = new Set();
   for (const s of SCEN) {
     const ctx = await browser.newContext({ httpCredentials: { username: 'wt', password: 'wt' }, viewport: s.vp, deviceScaleFactor: 1, isMobile: s.hosted, hasTouch: s.hosted, reducedMotion: 'reduce' });
-    await ctx.addInitScript((light) => { localStorage.setItem('webtmux-appearance', light ? 'light' : 'dark'); if (light) localStorage.setItem('webtmux-theme-light', 'linen'); }, s.light);
+    await ctx.addInitScript((light) => { localStorage.setItem('tmuxtogo-appearance', light ? 'light' : 'dark'); if (light) localStorage.setItem('tmuxtogo-theme-light', 'linen'); }, s.light);
     if (s.hosted) await ctx.addInitScript(fakeHost, { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], insets: Z, hostInput: true, toolbarPlace: 'panel', panelRegion: { x: 0, y: 440, width: 390, height: 404 } });
     await ctx.addInitScript(watch);
     const page = await ctx.newPage();

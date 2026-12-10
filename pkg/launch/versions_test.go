@@ -19,16 +19,16 @@ func TestParseBuildID(t *testing.T) {
 		want buildID
 	}{
 		// v0.4.0 on: three lines, joined by the probe.
-		{"webtmux version v0.4.0 commit 1a2b3c4 built 2026-10-21_08:44:00 ",
+		{"tmuxtogo version v0.4.0 commit 1a2b3c4 built 2026-10-21_08:44:00 ",
 			buildID{"v0.4.0", "1a2b3c4", time.Date(2026, 10, 21, 8, 44, 0, 0, time.UTC)}},
 		// A container's build: no tag, but the commit the build chip shows.
-		{"webtmux version local commit c4a9ae0 built 2026-10-21_07:00:00",
+		{"tmuxtogo version local commit c4a9ae0 built 2026-10-21_07:00:00",
 			buildID{"local", "c4a9ae0", time.Date(2026, 10, 21, 7, 0, 0, 0, time.UTC)}},
 		// Before v0.4.0: the version line only.
-		{"webtmux version v0.2.0", buildID{Version: "v0.2.0"}},
+		{"tmuxtogo version v0.2.0", buildID{Version: "v0.2.0"}},
 		// git describe past a tag carries its commit.
-		{"webtmux version v0.3.0-16-gc4a9ae0", buildID{Version: "v0.3.0-16-gc4a9ae0", Commit: "c4a9ae0"}},
-		{"webtmux version v0.3.0-16-gc4a9ae0-dirty commit dev", buildID{Version: "v0.3.0-16-gc4a9ae0-dirty", Commit: "c4a9ae0"}},
+		{"tmuxtogo version v0.3.0-16-gc4a9ae0", buildID{Version: "v0.3.0-16-gc4a9ae0", Commit: "c4a9ae0"}},
+		{"tmuxtogo version v0.3.0-16-gc4a9ae0-dirty commit dev", buildID{Version: "v0.3.0-16-gc4a9ae0-dirty", Commit: "c4a9ae0"}},
 		{"", buildID{}},
 	}
 	for _, c := range cases {
@@ -120,15 +120,15 @@ func TestNewerTag(t *testing.T) {
 }
 
 // withGlobals sets the build stamps a release launcher carries, for one test.
-func withGlobals(t *testing.T, version, webtmuxVersion, webtmuxCommit string) {
+func withGlobals(t *testing.T, version, tmuxToGoVersion, tmuxToGoCommit string) {
 	t.Helper()
-	saved := []string{Version, RepoOwner, RepoName, DefaultWebtmuxVersion, DefaultWebtmuxCommit, DefaultSource}
+	saved := []string{Version, RepoOwner, RepoName, DefaultTmuxToGoVersion, DefaultTmuxToGoCommit, DefaultSource}
 	t.Cleanup(func() {
-		Version, RepoOwner, RepoName, DefaultWebtmuxVersion, DefaultWebtmuxCommit, DefaultSource =
+		Version, RepoOwner, RepoName, DefaultTmuxToGoVersion, DefaultTmuxToGoCommit, DefaultSource =
 			saved[0], saved[1], saved[2], saved[3], saved[4], saved[5]
 	})
-	Version, RepoOwner, RepoName = version, "you", "webtmux"
-	DefaultWebtmuxVersion, DefaultWebtmuxCommit, DefaultSource = webtmuxVersion, webtmuxCommit, ""
+	Version, RepoOwner, RepoName = version, "you", "tmuxtogo"
+	DefaultTmuxToGoVersion, DefaultTmuxToGoCommit, DefaultSource = tmuxToGoVersion, tmuxToGoCommit, ""
 }
 
 // fakeGitHub serves the two API calls the launcher makes and counts them.
@@ -139,10 +139,10 @@ func fakeGitHub(t *testing.T, latest string, published map[string]string) *atomi
 		calls.Add(1)
 		tag := ""
 		switch {
-		case r.URL.Path == "/repos/you/webtmux/releases/latest":
+		case r.URL.Path == "/repos/you/tmuxtogo/releases/latest":
 			tag = latest
-		case strings.HasPrefix(r.URL.Path, "/repos/you/webtmux/releases/tags/"):
-			tag = strings.TrimPrefix(r.URL.Path, "/repos/you/webtmux/releases/tags/")
+		case strings.HasPrefix(r.URL.Path, "/repos/you/tmuxtogo/releases/tags/"):
+			tag = strings.TrimPrefix(r.URL.Path, "/repos/you/tmuxtogo/releases/tags/")
 		}
 		when, ok := published[tag]
 		if !ok {
@@ -165,8 +165,8 @@ func TestUpdateCheckRecommendsANewerRelease(t *testing.T) {
 	env := func(string) string { return "" }
 
 	got := strings.Join(startUpdateCheck(context.Background(), &Options{}, Env{Getenv: env, CacheDir: cache})(), "\n")
-	if !strings.Contains(got, "update available: webtmux v0.4.0 (released 2026-11-02) — this launcher is v0.3.0") ||
-		!strings.Contains(got, launcherAsset()) || !strings.Contains(got, "https://github.com/you/webtmux/releases/latest") {
+	if !strings.Contains(got, "update available: tmuxtogo v0.4.0 (released 2026-11-02) — this launcher is v0.3.0") ||
+		!strings.Contains(got, launcherAsset()) || !strings.Contains(got, "https://github.com/you/tmuxtogo/releases/latest") {
 		t.Fatalf("update notice:\n%s", got)
 	}
 	// Cached: a second launch asks GitHub nothing.
@@ -222,25 +222,25 @@ func TestUpdateCheckOfflineUsesStaleCache(t *testing.T) {
 	}
 }
 
-// compareRunningBuild: silence when the running webtmux is the launcher's own
+// compareRunningBuild: silence when the running tmuxtogo is the launcher's own
 // build, a note naming both — the running one with a date — when it is not.
 func TestCompareRunningBuild(t *testing.T) {
 	withGlobals(t, "v0.3.0", "v0.3.0", "e0e21e3")
 	fakeGitHub(t, "v0.3.0", map[string]string{"v0.2.0": "2026-09-30T12:00:00Z"})
 	home := t.TempDir()
-	env := Env{CacheDir: filepath.Join(home, ".cache", "webtmux-launch"), Getenv: os.Getenv}
+	env := Env{CacheDir: filepath.Join(home, ".cache", "tmuxtogo-launch"), Getenv: os.Getenv}
 	t.Setenv(sourceEnv, "")
 	// The release's sums, as cached by an earlier launch: no network needed.
-	sums := filepath.Join(home, ".cache", "webtmux-launch", "v0.3.0")
+	sums := filepath.Join(home, ".cache", "tmuxtogo-launch", "v0.3.0")
 	if err := os.MkdirAll(sums, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	digest := strings.Repeat("ab", 32)
-	if err := os.WriteFile(filepath.Join(sums, "SHA256SUMS"), []byte(digest+"  webtmux-linux-amd64\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(sums, "SHA256SUMS"), []byte(digest+"  tmuxtogo-linux-amd64\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	p := &probe{Platform: "linux-amd64"}
-	o := &Options{webtmuxVersion: "v0.3.0", platformHint: "linux-amd64"}
+	o := &Options{tmuxToGoVersion: "v0.3.0", platformHint: "linux-amd64"}
 	built := time.Date(2026, 10, 21, 7, 0, 0, 0, time.UTC)
 	file := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 
@@ -253,11 +253,11 @@ func TestCompareRunningBuild(t *testing.T) {
 		{"the release, by version", instance{ExeSHA: "other", Build: buildID{Version: "v0.3.0", Commit: "e0e21e3"}}, ""},
 		{"a container's build of the release commit", instance{Containerized: true, Build: buildID{"local", "e0e21e3", built}}, ""},
 		{"a container's newer build", instance{Containerized: true, Build: buildID{"local", "c4a9ae0", built}},
-			"wanted webtmux v0.3.0, but build c4a9ae0, built 2026-10-21 is running on box\n      connecting to it as is — it runs inside a container, so it changes when that container's image does\n      (--fresh starts the launcher's own build alongside it instead)"},
+			"wanted tmuxtogo v0.3.0, but build c4a9ae0, built 2026-10-21 is running on box\n      connecting to it as is — it runs inside a container, so it changes when that container's image does\n      (--fresh starts the launcher's own build alongside it instead)"},
 		{"an older release with no build stamp", instance{ExeMTime: file, Build: buildID{Version: "v0.2.0"}},
-			"wanted webtmux v0.3.0, but v0.2.0, released 2026-09-30 is running on box\n      connecting to it as is\n      (--fresh starts the launcher's own build alongside it instead)"},
+			"wanted tmuxtogo v0.3.0, but v0.2.0, released 2026-09-30 is running on box\n      connecting to it as is\n      (--fresh starts the launcher's own build alongside it instead)"},
 		{"the tag, moved since", instance{Build: buildID{"v0.3.0", "0b8b668", built}},
-			"wanted webtmux v0.3.0 (e0e21e3), but v0.3.0 (0b8b668), built 2026-10-21 is running"},
+			"wanted tmuxtogo v0.3.0 (e0e21e3), but v0.3.0 (0b8b668), built 2026-10-21 is running"},
 		{"unreadable", instance{ExeMTime: file},
 			"but a build whose version could not be read, file dated 2026-10-01 is running"},
 	}
@@ -273,15 +273,15 @@ func TestCompareRunningBuild(t *testing.T) {
 
 	// A local build directory is compared by sha alone, and named by path.
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "webtmux-linux-amd64"), []byte("local bytes"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "tmuxtogo-linux-amd64"), []byte("local bytes"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	local := &Options{webtmuxSource: dir, platformHint: "linux-amd64"}
+	local := &Options{tmuxToGoSource: dir, platformHint: "linux-amd64"}
 	got := strings.Join(compareRunningBuild(context.Background(), local, env, nil, p, &instance{Build: buildID{Version: "v0.3.0"}}, "box"), "\n")
-	if !strings.Contains(got, "wanted the webtmux at "+filepath.Join(dir, "webtmux-linux-amd64")+" (sha ") {
+	if !strings.Contains(got, "wanted the tmuxtogo at "+filepath.Join(dir, "tmuxtogo-linux-amd64")+" (sha ") {
 		t.Errorf("local source note:\n%s", got)
 	}
-	same, _ := sha256File(filepath.Join(dir, "webtmux-linux-amd64"))
+	same, _ := sha256File(filepath.Join(dir, "tmuxtogo-linux-amd64"))
 	if got := compareRunningBuild(context.Background(), local, env, nil, p, &instance{ExeSHA: same}, "box"); got != nil {
 		t.Errorf("the deployed local build itself should say nothing, got %q", got)
 	}

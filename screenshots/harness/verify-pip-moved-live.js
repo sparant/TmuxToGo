@@ -16,13 +16,13 @@ let fails = 0;
   await page.waitForFunction(() => window.splitManager?.focusedUnit?.layout, null, { timeout: 15000 });
   await sleep(2000);
   await page.evaluate(() => {
-    const pip = document.querySelector('webtmux-pip');
+    const pip = document.querySelector('tmuxtogo-pip');
     for (const w of [...pip._wins]) pip.removeWindow(w.windowId);
     pip.addWindow('@1', { index: 1, name: 'build', session: 'dev' });
     pip.addWindow('@2', { index: 2, name: 'server', session: 'dev' });
   });
   const tail = () => page.evaluate(() => {
-    const pip = document.querySelector('webtmux-pip');
+    const pip = document.querySelector('tmuxtogo-pip');
     return ['@1', '@2'].map((id) => {
       const b = pip._terms.get(id)?.term?.buffer?.active; let s = '';
       if (b) for (let i = 0; i < b.length; i++) s += b.getLine(i)?.translateToString(true) || '';
@@ -49,7 +49,7 @@ let fails = 0;
   await sleep(1000);
   await watch('after session rename');
   // collapse the sidebar (no 'all' poll), then repeat a move
-  await page.evaluate(() => { const s = document.querySelector('webtmux-sidebar'); if (s) s.collapsed = true; });
+  await page.evaluate(() => { const s = document.querySelector('tmuxtogo-sidebar'); if (s) s.collapsed = true; });
   T('move-window -s dev:2 -t scratch:7');
   await sleep(1000);
   await watch('sidebar collapsed, @2 moved to scratch');

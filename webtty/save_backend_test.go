@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"webtmux/pkg/tmux"
+	"tmuxtogo/pkg/tmux"
 )
 
 // End-to-end backend tests for "save this pane's buffer on the machine tmux runs
@@ -67,8 +67,8 @@ type saveResultFrame struct {
 
 func TestSaveWritesIntoThePaneDirectoryWhenItIsVisible(t *testing.T) {
 	cwd := t.TempDir()
-	t.Setenv("WEBTMUX_PATH_MAP", "")
-	t.Setenv("WEBTMUX_SAVE_DIR", "")
+	t.Setenv("TMUXTOGO_PATH_MAP", "")
+	t.Setenv("TMUXTOGO_SAVE_DIR", "")
 	wt, m, _ := saveHarness(t, cwd)
 
 	if err := wt.handleTmuxMessage(TmuxSavePaneFile, []byte(`{"windowId":"@0","path":"out.txt"}`)); err != nil {
@@ -100,8 +100,8 @@ func TestSaveWritesIntoThePaneDirectoryWhenItIsVisible(t *testing.T) {
 func TestSaveFallsBackAndSaysSoWhenThePaneDirectoryIsInvisible(t *testing.T) {
 	cwd := t.TempDir()
 	saves := filepath.Join(t.TempDir(), "saves")
-	t.Setenv("WEBTMUX_PATH_MAP", cwd+"=/definitely/not/here")
-	t.Setenv("WEBTMUX_SAVE_DIR", saves)
+	t.Setenv("TMUXTOGO_PATH_MAP", cwd+"=/definitely/not/here")
+	t.Setenv("TMUXTOGO_SAVE_DIR", saves)
 	wt, m, _ := saveHarness(t, cwd)
 
 	if err := wt.handleTmuxMessage(TmuxSavePaneFile, []byte(`{"windowId":"@0","path":"out.txt"}`)); err != nil {
@@ -129,9 +129,9 @@ func TestSaveFallsBackAndSaysSoWhenThePaneDirectoryIsInvisible(t *testing.T) {
 // not a bare open(2) error — that error was the whole bug report.
 func TestTypedPathIntoAnInvisibleDirectoryFailsWithAnExplanation(t *testing.T) {
 	cwd := t.TempDir()
-	t.Setenv("WEBTMUX_PATH_MAP", "")
-	t.Setenv("WEBTMUX_SAVE_DIR", t.TempDir())
-	t.Setenv("WEBTMUX_IN_CONTAINER", "1")
+	t.Setenv("TMUXTOGO_PATH_MAP", "")
+	t.Setenv("TMUXTOGO_SAVE_DIR", t.TempDir())
+	t.Setenv("TMUXTOGO_IN_CONTAINER", "1")
 	wt, m, _ := saveHarness(t, cwd)
 
 	if err := wt.handleTmuxMessage(TmuxSavePaneFile, []byte(`{"windowId":"@0","path":"/home/you/Projects/services-13.txt"}`)); err != nil {
@@ -154,14 +154,14 @@ func TestTypedPathIntoAnInvisibleDirectoryFailsWithAnExplanation(t *testing.T) {
 	}
 }
 
-// The whole ask-me-where round trip: webtmux has nothing shared, the browser
+// The whole ask-me-where round trip: tmuxtogo has nothing shared, the browser
 // sends the directory the user named, and the file lands there.
 func TestSaveUsesTheDirectoryTheUserNamed(t *testing.T) {
 	cwd := t.TempDir()
 	mounted := t.TempDir()
-	t.Setenv("WEBTMUX_PATH_MAP", cwd+"=/definitely/not/here") // pane dir invisible
-	t.Setenv("WEBTMUX_SAVE_DIR", "")
-	t.Setenv("WEBTMUX_IN_CONTAINER", "1")
+	t.Setenv("TMUXTOGO_PATH_MAP", cwd+"=/definitely/not/here") // pane dir invisible
+	t.Setenv("TMUXTOGO_SAVE_DIR", "")
+	t.Setenv("TMUXTOGO_IN_CONTAINER", "1")
 	wt, m, _ := saveHarness(t, cwd)
 
 	// Before an answer, the probe says it is blocked — that is what makes the
@@ -204,9 +204,9 @@ func TestSaveUsesTheDirectoryTheUserNamed(t *testing.T) {
 // sessions) must re-open the question, not quietly redirect the file.
 func TestAStaleRememberedDirectoryReopensTheQuestion(t *testing.T) {
 	cwd := t.TempDir()
-	t.Setenv("WEBTMUX_PATH_MAP", cwd+"=/definitely/not/here")
-	t.Setenv("WEBTMUX_SAVE_DIR", "")
-	t.Setenv("WEBTMUX_IN_CONTAINER", "1")
+	t.Setenv("TMUXTOGO_PATH_MAP", cwd+"=/definitely/not/here")
+	t.Setenv("TMUXTOGO_SAVE_DIR", "")
+	t.Setenv("TMUXTOGO_IN_CONTAINER", "1")
 	wt, m, _ := saveHarness(t, cwd)
 
 	if err := wt.handleTmuxMessage(TmuxSaveInfoRequest, []byte(`{"windowId":"@0","dir":"/gone/away"}`)); err != nil {
@@ -225,8 +225,8 @@ func TestAStaleRememberedDirectoryReopensTheQuestion(t *testing.T) {
 // save itself would pick (the hint and the write cannot disagree).
 func TestSaveInfoDescribesTheSameDestinationTheSaveWouldUse(t *testing.T) {
 	cwd := t.TempDir()
-	t.Setenv("WEBTMUX_PATH_MAP", "")
-	t.Setenv("WEBTMUX_SAVE_DIR", "")
+	t.Setenv("TMUXTOGO_PATH_MAP", "")
+	t.Setenv("TMUXTOGO_SAVE_DIR", "")
 	wt, m, _ := saveHarness(t, cwd)
 
 	if err := wt.handleTmuxMessage(TmuxSaveInfoRequest, []byte(`{"windowId":"@0"}`)); err != nil {
@@ -261,8 +261,8 @@ func TestSaveInfoDescribesTheSameDestinationTheSaveWouldUse(t *testing.T) {
 // without a word.
 func TestSaveRefusesToOverwriteUntilAsked(t *testing.T) {
 	cwd := t.TempDir()
-	t.Setenv("WEBTMUX_PATH_MAP", "")
-	t.Setenv("WEBTMUX_SAVE_DIR", "")
+	t.Setenv("TMUXTOGO_PATH_MAP", "")
+	t.Setenv("TMUXTOGO_SAVE_DIR", "")
 	wt, m, _ := saveHarness(t, cwd)
 
 	target := filepath.Join(cwd, "out.txt")
@@ -310,10 +310,10 @@ func TestSaveRefusesToOverwriteUntilAsked(t *testing.T) {
 func TestSaveRefusesAPathOutsideTheAllowedDirectories(t *testing.T) {
 	cwd := t.TempDir()
 	outside := t.TempDir()
-	t.Setenv("WEBTMUX_PATH_MAP", "")
-	t.Setenv("WEBTMUX_SAVE_DIR", "")
-	t.Setenv("WEBTMUX_IN_CONTAINER", "1") // no implicit $HOME/cwd roots
-	t.Setenv("WEBTMUX_HOME", "")
+	t.Setenv("TMUXTOGO_PATH_MAP", "")
+	t.Setenv("TMUXTOGO_SAVE_DIR", "")
+	t.Setenv("TMUXTOGO_IN_CONTAINER", "1") // no implicit $HOME/cwd roots
+	t.Setenv("TMUXTOGO_HOME", "")
 	wt, m, _ := saveHarness(t, cwd)
 
 	req, _ := json.Marshal(map[string]string{

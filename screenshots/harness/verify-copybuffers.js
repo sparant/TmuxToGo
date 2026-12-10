@@ -40,9 +40,9 @@ const el = (tag) => (fn, arg) => page.evaluate(([t, f, a]) => {
   return eval(f)(node, node.shadowRoot, a);
 }, [tag, fn.toString(), arg]);
 
-const winPanel = el('webtmux-sidebar');
+const winPanel = el('tmuxtogo-sidebar');
 const copyPanel = winPanel;
-const toolbar = el('webtmux-toolbar');
+const toolbar = el('tmuxtogo-toolbar');
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
 
 const tmux = (...args) => execFileSync('tmux', ['-S', SOCK, ...args], { encoding: 'utf8' });
@@ -110,7 +110,7 @@ async function main() {
   await sleep(4500);
 
   // ---- 1. the clipboard, its chord, and its resting state ----------------------
-  const gone = await page.evaluate(() => !!document.querySelector('webtmux-copy-sidebar'));
+  const gone = await page.evaluate(() => !!document.querySelector('tmuxtogo-copy-sidebar'));
   check('there is no copy panel of its own any more', gone === false);
   await winPanel((n) => { n.collapsed = true; });
   await sleep(400);
@@ -185,10 +185,10 @@ async function main() {
 
   await copyPanel((n, rr) => { rr.querySelector('.clipboard .recent-h .clear-btn').click(); });
   await sleep(400);
-  const asked = await copyPanel((n, rr) => rr.querySelector('.wt-confirm')?.textContent.trim() || '');
+  const asked = await copyPanel((n, rr) => rr.querySelector('.ttg-confirm')?.textContent.trim() || '');
   check('Clear all asks before destroying anything', /Clear the 1 entry/.test(asked), asked);
   await copyPanel((n, rr) => {
-    [...rr.querySelectorAll('.wt-confirm button')].find((b) => /Clear all/.test(b.textContent))?.click();
+    [...rr.querySelectorAll('.ttg-confirm button')].find((b) => /Clear all/.test(b.textContent))?.click();
   });
   await sleep(400);
   r = await filledRows();

@@ -46,7 +46,7 @@ function check(name, ok, detail = '') {
 
 // Every control lives one shadow root down, so document.querySelector misses it.
 const toolbar = (fn, arg) => page.evaluate(([f, a]) => {
-  const node = document.querySelector('webtmux-toolbar');
+  const node = document.querySelector('tmuxtogo-toolbar');
   return eval(f)(node, node.shadowRoot, a);
 }, [fn.toString(), arg]);
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
@@ -214,10 +214,10 @@ async function main() {
 
   // ---- 5. the server-side file save honors the scope too ---------------------
   // Inside the pane's own directory: server-side saves are allowlisted to the
-  // directories webtmux may write to, and this claim is about the SCOPE, not about
+  // directories tmuxtogo may write to, and this claim is about the SCOPE, not about
   // the path rules (savepath_test.go owns those). Asked of tmux rather than
   // hardcoded — this used to name /tmp/pw, which only worked because the harness
-  // happened to start webtmux there.
+  // happened to start tmuxtogo there.
   const paneDir = tmux('display-message', '-p', '-t', win, '#{pane_current_path}').trim();
   const target = path.join(paneDir, 'scope-save.txt');
   try { fs.unlinkSync(target); } catch (e) { /* first run */ }

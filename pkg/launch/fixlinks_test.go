@@ -240,7 +240,7 @@ func TestScanHead(t *testing.T) {
 	}
 }
 
-// The script's configuration is ports and webtmux's own origins: no token,
+// The script's configuration is ports and tmuxtogo's own origins: no token,
 // ticket or cookie, in it or in what the front adds.
 func TestFixLinksScriptHoldsNoSecret(t *testing.T) {
 	g := newFixRig(t)
@@ -321,7 +321,7 @@ func TestFixLinksSetting(t *testing.T) {
 	}
 }
 
-// Item 354b: the served script answers the page's snapshot request, for webtmux's origins only.
+// Item 354b: the served script answers the page's snapshot request, for tmuxtogo's origins only.
 func TestFixLinksScriptCarriesTheSnapshotAnswer(t *testing.T) {
 	g := newFixRig(t)
 	g.set(true)
@@ -362,7 +362,7 @@ func TestLocationOnlyModeWithFixLinksOff(t *testing.T) {
 	if !strings.Contains(script, `"links":false`) || !strings.Contains(script, `"services":[]`) {
 		t.Fatalf("config must say links:false and name no service: %q", script[len(script)-200:])
 	}
-	for _, want := range []string{"webtmux: 'location'", "'hashchange'", "'popstate'", "pushState"} {
+	for _, want := range []string{"tmuxtogo: 'location'", "'hashchange'", "'popstate'", "pushState"} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("script lacks the location report %q", want)
 		}

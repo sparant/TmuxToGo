@@ -114,7 +114,7 @@ const capsReady = (n) => until(() => mgr((m) => m.exposeItems().filter((e) => e.
     if (!cs) return null;
     // The page's UI font as this browser computes it (item 280: chrome is not monospace).
     const probe = document.body.appendChild(document.createElement('span'));
-    probe.style.fontFamily = 'var(--wt-ui-font)';
+    probe.style.fontFamily = 'var(--ttg-ui-font)';
     const ui = getComputedStyle(probe).fontFamily;
     probe.remove();
     return { w: cs.fontWeight, c: cs.color, f: cs.fontFamily, ui };

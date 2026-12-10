@@ -10,12 +10,12 @@ import (
 )
 
 // Recognition rules come in layers, tried in this order (first match wins), then
-// webtmux's built-in recognition (appkey.go):
+// tmuxtogo's built-in recognition (appkey.go):
 //
 //  1. This server's rules: the person's own, in a file (default
-//     ~/.config/webtmux/settings.json, key "appRules", or $WEBTMUX_SETTINGS_FILE;
+//     ~/.config/tmuxtogo/settings.json, key "appRules", or $TMUXTOGO_SETTINGS_FILE;
 //     machinesettings.go).
-//     The tmux global option @wt_app_rules is only the LIVE COPY of them (a bare
+//     The tmux global option @ttg_app_rules is only the LIVE COPY of them (a bare
 //     JSON array), written whenever the file's rules change and read back only
 //     when there is no file.
 //  2. The app layer: rules the connected app passes in (Controller.SetAppLayerRules),
@@ -27,10 +27,10 @@ import (
 //
 // and since item 232 also holds "applications", from which the rules are derived
 // ("appRules" is then their mirror; applications.go). Any other keys in the file (the app's "sequences", for instance) are kept as
-// they are when webtmux rewrites it.
+// they are when tmuxtogo rewrites it.
 
 // AppRulesOption is the tmux global option holding the live copy of the server rules.
-const AppRulesOption = "@wt_app_rules"
+const AppRulesOption = "@ttg_app_rules"
 
 // RulesFile is the server rules' file path.
 func RulesFile() string { return SettingsFile() }

@@ -34,10 +34,10 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 59
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 async function open(browser, { path = '', host = null } = {}) {
@@ -58,8 +58,8 @@ const view = (p) => p.evaluate(() => {
   };
 });
 const msgs = (p) => p.evaluate(() => window.__hostMsgs || []);
-const notice = (p) => p.evaluate(() => document.querySelector('webtmux-toolbar')?.notice || '');
-const clearNotice = (p) => p.evaluate(() => { const t = document.querySelector('webtmux-toolbar'); if (t) t.notice = ''; });
+const notice = (p) => p.evaluate(() => document.querySelector('tmuxtogo-toolbar')?.notice || '');
+const clearNotice = (p) => p.evaluate(() => { const t = document.querySelector('tmuxtogo-toolbar'); if (t) t.notice = ''; });
 const go = (p, w) => p.evaluate((w) => window.splitManager.goToWindow(w.win, w.session), w);
 const marked = (p) => p.evaluate(() => {
   const m = window.splitManager;

@@ -84,12 +84,12 @@ export class CaptureButton {
     if (this.el && this.el.isConnected) return true;
     const el = document.createElement('button');
     el.type = 'button';
-    el.className = 'wt-capture-button';
+    el.className = 'ttg-capture-button';
     el.title = this.tip;
     el.setAttribute('aria-label', `${CAPTURE_LABEL}. ${this.tip}`);
     Object.assign(el.style, {
       position: 'absolute', zIndex: '8', padding: '6px 14px', border: '1px solid rgba(255,255,255,.28)',
-      borderRadius: '18px', font: '600 14px/1.2 var(--wt-ui-font)',
+      borderRadius: '18px', font: '600 14px/1.2 var(--ttg-ui-font)',
       color: '#fff', background: 'rgba(20,24,32,.62)', boxShadow: '0 2px 8px rgba(0,0,0,.35)',
       pointerEvents: 'auto', touchAction: 'manipulation', whiteSpace: 'nowrap', cursor: 'pointer',
     });
@@ -134,7 +134,7 @@ export class CaptureButton {
     this.el.style.padding = shown.mode === 'icon' ? '6px 10px' : '6px 14px';
     // Overlays floating over the page (the sidebar overlay), in the host's coordinates.
     const hr = this._host().getBoundingClientRect();
-    const covers = [...document.querySelectorAll('webtmux-sidebar.overlay')].map((n) => n.getBoundingClientRect())
+    const covers = [...document.querySelectorAll('tmuxtogo-sidebar.overlay')].map((n) => n.getBoundingClientRect())
       .filter((r) => r.width > 0 && r.height > 0)
       .map((r) => ({ left: r.left - hr.left, top: r.top - hr.top, width: r.width, height: r.height }));
     const p = capturePlace({ left: term.offsetLeft, top: term.offsetTop, width: term.offsetWidth, height: term.offsetHeight },

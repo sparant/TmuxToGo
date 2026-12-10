@@ -1,6 +1,6 @@
 # Host bridge: overview, messages, state and profile
 
-In this reference, **the page** means webtmux's web interface (`resources/`), and **the host** means an app that embeds it in a web view, such as the iPhone app (a `WKWebView`). The page owns all state; the host sends it a profile and commands and draws the state it is sent.
+In this reference, **the page** means tmuxtogo's web interface (`resources/`), and **the host** means an app that embeds it in a web view, such as the iPhone app (a `WKWebView`). The page owns all state; the host sends it a profile and commands and draws the state it is sent.
 
 Pages: [overview, messages, state and profile](host-bridge.md), [layout](host-bridge-layout.md), [settings, applications and services](host-bridge-settings.md), [input](host-bridge-input.md), [views](host-bridge-views.md).
 
@@ -21,7 +21,7 @@ background colour, not the toolbar's blue.
 ## Inert without the host
 
 **Inert without the host.** The bridge starts only when
-`window.webkit.messageHandlers.webtmuxHost` exists and has a `postMessage` function, which
+`window.webkit.messageHandlers.tmuxToGoHost` exists and has a `postMessage` function, which
 only a native host can register. Otherwise nothing is installed, no global is defined and
 the page is exactly as before: no URL, storage key or server option turns it on.
 
@@ -30,9 +30,9 @@ the `hostInput` profile field and the `inputTarget` state field; see *Input*) an
 nothing version 1 defined. This page says `bridge: 2`.
 
 - **App → page, before load:** a user script at document start sets
-  `window.__webtmuxHostInit = { v: 1, profile: {…} }`. Optional: without it the profile is
+  `window.__tmuxToGoHostInit = { v: 1, profile: {…} }`. Optional: without it the profile is
   the default one.
-- **Page → app:** `window.webkit.messageHandlers.webtmuxHost.postMessage(msg)`, three shapes
+- **Page → app:** `window.webkit.messageHandlers.tmuxToGoHost.postMessage(msg)`, three shapes
   of the bridge, and one before it:
   - `loading`, once per page load, as soon as the page's loading screen is on screen —
     long before `hello`, before any of the page's code has loaded (it comes from the
@@ -157,7 +157,7 @@ nothing version 1 defined. This page says `bridge: 2`.
     page control that stands for a settings group the app draws (see *Settings*):
     `{ "type": "openSettings", "group": "expose" }`. Open the native settings on that group.
 - **App → page, after load** (`evaluateJavaScript`), on the frozen global
-  `window.webtmuxHost`:
+  `window.tmuxToGoHost`:
   - `setProfile(p)` replaces the whole profile (fields left out go back to their defaults)
     and returns `true`, or `false` without changing anything if `p` is not an object. It
     never reloads the page.
@@ -213,7 +213,7 @@ overlay; in a panel region they are the panel instead, `panel: "lastUsed"`, and 
 |---|---|---|---|
 | `toolbar` | `full`, `recents` | `full` | `recents`: the toolbar row is the recents strip; the tools always open in the tray under it |
 | `hostControls` | any of `status`, `tools`, `mode`, `sidebar`, `expose`, `pinned` | `[]` | hides those page controls (status gear, ⋯, NORMAL/COPY, sidebar toggle; with feature `viewControls`, the tools tray's Exposé button and its show/hide Pinned toggle, the tools whose `hostControl` names them — the chords and the `tools.expose` / `tools.togglePreview` settings actions stay); one not named stays |
-| `insets` | `{ top, right, bottom, left }` in CSS px | all `0` | the page's chrome keeps inside them (`--wt-host-inset-*`) |
+| `insets` | `{ top, right, bottom, left }` in CSS px | all `0` | the page's chrome keeps inside them (`--ttg-host-inset-*`) |
 | `panelRegion` | `null` or `{ x, y, width, height }` in CSS px | `null` | the terminals keep out of it and one panel fills it (see *Panel region*) |
 | `hinge` | `null` or `{ x, y, width, height }` in CSS px | `null` | with a `panelRegion`: kept empty, the terminals keep out of it too; alone, nothing |
 | `blocked` | array of `{ x, y, width, height }` in CSS px | `[]` | nothing of the page is drawn under them (see *Blocked rectangles*) |
@@ -304,13 +304,13 @@ used as a quick flip*).
 
 **Driven mode and the connection ladder** (feature `ladder`; `ladder-bridge.js`, `link-driven.js`).
 A host that runs the connection ladder (`pkg/launch/ladder`) puts `driven: true` in
-`__webtmuxHostInit`. The page then recovers nothing itself: a closed socket stays closed and
+`__tmuxToGoHostInit`. The page then recovers nothing itself: a closed socket stays closed and
 is reported as `{ type: 'socketClosed', unit, primary }`, its own retry timer, network and wake
 bursts and revive are off, and the `reconnect` command answers `false`. The announce says
-`driven: true` and lists `ladder`. The host asks with `window.webtmuxHost.hello(runId)`,
+`driven: true` and lists `ladder`. The host asks with `window.tmuxToGoHost.hello(runId)`,
 `check(runId, deadlineMs)` and `reconnect(runId, deadlineMs)`; each returns `true` and the page
 posts its answer tagged with the same run id (a newer run of the same kind supersedes the older,
-which never answers): `helloResult { webtmux, bridge, docId, driven, sockets }`, `checkResult
+which never answers): `helloResult { tmuxtogo, bridge, docId, driven, sockets }`, `checkResult
 { ok, sockets: [{ unit, primary, ok, rttMs | reason }] }` (each open socket pings and must be
 answered within the deadline; one not open fails at once as `closed` or `connecting`) and
 `reconnectResult { ok, sockets }` (every socket reopened now; ok when all are open). Keys typed

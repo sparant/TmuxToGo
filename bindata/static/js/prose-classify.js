@@ -1,4 +1,4 @@
-// Prose font (item 278). The standing design is DESIGN-prose-font.md in webtmux-ios (the rules
+// Prose font (item 278). The standing design is DESIGN-prose-font.md in tmuxtogo-ios (the rules
 // below, the cases they cover, the known limits); change it with any behaviour change here.
 // History: plan-prose-font.md there. This file: which characters of a terminal
 // screen are drawn in a proportional font, and where each run of text sits. Pure: no DOM, no

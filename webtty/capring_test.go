@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"webtmux/pkg/tmux"
+	"tmuxtogo/pkg/tmux"
 )
 
 // capRingCtrl records the captures' ring ops and prunes.
@@ -27,8 +27,8 @@ func (c *capRingCtrl) PruneCaptures(made string) ([]string, error) {
 
 func TestCaptureRingActionsReachTheController(t *testing.T) {
 	cases := []struct{ body, op string }{
-		{`{"token":1,"op":"capPin","name":"webtmux-cap-w1-1000000000000-a"}`, "capPin webtmux-cap-w1-1000000000000-a"},
-		{`{"token":2,"op":"capUnpin","name":"webtmux-cap-w1-1000000000000-a"}`, "capUnpin webtmux-cap-w1-1000000000000-a"},
+		{`{"token":1,"op":"capPin","name":"tmuxtogo-cap-w1-1000000000000-a"}`, "capPin tmuxtogo-cap-w1-1000000000000-a"},
+		{`{"token":2,"op":"capUnpin","name":"tmuxtogo-cap-w1-1000000000000-a"}`, "capUnpin tmuxtogo-cap-w1-1000000000000-a"},
 		{`{"token":3,"op":"capSize","size":7}`, "capSize 7"},
 	}
 	for _, tc := range cases {
@@ -65,7 +65,7 @@ func TestStoredCaptureIsPrunedByTheServer(t *testing.T) {
 	c := &capRingCtrl{pruned: make(chan string, 1)}
 	wt.SetTmuxController(c)
 	wt.SetCaptureProvider(&storeCapture{})
-	name := "webtmux-cap-w3-1000000000000-a"
+	name := "tmuxtogo-cap-w3-1000000000000-a"
 	if err := wt.handleReaderRequest([]byte(`{"windowId":"@3","token":1,"text":true,"store":"` + name + `"}`)); err != nil {
 		t.Fatal(err)
 	}

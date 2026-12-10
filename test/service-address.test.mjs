@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseAddress, frameAddress, fitLeft, locationUrl, queryLocation } from '../resources/js/service-address.js';
 
-const svc = { name: 'nb', url: 'http://127.0.0.1:41234/', open: 'http://127.0.0.1:41234/__webtmux/service-auth?ticket=T&to=%2F' };
+const svc = { name: 'nb', url: 'http://127.0.0.1:41234/', open: 'http://127.0.0.1:41234/__tmuxtogo/service-auth?ticket=T&to=%2F' };
 
 test('a path, with or without its slash, is taken as is', () => {
   assert.deepEqual(parseAddress('/docs/a.html?x=1#h', svc), { ok: true, path: '/docs/a.html?x=1#h' });
@@ -23,12 +23,12 @@ test('a full address on the service origin is accepted, another origin refused',
 });
 
 test('empty, control characters, spaces and the sign-in path are refused', () => {
-  for (const bad of ['', '   ', '/a b', '/a\u0000b', '/__webtmux/service-auth?ticket=x']) assert.equal(parseAddress(bad, svc).ok, false, JSON.stringify(bad));
+  for (const bad of ['', '   ', '/a b', '/a\u0000b', '/__tmuxtogo/service-auth?ticket=x']) assert.equal(parseAddress(bad, svc).ok, false, JSON.stringify(bad));
 });
 
 test('frameAddress goes through the sign-in for a private service, plain for a public one', () => {
   const u = new URL(frameAddress(svc, '/docs/a.html?x=1'));
-  assert.equal(u.pathname, '/__webtmux/service-auth');
+  assert.equal(u.pathname, '/__tmuxtogo/service-auth');
   assert.equal(u.searchParams.get('ticket'), 'T');
   assert.equal(u.searchParams.get('to'), '/docs/a.html?x=1');
   assert.equal(frameAddress({ name: 'p', url: 'http://127.0.0.1:18182/app', open: 'http://127.0.0.1:18182/app' }, '/z'), 'http://127.0.0.1:18182/z');

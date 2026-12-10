@@ -52,19 +52,19 @@ func (f *installFake) RunWithStdin(ctx context.Context, remote string, in io.Rea
 	return f.installOut, nil
 }
 
-const detDebian = "WTL_OS=Linux\nWTL_DISTRO=debian\nWTL_UID=1000\nWTL_SUDO=/usr/bin/sudo\nWTL_BREW=\n"
+const detDebian = "TTGL_OS=Linux\nTTGL_DISTRO=debian\nTTGL_UID=1000\nTTGL_SUDO=/usr/bin/sudo\nTTGL_BREW=\n"
 
 func TestInstallTmuxBranches(t *testing.T) {
 	ctx := context.Background()
 	t.Run("brew needs no sudo", func(t *testing.T) {
-		f := &installFake{detect: "WTL_OS=Darwin\nWTL_UID=501\nWTL_BREW=/opt/homebrew/bin/brew\n", installOut: "==> done\n"}
+		f := &installFake{detect: "TTGL_OS=Darwin\nTTGL_UID=501\nTTGL_BREW=/opt/homebrew/bin/brew\n", installOut: "==> done\n"}
 		r := InstallTmux(ctx, f, "")
 		if r.Status != InstallDone || !r.TmuxOK || strings.Contains(r.Command, "sudo") || r.Command != "/opt/homebrew/bin/brew install tmux" {
 			t.Fatalf("%+v", r)
 		}
 	})
 	t.Run("darwin without brew", func(t *testing.T) {
-		r := InstallTmux(ctx, &installFake{detect: "WTL_OS=Darwin\nWTL_UID=501\n"}, "")
+		r := InstallTmux(ctx, &installFake{detect: "TTGL_OS=Darwin\nTTGL_UID=501\n"}, "")
 		if r.Status != InstallCannot || !strings.Contains(r.Reason, "Homebrew") {
 			t.Fatalf("%+v", r)
 		}
@@ -106,20 +106,20 @@ func TestInstallTmuxBranches(t *testing.T) {
 		}
 	})
 	t.Run("root uses no sudo", func(t *testing.T) {
-		f := &installFake{detect: "WTL_OS=Linux\nWTL_DISTRO=alpine\nWTL_UID=0\n", installOut: "OK\n"}
+		f := &installFake{detect: "TTGL_OS=Linux\nTTGL_DISTRO=alpine\nTTGL_UID=0\n", installOut: "OK\n"}
 		r := InstallTmux(ctx, f, "")
 		if r.Status != InstallDone || strings.Contains(f.runs[1], "sudo") || !strings.Contains(f.runs[1], "apk add tmux") {
 			t.Fatalf("%+v %v", r, f.runs)
 		}
 	})
 	t.Run("no sudo", func(t *testing.T) {
-		r := InstallTmux(ctx, &installFake{detect: "WTL_OS=Linux\nWTL_DISTRO=fedora\nWTL_UID=1000\nWTL_SUDO=\n"}, "")
+		r := InstallTmux(ctx, &installFake{detect: "TTGL_OS=Linux\nTTGL_DISTRO=fedora\nTTGL_UID=1000\nTTGL_SUDO=\n"}, "")
 		if r.Status != InstallCannot || !strings.Contains(r.Reason, "sudo") || !strings.Contains(r.Reason, "dnf install") {
 			t.Fatalf("%+v", r)
 		}
 	})
 	t.Run("unknown os and distro", func(t *testing.T) {
-		for _, d := range []string{"WTL_OS=Plan9\n", "WTL_OS=Linux\nWTL_DISTRO=\n", "WTL_OS=Linux\nWTL_DISTRO=nixos\nWTL_UID=1\nWTL_SUDO=/x\n"} {
+		for _, d := range []string{"TTGL_OS=Plan9\n", "TTGL_OS=Linux\nTTGL_DISTRO=\n", "TTGL_OS=Linux\nTTGL_DISTRO=nixos\nTTGL_UID=1\nTTGL_SUDO=/x\n"} {
 			if r := InstallTmux(ctx, &installFake{detect: d}, ""); r.Status != InstallCannot || r.Reason == "" {
 				t.Fatalf("%q: %+v", d, r)
 			}
@@ -190,7 +190,7 @@ func TestOfferInstallTmux(t *testing.T) {
 	})
 	t.Run("cannot install explains", func(t *testing.T) {
 		var out bytes.Buffer
-		f := &installFake{detect: "WTL_OS=Plan9\n"}
+		f := &installFake{detect: "TTGL_OS=Plan9\n"}
 		if OfferInstallTmux(ctx, f, fakeChooser{yes: true}, &out, ask("x")) || !strings.Contains(out.String(), "could not install") {
 			t.Fatal(out.String())
 		}
@@ -198,7 +198,7 @@ func TestOfferInstallTmux(t *testing.T) {
 }
 
 func TestNoTmuxErrorIsTyped(t *testing.T) {
-	_, err := runProbe(context.Background(), newFakeTarget(t, "WTL_OS=Linux\nWTL_ARCH=x86_64\nWTL_HOME=/h\nWTL_DISTRO=debian\n"), "", "", nil)
+	_, err := runProbe(context.Background(), newFakeTarget(t, "TTGL_OS=Linux\nTTGL_ARCH=x86_64\nTTGL_HOME=/h\nTTGL_DISTRO=debian\n"), "", "", nil)
 	var e *NoTmuxError
 	if !errors.As(err, &e) || !strings.Contains(err.Error(), "no tmux found") {
 		t.Fatalf("%v", err)

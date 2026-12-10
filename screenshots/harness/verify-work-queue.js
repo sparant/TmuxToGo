@@ -2,7 +2,7 @@
 // 'queue'; work-queue.js): Exposé's tiles grouped by work status and sorted Needs you,
 // Stopped, Busy but accepting input, Busy, No status, with a chip per group that hides or shows it.
 //
-// Four windows report a status (@wt_working: build 1 busy, server 3 busy but accepting input,
+// Four windows report a status (@ttg_working: build 1 busy, server 3 busy but accepting input,
 // tests 0 stopped, editor 2 needs you); the other windows report nothing and are in No status.
 //
 // Part A — through the host bridge (feature workQueue), the closed phone's profile, 382×678:
@@ -49,10 +49,10 @@ const NAMES = { attention: 'editor', idle: 'tests', background: 'server', workin
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push({ m: JSON.parse(JSON.stringify(m)) }),
   } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
 const msgs = (page) => page.evaluate(() => window.__hostMsgs || []);
 const lastState = async (page) => {
@@ -70,7 +70,7 @@ async function stateUntil(page, pred, ms = 4000) {
   }
   return s;
 }
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
 
 async function newPage(browser, opts, profile, errors) {
   const ctx = await browser.newContext({ httpCredentials: { username: 'wt', password: 'wt' }, ...opts });
@@ -277,7 +277,7 @@ async function partB(browser, errors) {
   const errors = [];
   if (process.env.BREAK) console.log(`BREAK=${process.env.BREAK}`);
   try { tmux('select-window', '-t', 'dev:0'); } catch (e) { /* the harness session */ }
-  for (const [w, v] of Object.entries(STATUS)) tmux('set-option', '-t', w, '-w', '@wt_working', v);
+  for (const [w, v] of Object.entries(STATUS)) tmux('set-option', '-t', w, '-w', '@ttg_working', v);
   await sleep(2000);
   await partA(browser, errors);
   await partB(browser, errors);

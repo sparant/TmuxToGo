@@ -22,10 +22,10 @@
 //     THE FOCUSED ENTRY IS WHAT THE SYSTEM CLIPBOARD HOLDS.
 //
 // Focusing an entry writes it to the clipboard (the store does that half — this
-// module is pure), so ⌘V keeps working in every app with no webtmux involvement.
+// module is pure), so ⌘V keeps working in every app with no tmuxtogo involvement.
 //
-// SHARED. Slot k is the tmux paste buffer `wt-clip-<kk>` and a pinned entry the
-// buffer `wt-pin-<id>`; the write slot, the size and the pin order are tmux server
+// SHARED. Slot k is the tmux paste buffer `ttg-clip-<kk>` and a pinned entry the
+// buffer `ttg-pin-<id>`; the write slot, the size and the pin order are tmux server
 // options, so every browser (and plain tmux) sees one ring. An entry BOUND to a
 // buffer carries `buf: {name, created}`; an unbound one is local to this tab (not
 // yet stored, too big to share, or the server is read-only/old). sync() reconciles
@@ -41,11 +41,11 @@ export const RING_MIN = 5;
 export const RING_MAX = 50;
 
 // The tmux buffer names (pkg/tmux/ring.go has the server's half; they must agree).
-export const SLOT_PREFIX = 'wt-clip-';
-export const PIN_PREFIX = 'wt-pin-';
+export const SLOT_PREFIX = 'ttg-clip-';
+export const PIN_PREFIX = 'ttg-pin-';
 export const slotName = (k) => SLOT_PREFIX + String(k).padStart(2, '0');
 export const pinName = (id) => PIN_PREFIX + id;
-export const isSlotName = (n) => typeof n === 'string' && /^wt-clip-\d{2}$/.test(n);
+export const isSlotName = (n) => typeof n === 'string' && /^ttg-clip-\d{2}$/.test(n);
 export const isPinName = (n) => typeof n === 'string' && n.startsWith(PIN_PREFIX);
 
 export function clampSize(n) {
@@ -248,7 +248,7 @@ export class CopyBuffers {
   // ---- pinned ------------------------------------------------------------------
 
   // Pin a ring entry: it MOVES to the end of Pinned and its slot empties. Returns the
-  // pinned entry (a new id: it becomes a `wt-pin-<id>` buffer), or null for an empty
+  // pinned entry (a new id: it becomes a `ttg-pin-<id>` buffer), or null for an empty
   // slot. `id` may be given (tests, or to match a server answer).
   pin(slot, id) {
     const k = Math.floor(Number(slot));

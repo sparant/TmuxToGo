@@ -1,8 +1,8 @@
 // A service's last state as a picture (item 354). The page cannot read a service frame's pixels
 // (the frame is cross-origin on purpose, item 106), so a picture exists only when the SERVICE
 // sends one: a page that includes the opt-in helper (integrations/service-snapshot-helper.js)
-// answers `{ webtmux: 'snapshot-request' }` with
-//   { webtmux: 'snapshot', image: 'data:image/jpeg;base64,...' }
+// answers `{ tmuxtogo: 'snapshot-request' }` with
+//   { tmuxtogo: 'snapshot', image: 'data:image/jpeg;base64,...' }
 // to its parent. This module is DOM-free: the message check, the image check, and the store
 // (one image per service instance, bounded, least recently stored goes first). `node --test`
 // loads it.
@@ -12,7 +12,7 @@
 // base64 jpeg or png data URL of at most SHOT_MAX_CHARS characters. It is drawn with an <img>
 // (service-tile-art.js), never as markup.
 
-export const SHOT_KEY = 'wt-service-shots';
+export const SHOT_KEY = 'ttg-service-shots';
 export const SHOT_MAX_CHARS = 60 * 1024;   // one image, as the data URL
 export const SHOT_KEEP = 12;               // instances that keep one
 export const SHOT_REFRESH_MS = 20000;      // how often a shown service is asked again
@@ -32,7 +32,7 @@ export function snapshotMessage(event, { frameWindow, service }) {
   try { origin = new URL(service.url).origin; } catch { return null; }
   if (event.origin !== origin) return null;
   const d = event.data;
-  if (!d || typeof d !== 'object' || d.webtmux !== 'snapshot' || !validShotImage(d.image)) return null;
+  if (!d || typeof d !== 'object' || d.tmuxtogo !== 'snapshot' || !validShotImage(d.image)) return null;
   return { image: d.image };
 }
 
@@ -48,7 +48,7 @@ export function hostPreviewArgs(args, bareId) {
   return id && /^[A-Za-z0-9_.-]+$/.test(id) ? { id, image: args.image } : null;
 }
 
-export const SNAPSHOT_REQUEST = Object.freeze({ webtmux: 'snapshot-request' });
+export const SNAPSHOT_REQUEST = Object.freeze({ tmuxtogo: 'snapshot-request' });
 
 const safeStorage = () => { try { return globalThis.localStorage || null; } catch { return null; } };
 

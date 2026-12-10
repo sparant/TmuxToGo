@@ -38,10 +38,10 @@ const GROUP_IDS = ['expose', 'sidebar', 'preview', 'terminal', 'tmux', 'toolbar'
 const TOUCH = (w, h) => ({ viewport: { width: w, height: h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 async function newPage(browser, opts, profile, errors) {
@@ -59,7 +59,7 @@ const grid = (page) => page.evaluate(() => {
 });
 const settle = async (page) => { await sleep(1200); };
 const view = (page) => page.evaluate(() => {
-  const pip = document.querySelector('webtmux-pip');
+  const pip = document.querySelector('tmuxtogo-pip');
   const sr = pip?.shadowRoot;
   const bar = sr?.querySelector('.bar.on');
   const R = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
@@ -70,7 +70,7 @@ const view = (page) => page.evaluate(() => {
     app: app ? R(app) : null,
     btn: !!sr?.querySelector('.barctl .bbtn[aria-label$="the pinned bar over the terminal"], .barctl .bbtn[aria-label^="Mount the pinned bar"]'),
     vh: innerHeight, vw: innerWidth,
-    store: JSON.parse(JSON.stringify(window.__wtStoreForDriver?.section?.('pip') || {})),
+    store: JSON.parse(JSON.stringify(window.__ttgStoreForDriver?.section?.('pip') || {})),
   };
 });
 const clearPins = (page) => page.evaluate(() => {
@@ -129,7 +129,7 @@ async function deskPart(browser, errors) {
 
   // the bar's own float|mount button
   const hasBtn = (await view(page)).btn;
-  await page.evaluate(() => document.querySelector('webtmux-pip').shadowRoot.querySelector('.barctl .bbtn[aria-label^="Mount the pinned bar"]')?.click());
+  await page.evaluate(() => document.querySelector('tmuxtogo-pip').shadowRoot.querySelector('.barctl .bbtn[aria-label^="Mount the pinned bar"]')?.click());
   await settle(page);
   const v3 = await view(page);
   check(`${label}: the bar's button mounts it (button drawn: ${hasBtn})`, hasBtn && !v3.float && (await grid(page)) !== g0 && (await pipSection(page)).barOverlay === false, await grid(page));

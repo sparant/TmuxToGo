@@ -39,10 +39,10 @@ const PROFILE = { toolbar: 'recents', hostControls: ALL, hostInput: true, hostFi
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
   window.__focus = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.__tmuxToGoHostInit = { v: 1, profile };
   document.addEventListener('focusin', (e) => {
     const el = e.composedPath ? e.composedPath()[0] : e.target;
     window.__focus.push(`${el?.tagName}.${String(el?.className || '').slice(0, 40)}`);
@@ -50,9 +50,9 @@ const fakeHost = (profile) => {
 };
 
 const msgs = (page) => page.evaluate(() => window.__hostMsgs || []);
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
-const findState = (page) => page.evaluate(() => window.webtmuxHost?.getState()?.find || null);
-const target = (page) => page.evaluate(() => window.webtmuxHost?.getState()?.inputTarget || null);
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
+const findState = (page) => page.evaluate(() => window.tmuxToGoHost?.getState()?.find || null);
+const target = (page) => page.evaluate(() => window.tmuxToGoHost?.getState()?.inputTarget || null);
 async function until(fn, ms = 8000) {
   const end = Date.now() + ms; let v = null;
   while (Date.now() < end) { try { v = await fn(); } catch { v = null; } if (v) return v; await sleep(150); }
@@ -64,7 +64,7 @@ async function findUntil(page, pred, ms = 8000) {
   return ok ? f : f;
 }
 const pill = (page) => page.evaluate(() => {
-  const b = [...document.querySelectorAll('.wt-capture-button')].find((x) => x.style.display !== 'none' && x.offsetParent);
+  const b = [...document.querySelectorAll('.ttg-capture-button')].find((x) => x.style.display !== 'none' && x.offsetParent);
   if (!b) return null;
   const r = b.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2, text: b.textContent };

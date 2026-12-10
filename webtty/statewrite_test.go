@@ -13,7 +13,7 @@ import (
 type casStore struct {
 	mu   sync.Mutex
 	opts map[string]string
-	// interfere, when set, runs once just before the next swap: another webtmux
+	// interfere, when set, runs once just before the next swap: another tmuxtogo
 	// process writing between this one's read and its swap.
 	interfere func(*casStore)
 }
@@ -23,7 +23,7 @@ type casCtrl struct {
 	s *casStore
 }
 
-func (c *casCtrl) StateOption() string { return "@wt_state_desktop-default" }
+func (c *casCtrl) StateOption() string { return "@ttg_state_desktop-default" }
 func (c *casCtrl) ExactGlobalOption(name string) (string, error) {
 	c.s.mu.Lock()
 	defer c.s.mu.Unlock()
@@ -77,7 +77,7 @@ func answers(t *testing.T, m *recordMaster) []stateResult {
 	return out
 }
 
-const own = "@wt_state_desktop-default"
+const own = "@ttg_state_desktop-default"
 
 func TestAStaleBasedWriteIsRefusedWithTheStoredBlob(t *testing.T) {
 	s := &casStore{opts: map[string]string{}}
@@ -114,10 +114,10 @@ func TestTheServerNumbersABasedWrite(t *testing.T) {
 		{``, `{"rev":41,"casBase":0,"casId":"i"}`, `{"rev":41}`},
 		{`{"v":1}`, `{"casBase":0,"casId":"i"}`, `{"rev":1}`},
 	} {
-		s := &casStore{opts: map[string]string{"@wt_common_state": tc.cur}}
+		s := &casStore{opts: map[string]string{"@ttg_common_state": tc.cur}}
 		wt, _ := casConn(t, s)
 		put(t, wt, TmuxSetCommonState, tc.put)
-		if got := s.opts["@wt_common_state"]; got != tc.want {
+		if got := s.opts["@ttg_common_state"]; got != tc.want {
 			t.Fatalf("stored %q put %q: %q, want %q", tc.cur, tc.put, got, tc.want)
 		}
 	}
@@ -159,7 +159,7 @@ func TestAWriteLosingTheSwapToAnotherProcessIsJudgedAgain(t *testing.T) {
 }
 
 func TestAnOldPagesWriteKeepsItsRuleOnBothBlobs(t *testing.T) {
-	for typ, opt := range map[byte]string{TmuxSetState: own, TmuxSetCommonState: "@wt_common_state"} {
+	for typ, opt := range map[byte]string{TmuxSetState: own, TmuxSetCommonState: "@ttg_common_state"} {
 		s := &casStore{opts: map[string]string{opt: `{"rev":7,"x":"kept"}`}}
 		wt, m := casConn(t, s)
 		put(t, wt, typ, `{"rev":7,"x":"same rev"}`)

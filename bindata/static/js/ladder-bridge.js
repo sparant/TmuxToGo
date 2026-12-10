@@ -2,7 +2,7 @@
 // the page answers, every answer tagged with the run id the host gave. Pure over its
 // dependencies, so test/ladder-bridge.test.mjs runs it with fake units.
 //
-//   hello(runId)      → { type: 'helloResult', runId, webtmux: true, bridge, docId, driven, sockets }
+//   hello(runId)      → { type: 'helloResult', runId, tmuxtogo: true, bridge, docId, driven, sockets }
 //   check(runId, ms)  → { type: 'checkResult', runId, ok, sockets: [{ unit, ok, reason?, rttMs? }] }
 //                       each OPEN socket pings and answers within its own deadline; a socket not
 //                       open fails at once with its reason ('closed', 'connecting', 'none').
@@ -48,7 +48,7 @@ export function createLadderBridge({
   return {
     docId: id,
     hello(runId) {
-      post({ type: 'helloResult', runId, webtmux: true, bridge: bridgeVersion, docId: id, driven: !!driven(), sockets: units().length });
+      post({ type: 'helloResult', runId, tmuxtogo: true, bridge: bridgeVersion, docId: id, driven: !!driven(), sockets: units().length });
       return true;
     },
     check(runId, deadlineMs) {

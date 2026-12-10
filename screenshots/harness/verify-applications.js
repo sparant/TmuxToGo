@@ -15,7 +15,7 @@ const fs = require('fs');
 const os = require('os');
 
 const URL = 'http://localhost:8090/';
-const FILE = process.env.WEBTMUX_SETTINGS_FILE || `${os.homedir()}/.config/webtmux/settings.json`;
+const FILE = process.env.TMUXTOGO_SETTINGS_FILE || `${os.homedir()}/.config/tmuxtogo/settings.json`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const tmux = (...a) => execFileSync('tmux', ['-u', '-S', '/tmp/wt.sock', ...a]).toString().trim();
 let failed = 0, passed = 0;
@@ -44,8 +44,8 @@ const J = (v) => String(JSON.stringify(v)).slice(0, 300);
     if (profile) {
       await ctx.addInitScript((p) => {
         window.__hostMsgs = [];
-        window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-        window.__webtmuxHostInit = { v: 1, profile: p };
+        window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+        window.__tmuxToGoHostInit = { v: 1, profile: p };
       }, profile);
     }
     const page = await ctx.newPage();
@@ -61,7 +61,7 @@ const J = (v) => String(JSON.stringify(v)).slice(0, 300);
   const { ctx, page, errors } = await open(null);
   tmux('select-window', '-t', 'dev:apps');
   const ev = (fn, arg) => page.evaluate(fn, arg);
-  const prose = () => ev(() => ({ mode: window.splitManager.proseText(), rows: document.querySelectorAll('.wt-prose-row').length, hidden: document.querySelectorAll('.wt-prose-hide').length }));
+  const prose = () => ev(() => ({ mode: window.splitManager.proseText(), rows: document.querySelectorAll('.ttg-prose-row').length, hidden: document.querySelectorAll('.ttg-prose-hide').length }));
   const drawn = () => until(async () => { const p = await prose(); return p.rows > 0 ? p : null; });
   const plain = () => until(async () => { const p = await prose(); return p.rows === 0 && p.hidden === 0 ? p : null; });
   await until(() => ev(() => window.splitManager.runningApp()?.key === 'sleep'), 10000);
@@ -76,7 +76,7 @@ const J = (v) => String(JSON.stringify(v)).slice(0, 300);
   check('the 🖱 menu has one Prose text switch (on), no Monospace / Smart choice, and Applications…', m.switches === 1 && m.old === 0 && m.on === 'true' && m.apps, J(m));
   await ev(() => window.splitManager.toolbar.renderRoot.querySelector('[data-applications]').click());
 
-  const panel = () => page.locator('webtmux-applications');
+  const panel = () => page.locator('tmuxtogo-applications');
   const list = () => ev(() => [...window.splitManager.applications.renderRoot.querySelectorAll('.app')].map((b) => ({ key: b.dataset.app, tags: [...b.querySelectorAll('.tag')].map((t) => t.textContent) })));
   const l = await until(async () => { const v = await list(); return v.length ? v : null; });
   check('Applications lists the built-ins, marked', !!l && ['claude', 'codex', 'gemini', 'vim', 'nvim', 'shell', 'ssh'].every((k) => l.find((x) => x.key === k)?.tags.includes('built in')), J(l));
@@ -158,21 +158,21 @@ const J = (v) => String(JSON.stringify(v)).slice(0, 300);
 
   // ---- the host bridge ----
   const host = await open({ toolbar: 'recents', proseText: true, applicationsSettings: true });
-  const st = await until(() => host.page.evaluate(() => { const s = window.webtmuxHost.getState(); return s.applications?.some((a) => a.running) ? s : null; }), 10000);
+  const st = await until(() => host.page.evaluate(() => { const s = window.tmuxToGoHost.getState(); return s.applications?.some((a) => a.running) ? s : null; }), 10000);
   check('hosted with applicationsSettings: state.applications with the override and the running one', st?.applications.find((a) => a.key === 'claude')?.prose === 'mono' && st.applications.find((a) => a.running)?.key === 'sleep', J(st?.applications));
-  const sent = await host.page.evaluate(() => window.webtmuxHost.command('setApplicationProse', { key: 'sleep', prose: 'mono' }));
+  const sent = await host.page.evaluate(() => window.tmuxToGoHost.command('setApplicationProse', { key: 'sleep', prose: 'mono' }));
   check('setApplicationProse stores the override', sent === true && !!(await until(() => entry('sleep')?.prose === 'mono')), J(doc().applications));
-  check('…and the hosted pane turns monospace', !!(await until(() => host.page.evaluate(() => window.webtmuxHost.getState().prose !== undefined && document.querySelectorAll('.wt-prose-row').length === 0))));
-  await host.page.evaluate(() => window.webtmuxHost.command('setApplicationProse', { key: 'sleep', prose: 'follow' }));
-  check('…follow gives the prose back', !!(await until(() => host.page.evaluate(() => document.querySelectorAll('.wt-prose-row').length > 0))));
+  check('…and the hosted pane turns monospace', !!(await until(() => host.page.evaluate(() => window.tmuxToGoHost.getState().prose !== undefined && document.querySelectorAll('.ttg-prose-row').length === 0))));
+  await host.page.evaluate(() => window.tmuxToGoHost.command('setApplicationProse', { key: 'sleep', prose: 'follow' }));
+  check('…follow gives the prose back', !!(await until(() => host.page.evaluate(() => document.querySelectorAll('.ttg-prose-row').length > 0))));
   const edited = await host.page.evaluate(() => [
-    window.webtmuxHost.command('editApplications', { edits: [{ op: 'add', key: 'phone', name: 'Phone app' }] }),
-    window.webtmuxHost.command('editApplications', { edits: [{ op: 'suggestions', key: 'phone', on: true }] }),
-    window.webtmuxHost.command('editApplications', { edits: [{ op: 'layer', key: 'phone' }] }),
+    window.tmuxToGoHost.command('editApplications', { edits: [{ op: 'add', key: 'phone', name: 'Phone app' }] }),
+    window.tmuxToGoHost.command('editApplications', { edits: [{ op: 'suggestions', key: 'phone', on: true }] }),
+    window.tmuxToGoHost.command('editApplications', { edits: [{ op: 'layer', key: 'phone' }] }),
   ]);
   check('editApplications: two quick changes are both stored, a non-edit is refused', J(edited) === J([true, true, false]) && !!(await until(() => entry('phone')?.name === 'Phone app' && entry('phone').suggestions === true)), J({ edited, a: doc().applications }));
-  await host.page.evaluate(() => window.webtmuxHost.setProfile({ toolbar: 'recents', proseText: true }));
-  const off = await host.page.evaluate(() => ({ s: 'applications' in window.webtmuxHost.getState(), c: window.webtmuxHost.command('setApplicationProse', { key: 'sleep', prose: 'mono' }) }));
+  await host.page.evaluate(() => window.tmuxToGoHost.setProfile({ toolbar: 'recents', proseText: true }));
+  const off = await host.page.evaluate(() => ({ s: 'applications' in window.tmuxToGoHost.getState(), c: window.tmuxToGoHost.command('setApplicationProse', { key: 'sleep', prose: 'mono' }) }));
   check('without the profile field: no state.applications and the command is refused', off.s === false && off.c === false, J(off));
   check('no page errors (hosted)', host.errors.length === 0, host.errors.join(' | '));
   await host.ctx.close();

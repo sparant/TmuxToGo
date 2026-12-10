@@ -18,7 +18,7 @@ func settingsController(f *fakeServer) *Controller {
 	return newControllerWithRunner("services", false, "", f.run)
 }
 
-// The default: nothing said either way, so webtmux hides the bar and remembers
+// The default: nothing said either way, so tmuxtogo hides the bar and remembers
 // what it hid.
 func TestApplyStatusDefaultHidesAndRemembers(t *testing.T) {
 	f := &fakeServer{options: map[string]string{"global/status": "on"}}
@@ -124,7 +124,7 @@ func TestAlreadyHiddenIsLeftAloneAndRestoresToOn(t *testing.T) {
 
 // ReadSettings reports the value verbatim, the boolean the checkbox draws, and
 // whether the user has ever decided — the three things the menu's one row needs to
-// say "hidden by webtmux" rather than merely "hidden".
+// say "hidden by tmuxtogo" rather than merely "hidden".
 func TestReadSettingsReportsChosen(t *testing.T) {
 	f := &fakeServer{options: map[string]string{"global/status": "off"}}
 	c := settingsController(f)

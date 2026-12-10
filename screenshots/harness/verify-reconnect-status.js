@@ -40,7 +40,7 @@ function check(name, ok, detail = '') {
 // that sends new sockets to a dead port while the "tunnel" is down.
 function installHostAndGate() {
   window.__msgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => { window.__msgs.push(JSON.parse(JSON.stringify(m))); },
   } } };
   window.__tunnelDown = false;
@@ -55,10 +55,10 @@ function installHostAndGate() {
 }
 
 const spin = () => page.evaluate(() => {
-  const el = document.querySelector('webtmux-toolbar');
+  const el = document.querySelector('tmuxtogo-toolbar');
   const s = el.shadowRoot.querySelector('.spin');
   const cs = getComputedStyle(s);
-  const units = window.webtmux.manager.units;
+  const units = window.tmuxtogo.manager.units;
   const last = [...window.__msgs].reverse().find((m) => m.type === 'state' || m.type === 'hello');
   return {
     cls: s.className.replace(/\bspin\b|\bopen\b/g, '').trim(),
@@ -92,7 +92,7 @@ async function waitFor(pred, ms, every = 100) {
   page = await ctx.newPage();
   await page.addInitScript(installHostAndGate);
   await page.goto(URL);
-  await page.waitForFunction(() => window.webtmux?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
+  await page.waitForFunction(() => window.tmuxtogo?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
   await sleep(1500);
 
   // ---- 1. connected: green ------------------------------------------------------
@@ -108,12 +108,12 @@ async function waitFor(pred, ms, every = 100) {
   const downAt = Date.now();
   await page.evaluate(() => {
     window.__tunnelDown = true;
-    for (const u of window.webtmux.manager.units) u.ws.close();
+    for (const u of window.tmuxtogo.manager.units) u.ws.close();
   });
   await sleep(800);
   const down = await spin();
   check('tunnel down: the spinner is orange', down.cls === 'reconnecting' && isOrange(down.color), JSON.stringify(down));
-  check('…and pulsing', down.anim === 'wt-retry', down.anim);
+  check('…and pulsing', down.anim === 'ttg-retry', down.anim);
   check('…and the bridge says reconnecting, link lost as it always was',
     down.reconnecting === true && down.link === 'lost', JSON.stringify(down));
   await page.screenshot({ path: `${OUT}/reconnect-status-orange.png`, clip: { x: 0, y: 0, width: 300, height: 44 } });
@@ -128,14 +128,14 @@ async function waitFor(pred, ms, every = 100) {
   // still waiting when we look. (The first attempt is immediate, so a fixed sleep is not a
   // reliable way to land inside a wait.)
   await waitFor(() => page.evaluate(() => {
-    const st = window.webtmux.manager._recovery.state();
+    const st = window.tmuxtogo.manager._recovery.state();
     return st.phase === 'waiting' && st.attempt >= 3;
   }), 20000, 50);
   await page.evaluate(() => { window.__tunnelDown = false; });
   const waiting = await spin();
   const backoff = await page.evaluate(() => {
-    const st = window.webtmux.manager._recovery.state();
-    const d = document.querySelector('webtmux-toolbar')._linkDetail();
+    const st = window.tmuxtogo.manager._recovery.state();
+    const d = document.querySelector('tmuxtogo-toolbar')._linkDetail();
     return { phase: st.phase, attempt: st.attempt, max: st.max, text: d.head + ' ' + d.body };
   });
   check('tunnel back, page not told: it is in its bounded back-off, not retrying per socket',
@@ -143,9 +143,9 @@ async function waitFor(pred, ms, every = 100) {
       && backoff.attempt >= 2 && backoff.attempt <= backoff.max, JSON.stringify({ waiting, backoff: { ...backoff, text: undefined } }));
   check('…and the link menu says which attempt', /attempt \d+ of 8/.test(backoff.text), backoff.text.slice(0, 70));
   const told = await page.evaluate(() => {
-    const units = window.webtmux.manager.units;
+    const units = window.tmuxtogo.manager.units;
     const before = units.map((u) => u.ws);
-    const ok = window.webtmuxHost.command('reconnect');
+    const ok = window.tmuxToGoHost.command('reconnect');
     // The first retry is immediate: a new socket is opening before the command returns.
     const fresh = units.every((u, i) => u.ws !== before[i] && u.ws && u.ws.readyState <= 1);
     return { ok, fresh };
@@ -163,15 +163,15 @@ async function waitFor(pred, ms, every = 100) {
   // ---- 4. a socket left open but dead: reconnect replaces it --------------------
   await sleep(1000);
   const before = await page.evaluate(() => {
-    const u = window.webtmux.manager.units[0];
+    const u = window.tmuxtogo.manager.units[0];
     window.__deadWs = u.ws;
     u.ws.send = () => {};          // what we send goes nowhere
     u.ws.onmessage = () => {};     // and nothing comes back: open, and dead
     return u.ws.readyState;
   });
-  await page.evaluate(() => window.webtmuxHost.command('reconnect'));
+  await page.evaluate(() => window.tmuxToGoHost.command('reconnect'));
   const replaced = await waitFor(() => page.evaluate(() => {
-    const u = window.webtmux.manager.units[0];
+    const u = window.tmuxtogo.manager.units[0];
     return u.ws !== window.__deadWs && u.isConnected();
   }), 16000);
   check('an open but silent socket is replaced after reconnect (ping unanswered, judged mute)',
@@ -181,9 +181,9 @@ async function waitFor(pred, ms, every = 100) {
 
   // An open, ANSWERING socket is left alone by reconnect.
   const kept = await page.evaluate(async () => {
-    const u = window.webtmux.manager.units[0];
+    const u = window.tmuxtogo.manager.units[0];
     const ws = u.ws;
-    window.webtmuxHost.command('reconnect');
+    window.tmuxToGoHost.command('reconnect');
     await new Promise((r) => setTimeout(r, 3500));
     return u.ws === ws && u.isConnected();
   });
@@ -191,13 +191,13 @@ async function waitFor(pred, ms, every = 100) {
 
   // ---- 5. a mute socket is reopened by itself; offline is red and steady ---------------
   await page.evaluate(() => {
-    window.__muteWs = window.webtmux.manager.units[0].ws;
-    for (const u of window.webtmux.manager.units) { u.ws.send = () => {}; u.ws.onmessage = () => {}; }
+    window.__muteWs = window.tmuxtogo.manager.units[0].ws;
+    for (const u of window.tmuxtogo.manager.units) { u.ws.send = () => {}; u.ws.onmessage = () => {}; }
   });
   await page.click('.xterm-screen').catch(() => {});
   await page.keyboard.type('x');
   const autoOpened = await waitFor(() => page.evaluate(() => {
-    const u = window.webtmux.manager.units[0];
+    const u = window.tmuxtogo.manager.units[0];
     return u.ws !== window.__muteWs && u.isConnected();
   }), 25000, 250);
   check('a mute socket is reopened automatically (nobody presses Reconnect now)', autoOpened !== null,
@@ -209,7 +209,7 @@ async function waitFor(pred, ms, every = 100) {
   check('offline, nothing retrying: the spinner is red', red.cls === 'lost' && isRed(red.color), JSON.stringify(red));
   check('…and steady (only reconnecting pulses)', red.anim === 'none', red.anim);
   const menuHasButton = await page.evaluate(async () => {
-    const el = document.querySelector('webtmux-toolbar');
+    const el = document.querySelector('tmuxtogo-toolbar');
     el._toggleLinkMenu();
     await el.updateComplete;
     const b = el.shadowRoot.querySelector('.link-menu .reconnect-now');
@@ -222,15 +222,15 @@ async function waitFor(pred, ms, every = 100) {
   await page.screenshot({ path: `${OUT}/reconnect-status-red.png`, clip: { x: 0, y: 0, width: 300, height: 44 } });
   await ctx.setOffline(false);
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => window.webtmux?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
+  await page.waitForFunction(() => window.tmuxtogo?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
   await sleep(1000);
 
   // ---- 6. the three hues in every theme -----------------------------------------
-  for (const theme of ['webtmux', 'classic', 'soft', 'light', 'cream', 'linen', 'parchment']) {
+  for (const theme of ['tmuxtogo', 'classic', 'soft', 'light', 'cream', 'linen', 'parchment']) {
     const c = await page.evaluate(async (theme) => {
       const m = await import('./js/term-theme.js');
       m.applyChromeCss(theme);
-      const el = document.querySelector('webtmux-toolbar');
+      const el = document.querySelector('tmuxtogo-toolbar');
       const s = el.shadowRoot.querySelector('.spin');
       const read = async (retrying, state) => {
         el.linkRetrying = retrying; el.linkState = state; el.disconnected = state === 'lost';
@@ -248,11 +248,11 @@ async function waitFor(pred, ms, every = 100) {
 
   // ---- 7. the menu a host's status button opens speaks of that button -----------
   const hostedText = await page.evaluate(async () => {
-    window.webtmuxHost.setProfile({ hostControls: ['status'] });
-    const el = document.querySelector('webtmux-toolbar');
+    window.tmuxToGoHost.setProfile({ hostControls: ['status'] });
+    const el = document.querySelector('tmuxtogo-toolbar');
     await el.updateComplete;
     const d = el._linkDetail();
-    window.webtmuxHost.setProfile({});
+    window.tmuxToGoHost.setProfile({});
     return d.head + ' ' + d.body;
   });
   check('hosted status: the connected text names the status icon, not a spinner or a page',

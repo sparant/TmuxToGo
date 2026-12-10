@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"webtmux/pkg/tmux"
+	"tmuxtogo/pkg/tmux"
 )
 
 // captureMaster is a fake PTY master that records frames written by the server.

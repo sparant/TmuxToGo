@@ -1,4 +1,4 @@
-// Drive the real webtmux UI and capture one screenshot per README fork-feature.
+// Drive the real tmuxtogo UI and capture one screenshot per README fork-feature.
 const { chromium } = require('playwright');
 const { execSync } = require('child_process');
 const { annotate, clearAnnotations, rectOf } = require('./annotate.js');
@@ -20,7 +20,7 @@ async function chord(key) {
 // persists across close/reopen by design, so we must observe, not assume.)
 async function exposeState() {
   return page.evaluate(() => {
-    const el = document.querySelector('webtmux-expose');
+    const el = document.querySelector('tmuxtogo-expose');
     if (!el) return { open: false, filtering: false, header: '' };
     const rr = el.shadowRoot || el;
     const head = rr.querySelector('.head');
@@ -85,7 +85,7 @@ const jpg = (name) => ({ path: `${OUT}/${name}.jpg`, type: 'jpeg', quality: 90 }
 
 // A toolbar strip with room under it for call-outs: the toolbar plus a dark band.
 async function toolbarShot(name, marks) {
-  const tb = await rectOf(page, 'webtmux-toolbar', null);
+  const tb = await rectOf(page, 'tmuxtogo-toolbar', null);
   const BAND = 92;
   await annotate(page, marks, { band: { y: tb.y + tb.height, height: BAND } });
   await page.screenshot({ ...jpg(name), clip: { x: 0, y: tb.y, width: tb.width, height: tb.height + BAND } });
@@ -93,7 +93,7 @@ async function toolbarShot(name, marks) {
 }
 // Union of every match of `sel` in the toolbar's shadow root.
 const unionRect = (sel) => page.evaluate((s) => {
-  const rs = [...document.querySelector('webtmux-toolbar').shadowRoot.querySelectorAll(s)]
+  const rs = [...document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelectorAll(s)]
     .map((e) => e.getBoundingClientRect()).filter((r) => r.width);
   const x = Math.min(...rs.map((r) => r.x)), y = Math.min(...rs.map((r) => r.y));
   return { x, y, width: Math.max(...rs.map((r) => r.right)) - x, height: Math.max(...rs.map((r) => r.bottom)) - y };
@@ -123,27 +123,27 @@ const unionRect = (sel) => page.evaluate((s) => {
   await sleep(1000);
 
   // ---- stoplights: green build, amber htop, and invisible windows dropping ----
-  tmux('set -w -t dev:build @wt_working 1');
-  tmux('set -w -t ops:htop @wt_working 1');
-  tmux('set -w -t dev:tests @wt_working 1');
-  tmux('set -w -t scratch:panes @wt_working 1');
+  tmux('set -w -t dev:build @ttg_working 1');
+  tmux('set -w -t ops:htop @ttg_working 1');
+  tmux('set -w -t dev:tests @ttg_working 1');
+  tmux('set -w -t scratch:panes @ttg_working 1');
   await sleep(1500); // let the UI see them green
-  tmux('set -w -t ops:htop @wt_working 2');  // amber: prompting (visible tab -> flash)
-  tmux('set -w -t dev:tests @wt_working 0'); // red, no tab anywhere -> attention arrow
-  tmux('set -w -t scratch:panes @wt_working 0'); // second arrow candidate... has a tab? visited early, likely evicted
+  tmux('set -w -t ops:htop @ttg_working 2');  // amber: prompting (visible tab -> flash)
+  tmux('set -w -t dev:tests @ttg_working 0'); // red, no tab anywhere -> attention arrow
+  tmux('set -w -t scratch:panes @ttg_working 0'); // second arrow candidate... has a tab? visited early, likely evicted
   await sleep(1800);
 
   await shot('toolbar-recents', async () => {
     await toolbarShot('toolbar-recents', [
       { rect: await unionRect('.rtab:not(.spare)'), label: 'your most recent windows' },
-      { rect: await rectOf(page, 'webtmux-toolbar', '.oflow'), label: 'needs you, no tab', anchor: 'end' },
+      { rect: await rectOf(page, 'tmuxtogo-toolbar', '.oflow'), label: 'needs you, no tab', anchor: 'end' },
     ]);
   });
 
   // The sidebar defaults to hover-overlay + auto-hide (invisible until you hover
   // the edge), so pose it side-by-side via its own state for a legible shot.
   const setSidebar = (collapsed, overlay) => page.evaluate(([c, o]) => {
-    const sb = document.querySelector('webtmux-sidebar');
+    const sb = document.querySelector('tmuxtogo-sidebar');
     sb.collapsed = c; sb.overlay = o;
   }, [collapsed, overlay]);
 
@@ -155,10 +155,10 @@ const unionRect = (sel) => page.evaluate((s) => {
 
   await shot('sidebar', async () => {
     // sidebar open side-by-side; hover a row to show the kill/unlink ×
-    const row = page.locator('webtmux-sidebar').getByText('logs', { exact: true }).first();
+    const row = page.locator('tmuxtogo-sidebar').getByText('logs', { exact: true }).first();
     await row.hover().catch(() => {});
     await sleep(700);
-    const sbBox = await page.locator('webtmux-sidebar').boundingBox();
+    const sbBox = await page.locator('tmuxtogo-sidebar').boundingBox();
     await page.screenshot({
       ...jpg('sidebar'),
       clip: { x: sbBox.x, y: sbBox.y, width: sbBox.width, height: Math.min(sbBox.height, 560) },
@@ -185,7 +185,7 @@ const unionRect = (sel) => page.evaluate((s) => {
     // close-up of live Exposé thumbnails (the client capture cache at work)
     // clip to the union of the first 2x2 block of tiles for a clean close-up
     const clip = await page.evaluate(() => {
-      const el = document.querySelector('webtmux-expose');
+      const el = document.querySelector('tmuxtogo-expose');
       const rr = el.shadowRoot || el;
       const tiles = [...rr.querySelectorAll('.tile')].slice(0, 5).map((t) => t.getBoundingClientRect());
       if (!tiles.length) return null;
@@ -242,7 +242,7 @@ const unionRect = (sel) => page.evaluate((s) => {
   });
 
   await shot('hover-preview', async () => {
-    const tab = page.locator('webtmux-toolbar').getByText('build', { exact: true }).first();
+    const tab = page.locator('tmuxtogo-toolbar').getByText('build', { exact: true }).first();
     await tab.hover();
     await sleep(1800); // preview waits for a fresh right-geometry capture
     await page.screenshot(jpg('hover-preview'));
@@ -272,15 +272,15 @@ const unionRect = (sel) => page.evaluate((s) => {
   await shot('save-file', async () => {
     await closeExpose();
     // ⤓ is one of the tools folded behind ⋯.
-    await page.evaluate(() => { document.querySelector('webtmux-toolbar').toolsOpen = true; });
+    await page.evaluate(() => { document.querySelector('tmuxtogo-toolbar').toolsOpen = true; });
     await sleep(400);
-    const btn = page.locator('webtmux-toolbar').getByText('⤓').first();
+    const btn = page.locator('tmuxtogo-toolbar').getByText('⤓').first();
     await btn.click();
     await sleep(1200);
     await page.screenshot(jpg('save-file'));
     await page.mouse.click(700, 700); // click outside the dropdown to close it
     await sleep(600);
-    await page.evaluate(() => { document.querySelector('webtmux-toolbar').toolsOpen = false; });
+    await page.evaluate(() => { document.querySelector('tmuxtogo-toolbar').toolsOpen = false; });
   });
 
   await shot('keyboard-shortcuts', async () => {
@@ -302,7 +302,7 @@ const unionRect = (sel) => page.evaluate((s) => {
     await sleep(700);
     await page.mouse.move(800, 700); await sleep(600); // no hover hint under the chip
     await toolbarShot('build-reliability', [
-      { rect: await rectOf(page, 'webtmux-toolbar', '.build'), label: 'build id — Ctrl+Alt+B', anchor: 'start' },
+      { rect: await rectOf(page, 'tmuxtogo-toolbar', '.build'), label: 'build id — Ctrl+Alt+B', anchor: 'start' },
     ]);
     await chord('b');
     await sleep(400);

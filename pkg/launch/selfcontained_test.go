@@ -21,15 +21,15 @@ func goTool(t *testing.T) string {
 	return g
 }
 
-// Its dependency closure is the standard library and webtmux/pkg/... only.
-func TestDependsOnlyOnTheStandardLibraryAndWebtmuxPkg(t *testing.T) {
+// Its dependency closure is the standard library and tmuxtogo/pkg/... only.
+func TestDependsOnlyOnTheStandardLibraryAndTmuxToGoPkg(t *testing.T) {
 	out, err := exec.Command(goTool(t), "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", ".").CombinedOutput()
 	if err != nil {
 		t.Fatalf("go list: %v\n%s", err, out)
 	}
 	for _, p := range strings.Fields(string(out)) {
-		if !strings.HasPrefix(p, "webtmux/pkg/") {
-			t.Errorf("pkg/launch depends on %s: only the standard library and webtmux/pkg/... may be imported", p)
+		if !strings.HasPrefix(p, "tmuxtogo/pkg/") {
+			t.Errorf("pkg/launch depends on %s: only the standard library and tmuxtogo/pkg/... may be imported", p)
 		}
 	}
 }

@@ -53,8 +53,8 @@ const Z = { top: 0, right: 0, bottom: 0, left: 0 };
 const CLOSED = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], sidebar: 'floating', hostInput: true, insets: Z, panelRegion: null, hinge: null };
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 // Page-side: an event log (mouse events and clicks anywhere; touchend's
@@ -94,7 +94,7 @@ const look = (page, id = '') => page.evaluate((id) => {
   const m = window.splitManager, tb = m.toolbar, rr = tb.shadowRoot;
   const i = tb.recent.findIndex((w) => w.id === id);
   const btn = i >= 0 ? rr.querySelectorAll('.rtab:not(.spare) .tab')[i] : null;
-  const tip = rr.querySelector('.wt-tip.show');
+  const tip = rr.querySelector('.ttg-tip.show');
   const held = m.hover.activeUnit;
   return {
     cur: m.focusedUnit?.layout?.activeWindowId || null,
@@ -105,7 +105,7 @@ const look = (page, id = '') => page.evaluate((id) => {
     tip: tip ? tip.textContent.split('\n')[0] : '',
     tipFull: tip ? tip.textContent : '',
     name: i >= 0 ? tb.recent[i].name : '',
-    menu: !!rr.querySelector('.wt-imenu.show'),
+    menu: !!rr.querySelector('.ttg-imenu.show'),
     mouse: window.__ev.mouse.length,
     prevented: [...window.__ev.touchend],
   };

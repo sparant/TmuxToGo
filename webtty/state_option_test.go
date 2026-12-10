@@ -4,7 +4,7 @@ import "testing"
 
 // optCtrl records which option a TmuxSetState write lands in. StateOption is the
 // optional method a view-profiled tmux.Controller has; a controller without it
-// (every older fake) keeps writing the literal @wt_state.
+// (every older fake) keeps writing the literal @ttg_state.
 type optCtrl struct {
 	failCtrl
 	opt   string
@@ -32,17 +32,17 @@ func TestSetStateWritesTheConnectionsOwnOption(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &optCtrl{opt: "@wt_state_iphone-default"}
+	c := &optCtrl{opt: "@ttg_state_iphone-default"}
 	wt.SetTmuxController(c)
 	if err := wt.handleTmuxMessage(TmuxSetState, []byte(`{"v":1}`)); err != nil {
 		t.Fatal(err)
 	}
-	if len(c.wrote) != 1 || c.wrote[0] != "@wt_state_iphone-default" {
-		t.Fatalf("profiled write went to %v, want only @wt_state_iphone-default", c.wrote)
+	if len(c.wrote) != 1 || c.wrote[0] != "@ttg_state_iphone-default" {
+		t.Fatalf("profiled write went to %v, want only @ttg_state_iphone-default", c.wrote)
 	}
 }
 
-func TestSetStateWithoutAProfileStillWritesWtState(t *testing.T) {
+func TestSetStateWithoutAProfileStillWritesTtgState(t *testing.T) {
 	wt, err := New(&recordMaster{}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -52,8 +52,8 @@ func TestSetStateWithoutAProfileStillWritesWtState(t *testing.T) {
 	if err := wt.handleTmuxMessage(TmuxSetState, []byte(`{"v":1}`)); err != nil {
 		t.Fatal(err)
 	}
-	if len(c.wrote) != 1 || c.wrote[0] != "@wt_state" {
-		t.Fatalf("unprofiled write went to %v, want @wt_state", c.wrote)
+	if len(c.wrote) != 1 || c.wrote[0] != "@ttg_state" {
+		t.Fatalf("unprofiled write went to %v, want @ttg_state", c.wrote)
 	}
 }
 

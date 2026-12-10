@@ -22,7 +22,7 @@
 // refresh, deterministically, no matter where you actually were. That is why each
 // entry carries its session too.
 //
-// The blob is untrusted (@wt_state is a plain tmux user option anyone can set), so
+// The blob is untrusted (@ttg_state is a plain tmux user option anyone can set), so
 // the reader is total: anything malformed degrades to "no saved view", which the
 // caller already handles as "leave that region on its default".
 

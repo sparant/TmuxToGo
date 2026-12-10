@@ -26,7 +26,7 @@
 //  10. A window tmux LAUNCHED with a command offers to start it again, and does:
 //      the rebuilt pane is running it, at the new size.
 //   7. "Clear" empties the history without disturbing what is running.
-//   8. With WT_PERMIT_WRITE=0 the panel still SHOWS the sizes (reading them
+//   8. With TTG_PERMIT_WRITE=0 the panel still SHOWS the sizes (reading them
 //      changes nothing) and offers none of the controls that would.
 //
 // Run exactly like run.sh does, with DRIVER=verify-scrollback-buffer.js.
@@ -47,7 +47,7 @@ function check(name, ok, detail = '') {
 
 // `rr` is the form's own layer while it is shown (tool-form.js), else the toolbar's root.
 const toolbar = (fn, arg) => page.evaluate(([f, a]) => {
-  const node = document.querySelector('webtmux-toolbar');
+  const node = document.querySelector('tmuxtogo-toolbar');
   const rr = node._formSheet?.open && node._formSheet.root ? node._formSheet.root : node.shadowRoot;
   return eval(f)(node, rr, a);
 }, [fn.toString(), arg]);
@@ -65,11 +65,11 @@ async function openMenu() {
   const open = await toolbar((n, rr) => !!rr.querySelector('.save-menu.hist'));
   if (!open) {
     // The way a person gets there: ⋯, the mouse & text menu, its Scrollback row.
-    await page.evaluate(() => { const n = document.querySelector('webtmux-toolbar'); if (!n.toolsOpen) n._toggleTools(); });
+    await page.evaluate(() => { const n = document.querySelector('tmuxtogo-toolbar'); if (!n.toolsOpen) n._toggleTools(); });
     await sleep(400);
-    await page.evaluate(() => document.querySelector('webtmux-toolbar').shadowRoot.querySelector('.mouse-wrap .tbtn').click());
+    await page.evaluate(() => document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelector('.mouse-wrap .tbtn').click());
     await sleep(400);
-    await page.evaluate(() => document.querySelector('webtmux-toolbar').shadowRoot.querySelector('button[data-scrollback]').click());
+    await page.evaluate(() => document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelector('button[data-scrollback]').click());
   }
   await sleep(600);
 }
@@ -163,7 +163,7 @@ async function main() {
     `tmux history_size=${filled}`);
 
   // ---- 8. read-only: the numbers, and nothing that would change them ---------
-  if (process.env.WT_PERMIT_WRITE === '0') {
+  if (process.env.TTG_PERMIT_WRITE === '0') {
     const ro = await toolbar((n, rr) => ({
       note: rr.querySelector('.save-ro')?.textContent.replace(/\s+/g, ' ').trim() || '',
       inputs: rr.querySelectorAll('.save-menu.hist .save-path').length,
@@ -294,7 +294,7 @@ async function main() {
     JSON.stringify(persistBanner));
   // The claim that matters, and the only way to check it: a tmux server that has
   // never seen this browser reads the file and comes up at the saved size.
-  const OTHER = '/tmp/wt-fresh.sock';
+  const OTHER = '/tmp/ttg-fresh.sock';
   try { execFileSync('tmux', ['-S', OTHER, 'kill-server'], { stdio: 'ignore' }); } catch (e) { /* none */ }
   execFileSync('tmux', ['-S', OTHER, 'new-session', '-d', '-s', 'fresh', '-x', '80', '-y', '24']);
   const freshLimit = execFileSync('tmux',

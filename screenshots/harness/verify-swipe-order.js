@@ -43,10 +43,10 @@ const Z = { top: 0, right: 0, bottom: 0, left: 0 };
 const PROFILE = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], hostInput: true, insets: Z, sidebar: 'floating', twoFingerSwipe: true };
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 let page, cdp, rev = 0;
@@ -58,7 +58,7 @@ const activeName = () => page.evaluate(() => {
   const l = window.splitManager.focusedUnit?.layout;
   return (l?.windows || []).find((w) => w.id === l.activeWindowId)?.name || '';
 });
-const stripUp = () => page.evaluate(() => !!document.querySelector('.wt-feed'));
+const stripUp = () => page.evaluate(() => !!document.querySelector('.ttg-feed'));
 // The page settled on `name`: tmux and the page agree, and the strip is gone.
 const settled = (name, ms = 5000) => waitFor(async () => !(await stripUp()) && (await tmuxActive()) === name && (await activeName()) === name, ms);
 const captures = async () => {
@@ -75,8 +75,8 @@ const visit = async (name) => {
   await settled(name, 4000);
   await sleep(300);
 };
-const view = (swipeOrder) => page.evaluate((v) => window.webtmuxHost.view(v), { rev: ++rev, swipeOrder });
-const arrow = (dir = 'next') => page.evaluate((d) => window.webtmuxHost.command('windowSwipe', { dir: d }), dir);
+const view = (swipeOrder) => page.evaluate((v) => window.tmuxToGoHost.view(v), { rev: ++rev, swipeOrder });
+const arrow = (dir = 'next') => page.evaluate((d) => window.tmuxToGoHost.command('windowSwipe', { dir: d }), dir);
 // Steps with the arrows from where the page is, `want` the windows expected one by one.
 async function stepsGo(label, want) {
   const got = [];
@@ -125,7 +125,7 @@ async function main() {
   await visit('editor');
   await view('windows');
   await stepsGo('windows (tmux order)', ['build', 'server']);
-  await page.evaluate(() => window.webtmuxHost.command('swipeRunEnd'));
+  await page.evaluate(() => window.tmuxToGoHost.command('swipeRunEnd'));
 
   // 3. lastUsed: recency, kept for the run
   await visit('tests'); await visit('editor'); await visit('server');
@@ -133,9 +133,9 @@ async function main() {
   await stepsGo('lastUsed (recency, the list kept for the run)', ['editor', 'tests', 'build']);
 
   // 4. Go back
-  const back = await page.evaluate(() => window.webtmuxHost.command('windowSwipeBack'));
+  const back = await page.evaluate(() => window.tmuxToGoHost.command('windowSwipeBack'));
   check('windowSwipeBack returns to the run\'s first window (server)', back === true && !!(await settled('server', 5000)), `${back} ${await tmuxActive()}`);
-  const again = await page.evaluate(() => window.webtmuxHost.command('windowSwipeBack'));
+  const again = await page.evaluate(() => window.tmuxToGoHost.command('windowSwipeBack'));
   check('…and ends the run: a second one has nowhere to go', again === false, String(again));
 
   // 5. pinned: pin tests, then editor; from build (not pinned) the first step goes to the first pin
@@ -151,7 +151,7 @@ async function main() {
   await view('pinned');
   check('pinned: the pinned windows, in their order', pinned.length === 2 && pinned.includes('tests') && pinned.includes('editor'), pinned.join(' '));
   await stepsGo('pinned (the pinned order, from a window not pinned)', pinned);
-  await page.evaluate(() => window.webtmuxHost.command('swipeRunEnd'));
+  await page.evaluate(() => window.tmuxToGoHost.command('swipeRunEnd'));
   await page.evaluate(() => { const pip = window.splitManager.pip; for (const p of pip.pinnedOrder()) pip.removeWindow(p.id); });
 
   // 6. expose: Exposé sorted by last access
@@ -164,11 +164,11 @@ async function main() {
   const from = exNames.indexOf('editor');
   check('expose: by last access, editor first', from === 0 && exNames.slice(0, 3).join(' ') === 'editor build server', exNames.join(' '));
   await stepsGo('expose (Exposé\'s sort now)', exNames.slice(from + 1, from + 3));
-  await page.evaluate(() => { window.webtmuxHost.command('swipeRunEnd'); window.splitManager.expose._setSort?.('session'); });
+  await page.evaluate(() => { window.tmuxToGoHost.command('swipeRunEnd'); window.splitManager.expose._setSort?.('session'); });
 
   // 7. workQueue: server needs you, tests is busy, the others have no status
-  tmux('set-option', '-w', '-t', 'dev:server', '@wt_working', '2');
-  tmux('set-option', '-w', '-t', 'dev:tests', '@wt_working', '1');
+  tmux('set-option', '-w', '-t', 'dev:server', '@ttg_working', '2');
+  tmux('set-option', '-w', '-t', 'dev:tests', '@ttg_working', '1');
   const queued = await waitFor(async () => {
     const q = await page.evaluate(() => window.splitManager.expose.stepEntries(true).filter((e) => !e.item).map((e) => e.windowId));
     return q.length && ids[q[0]] === 'server' ? q : null;
@@ -178,9 +178,9 @@ async function main() {
   await visit('server');
   await view('workQueue');
   await stepsGo('workQueue (its groups)', qNames.slice(1, 3));
-  await page.evaluate(() => window.webtmuxHost.command('swipeRunEnd'));
-  tmux('set-option', '-wu', '-t', 'dev:server', '@wt_working');
-  tmux('set-option', '-wu', '-t', 'dev:tests', '@wt_working');
+  await page.evaluate(() => window.tmuxToGoHost.command('swipeRunEnd'));
+  tmux('set-option', '-wu', '-t', 'dev:server', '@ttg_working');
+  tmux('set-option', '-wu', '-t', 'dev:tests', '@ttg_working');
 
   // 8. a two-finger swipe: posted, and in the named order
   await visit('tests'); await visit('editor'); await visit('server');

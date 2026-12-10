@@ -1,35 +1,35 @@
 package launch
 
-// A webtmux this launcher's front-end started earlier, still running at connect.
+// A tmuxtogo this launcher's front-end started earlier, still running at connect.
 //
-// The rule (the user's, 2026-11-17): binaries only matter when no webtmux is
-// running. A webtmux someone else started — the user's own, a container's,
+// The rule (the user's, 2026-11-17): binaries only matter when no tmuxtogo is
+// running. A tmuxtogo someone else started — the user's own, a container's,
 // another tool's — is connected to as it is (adopt) or, when it is another
 // launcher's (--launcher-auth: it signs in with that launcher's key, which this
 // one does not have), left alone while this launcher starts its own beside it.
-// Only a webtmux THIS front-end started for THIS target may be replaced, and only
+// Only a tmuxtogo THIS front-end started for THIS target may be replaced, and only
 // at connect time.
 //
-// Which is "ours" is known precisely: every webtmux a launcher starts gets the
+// Which is "ours" is known precisely: every tmuxtogo a launcher starts gets the
 // target's sign-in key (targetConfig.AuthKey, kept by the front-end per target)
-// in its environment ($WEBTMUX_LAUNCH_KEY, never in argv). The probe reports the
-// sha256 of that variable for each running webtmux (KEYSHA); one whose hash is
+// in its environment ($TMUXTOGO_LAUNCH_KEY, never in argv). The probe reports the
+// sha256 of that variable for each running tmuxtogo (KEYSHA); one whose hash is
 // the sha256 of our key, and that runs with --launcher-auth, was started by this
 // front-end for this target. A copy merely found on PATH has no key; another
 // launcher's (the desktop's, another phone's) has a different one.
 //
 // Such a process is always the remnant of an earlier connection: a launcher's
-// webtmux lives as long as the SSH session that started it, and a new connect to
+// tmuxtogo lives as long as the SSH session that started it, and a new connect to
 // the same target comes only after the old session was stopped — or after it
 // died without the server noticing yet (a phone dropping off the network). It is
 // only reachable through this front-end's own tunnel, so nobody else has a page
-// on it. It is stopped, and webtmux started again tied to this connection, on the
+// on it. It is stopped, and tmuxtogo started again tied to this connection, on the
 // same socket or port and URL; the binary is chosen so nothing is downgraded:
 //
 //   - the same build as the one wanted (the bundled build, else the pinned
 //     release): that binary again, nothing transferred;
 //   - a different build, older by commit time: the wanted build installed —
-//     "updating the webtmux this app installed: <old> → <new>";
+//     "updating the tmuxtogo this app installed: <old> → <new>";
 //   - newer, or not comparable (no build time on one side): the binary it
 //     was running, kept, and the log says why.
 
@@ -41,7 +41,7 @@ import (
 	"strings"
 	"time"
 
-	"webtmux/pkg/launchauth"
+	"tmuxtogo/pkg/launchauth"
 )
 
 // keySHA is the sha256 of a sign-in key as the probe reports it (KEYSHA).
@@ -53,7 +53,7 @@ func keySHA(key string) string {
 	return hex.EncodeToString(s[:])
 }
 
-// ownInstances are the running webtmux processes started by a launcher holding
+// ownInstances are the running tmuxtogo processes started by a launcher holding
 // key — this front-end, for this target.
 func ownInstances(insts []instance, key string) []instance {
 	want := keySHA(key)
@@ -116,7 +116,7 @@ func wantedName(src Source, platform, digest string) string {
 	case *bundleSource:
 		return s.m.Version + " (the build bundled with this app)"
 	case *releaseSource:
-		return "webtmux " + s.version
+		return "tmuxtogo " + s.version
 	}
 	return src.Location(platform) + " (sha " + short12(digest) + ")"
 }
@@ -126,10 +126,10 @@ func wantedName(src Source, platform, digest string) string {
 // KILL. Its connection-tying wrapper exits with it.
 func stopOwnCommand(insts []instance, key string) string {
 	var b strings.Builder
-	b.WriteString(`wtl_sum() { if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -d' ' -f1; else shasum -a 256 | cut -d' ' -f1; fi; }` + "\n")
+	b.WriteString(`ttgl_sum() { if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -d' ' -f1; else shasum -a 256 | cut -d' ' -f1; fi; }` + "\n")
 	for _, in := range insts {
 		fmt.Fprintf(&b, `k=$(tr '\0' '\n' < /proc/%d/environ 2>/dev/null | sed -n 's/^%s=//p' | head -1); `+
-			`if [ -n "$k" ] && [ "$(printf %%s "$k" | wtl_sum)" = %s ]; then kill -TERM %d 2>/dev/null; i=0; `+
+			`if [ -n "$k" ] && [ "$(printf %%s "$k" | ttgl_sum)" = %s ]; then kill -TERM %d 2>/dev/null; i=0; `+
 			`while kill -0 %d 2>/dev/null && [ $i -lt 30 ]; do sleep 0.1; i=$((i+1)); done; kill -KILL %d 2>/dev/null; fi`+"\n",
 			in.PID, launchauth.EnvVar, ShellQuote(keySHA(key)), in.PID, in.PID, in.PID)
 	}

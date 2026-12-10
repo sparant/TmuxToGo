@@ -1,4 +1,4 @@
-# >>> webtmux stoplights >>>
-# Managed by webtmux (integration "bash"); remove it with: webtmux-launch integrations remove bash
-[ -n "$BASH_VERSION" ] && [ -f "$HOME/.local/share/webtmux/integrations/bash/hooks.sh" ] && . "$HOME/.local/share/webtmux/integrations/bash/hooks.sh"
-# <<< webtmux stoplights <<<
+# >>> tmuxtogo stoplights >>>
+# Managed by tmuxtogo (integration "bash"); remove it with: tmuxtogo-launch integrations remove bash
+[ -n "$BASH_VERSION" ] && [ -f "$HOME/.local/share/tmuxtogo/integrations/bash/hooks.sh" ] && . "$HOME/.local/share/tmuxtogo/integrations/bash/hooks.sh"
+# <<< tmuxtogo stoplights <<<

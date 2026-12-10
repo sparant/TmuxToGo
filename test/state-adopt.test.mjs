@@ -3,7 +3,7 @@
 //     node --test test/
 //
 // THE BUG THIS FILE EXISTS FOR. Two browsers, one tmux server. Browser A has a
-// split arranged and a recents strip built up, all of it living in @wt_state.
+// split arranged and a recents strip built up, all of it living in @ttg_state.
 // Browser B opens for the first time — empty localStorage, so its StateStore boots
 // holding {}. B's SplitManager constructor runs addUnit -> focus -> _refreshToolbar
 // and then _restoreSplitState, all of it BEFORE the first layout push has told it

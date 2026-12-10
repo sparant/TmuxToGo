@@ -4,7 +4,7 @@
       "hooks": [
         {
           "type": "command",
-          "command": "jq -r '.prompt // \"\"' | grep -q '^/' || tmux set -w -t \"$TMUX_PANE\" @wt_working 1"
+          "command": "jq -r '.prompt // \"\"' | grep -q '^/' || tmux set -w -t \"$TMUX_PANE\" @ttg_working 1"
         }
       ]
     }
@@ -14,7 +14,7 @@
       "hooks": [
         {
           "type": "command",
-          "command": "tmux set -w -t \"$TMUX_PANE\" @wt_working 1"
+          "command": "tmux set -w -t \"$TMUX_PANE\" @ttg_working 1"
         }
       ]
     }
@@ -24,7 +24,7 @@
       "hooks": [
         {
           "type": "command",
-          "command": "tmux set -w -t \"$TMUX_PANE\" @wt_working 1"
+          "command": "tmux set -w -t \"$TMUX_PANE\" @ttg_working 1"
         }
       ]
     }
@@ -34,7 +34,7 @@
       "hooks": [
         {
           "type": "command",
-          "command": "jq -r '.message // \"\"' | grep -qi 'waiting for your input' || tmux set -w -t \"$TMUX_PANE\" @wt_working 2"
+          "command": "jq -r '.message // \"\"' | grep -qi 'waiting for your input' || tmux set -w -t \"$TMUX_PANE\" @ttg_working 2"
         }
       ]
     }
@@ -44,7 +44,7 @@
       "hooks": [
         {
           "type": "command",
-          "command": "tmux set -w -t \"$TMUX_PANE\" @wt_working 0"
+          "command": "tmux set -w -t \"$TMUX_PANE\" @ttg_working 0"
         }
       ]
     }
@@ -54,7 +54,7 @@
       "hooks": [
         {
           "type": "command",
-          "command": "tmux set -w -t \"$TMUX_PANE\" @wt_working 0"
+          "command": "tmux set -w -t \"$TMUX_PANE\" @ttg_working 0"
         }
       ]
     }
@@ -64,7 +64,7 @@
       "hooks": [
         {
           "type": "command",
-          "command": "tmux set -w -t \"$TMUX_PANE\" @wt_working 0"
+          "command": "tmux set -w -t \"$TMUX_PANE\" @ttg_working 0"
         }
       ]
     }

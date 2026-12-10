@@ -9,7 +9,7 @@
 //
 // Real touches through Chrome's own input pipeline (CDP Input.dispatchTouchEvent), so
 // Chrome synthesises the compat mouse events itself. On each target, at phone sizes:
-//   1. a plain tap (150 ms) — sampled for 2 s: no .wt-tip is visible anywhere;
+//   1. a plain tap (150 ms) — sampled for 2 s: no .ttg-tip is visible anywhere;
 //   2. a tap followed by the WebKit compat sequence, dispatched by hand right after
 //      touchend and again 350 ms later (iOS's double-tap wait): mouseover, mouseenter
 //      on every element entered, mousemove — events WITHOUT Chrome's
@@ -56,8 +56,8 @@ const PHONE = { width: 390, height: 664 };
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 // Page-side helpers: find across shadow roots, list visible hints, log compat events.
@@ -74,7 +74,7 @@ const helpers = () => {
     tips() {
       const shown = [];
       for (const r of roots()) {
-        for (const t of r.querySelectorAll('.wt-tip')) {
+        for (const t of r.querySelectorAll('.ttg-tip')) {
           const cs = getComputedStyle(t);
           if (cs.visibility !== 'hidden' && cs.display !== 'none' && parseFloat(cs.opacity) > 0 && t.textContent.trim()) {
             shown.push(t.textContent.trim().split('\n')[0].slice(0, 60));
@@ -187,7 +187,7 @@ async function centreOf(page, find) {
 // Take down whatever hint an earlier step left up, so each target answers for itself
 // (in BREAK mode a hint from one tap stays up until another hint replaces it).
 const clearTips = (page) => page.evaluate(() => {
-  for (const r of window.__tw.roots()) for (const t of r.querySelectorAll('.wt-tip.show')) t.classList.remove('show');
+  for (const r of window.__tw.roots()) for (const t of r.querySelectorAll('.ttg-tip.show')) t.classList.remove('show');
 });
 
 async function probe(page, cdp, label, find, prep, { sticky = false } = {}) {
@@ -227,7 +227,7 @@ async function probe(page, cdp, label, find, prep, { sticky = false } = {}) {
         const orig = el.matches.bind(el);
         el.matches = (s) => s === ':hover' || orig(s);
       }
-      const tb = document.querySelector('webtmux-toolbar');
+      const tb = document.querySelector('tmuxtogo-toolbar');
       tb._hoverKey = '';            // as if the strip had lost track of the tab
       tb.requestUpdate();
       return had;
@@ -248,7 +248,7 @@ const TAP_HINT = /select again to (switch|bring)|tap anywhere else/i;
 const tipTexts = (page) => page.evaluate(() => {
   const out = [];
   for (const r of window.__tw.roots()) {
-    for (const t of r.querySelectorAll('.wt-tip')) {
+    for (const t of r.querySelectorAll('.ttg-tip')) {
       const cs = getComputedStyle(t);
       if (cs.visibility !== 'hidden' && cs.display !== 'none' && parseFloat(cs.opacity) > 0 && t.textContent.trim()) out.push(t.textContent.trim());
     }
@@ -303,7 +303,7 @@ async function recentsProbe(page, cdp, find, prep) {
       const orig = el.matches.bind(el);
       el.matches = (sel) => sel === ':hover' || orig(sel);
     }
-    const tb = document.querySelector('webtmux-toolbar');
+    const tb = document.querySelector('tmuxtogo-toolbar');
     tb._hoverKey = '';
     tb.requestUpdate();
   }, find.toString());
@@ -323,7 +323,7 @@ async function bookPart(browser) {
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await sleep(3500);
   const prep = async () => {
-    await page.evaluate(() => window.webtmuxHost?.command('showPanel', 'sidebar'));
+    await page.evaluate(() => window.tmuxToGoHost?.command('showPanel', 'sidebar'));
     await sleep(500);
   };
   await probe(page, cdp, 'fold panel: sidebar session|all', sidebarSwitch(), prep);
@@ -349,7 +349,7 @@ async function bookPart(browser) {
     return others.map((w) => w.id);
   });
   const tilePrep = async () => {
-    await page.evaluate(() => window.webtmuxHost?.command('showPanel', 'preview'));
+    await page.evaluate(() => window.tmuxToGoHost?.command('showPanel', 'preview'));
     await sleep(800);
   };
   const tile = (id) => `() => window.splitManager.pip.shadowRoot.querySelector('.ptile[data-window="${id}"]')`;
@@ -391,14 +391,14 @@ async function phonePart(browser) {
   await closeSidebar(); await sleep(500);
 
   const noSidebar = async () => { await escape(page); await closeSidebar(); await sleep(400); };
-  const rtab = () => () => [...document.querySelector('webtmux-toolbar').shadowRoot.querySelectorAll('.rtab:not(.spare)')]
+  const rtab = () => () => [...document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelectorAll('.rtab:not(.spare)')]
     // An inactive tab that is ON screen: the strip pans at phone width, so the first
     // inactive tab can sit off its left edge (a fresh view profile shows that).
     .find((t) => { const r = t.getBoundingClientRect(); return !t.classList.contains('active') && r.width > 0 && r.left >= 0 && r.right <= innerWidth; })
-    || document.querySelector('webtmux-toolbar').shadowRoot.querySelector('.rtab:not(.spare)');
+    || document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelector('.rtab:not(.spare)');
   await recentsProbe(page, cdp, rtab(), noSidebar);
 
-  const tool = () => () => [...document.querySelector('webtmux-toolbar').shadowRoot.querySelectorAll('.tbtn, .sidebar-toggle')]
+  const tool = () => () => [...document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelectorAll('.tbtn, .sidebar-toggle')]
     .find((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.right <= innerWidth && !b.closest('[hidden]'); });
   const toolPrep = async () => { await escape(page); await closeSidebar(); await sleep(400); };
   await probe(page, cdp, 'toolbar tool button', tool(), toolPrep);
@@ -440,9 +440,9 @@ async function phonePart(browser) {
   // "Live ↓": copy mode on the focused pane, entered from tmux.
   await page.evaluate((h) => window.splitManager.goToWindow(h, ''), home);
   await sleep(800);
-  const live = () => () => document.querySelector('.wt-live-button');
+  const live = () => () => document.querySelector('.ttg-live-button');
   const livePrep = async () => {
-    const shown = await page.evaluate(() => !!document.querySelector('.wt-live-button') && getComputedStyle(document.querySelector('.wt-live-button')).display !== 'none');
+    const shown = await page.evaluate(() => !!document.querySelector('.ttg-live-button') && getComputedStyle(document.querySelector('.ttg-live-button')).display !== 'none');
     if (!shown) {
       try { tmux('copy-mode -t dev:'); tmux('send-keys -t dev: -X -N 5 cursor-up'); } catch (e) { /* not in a window that allows it */ }
       await sleep(1200);
@@ -464,13 +464,13 @@ async function phonePart(browser) {
   };
   await sleep(2000);
   const chip = () => () => {
-    const c = document.querySelector('.wt-pan-chip');
+    const c = document.querySelector('.ttg-pan-chip');
     return c && getComputedStyle(c).display !== 'none' ? c : null;
   };
   const chipPrep = async () => {
     await escape(page);
     // The toolbar tool button tapped above unfolds the tools, whose row covers the chip.
-    await page.evaluate(() => { const tb = document.querySelector('webtmux-toolbar'); tb.toolsOpen = false; });
+    await page.evaluate(() => { const tb = document.querySelector('tmuxtogo-toolbar'); tb.toolsOpen = false; });
     for (let i = 0; i < 6; i++) {
       bigLatest();
       await sleep(800);
@@ -522,7 +522,7 @@ async function desktopPart(browser) {
   await page.mouse.move(p.x, p.y, { steps: 4 });
   const t = await waitTip(page, 2000);
   check('desktop: a mouse hover on session|all opens its hint', t.some((x) => x.startsWith('What the panel lists')), t.join(' | '));
-  const tb = await centreOf(page, () => [...document.querySelector('webtmux-toolbar').shadowRoot.querySelectorAll('.tbtn')]
+  const tb = await centreOf(page, () => [...document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelectorAll('.tbtn')]
     .find((b) => b.getBoundingClientRect().width > 0));
   await page.mouse.move(tb.x, tb.y, { steps: 4 });
   const t2 = await waitTip(page, 2000);

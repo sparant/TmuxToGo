@@ -45,7 +45,7 @@ const chord = (k) => page.keyboard.press(`Control+Alt+${k}`);
 
 async function exposeState() {
   return page.evaluate(() => {
-    const el = document.querySelector('webtmux-expose');
+    const el = document.querySelector('tmuxtogo-expose');
     return { open: !!el?.open, header: el?.shadowRoot?.querySelector('.count')?.textContent || '' };
   });
 }
@@ -87,7 +87,7 @@ async function goTo(name) {
 // the page from the same buffer — where the ink actually is.
 const pipTiles = () => page.evaluate(async () => {
   const { terminalContentBox } = await import('/js/content-bounds.js');
-  const el = document.querySelector('webtmux-pip');
+  const el = document.querySelector('tmuxtogo-pip');
   const out = [];
   for (const [id, rec] of (el?._terms || new Map())) {
     const frame = el.shadowRoot.querySelector(`.ptile[data-window="${id}"] .pframe`)
@@ -110,7 +110,7 @@ const pipTiles = () => page.evaluate(async () => {
 
 const exposeTiles = () => page.evaluate(async () => {
   const { terminalContentBox } = await import('/js/content-bounds.js');
-  const el = document.querySelector('webtmux-expose');
+  const el = document.querySelector('tmuxtogo-expose');
   return (el?._tiles || []).filter((r) => r.term).map((rec) => ({
     id: rec.windowId,
     name: rec.tileEl?.textContent || '',
@@ -211,11 +211,11 @@ async function main() {
     // The host itself is display:contents (it holds the bar AND the corner boxes, which
     // position themselves), so it has no box of its own — clip to the BAR, which is
     // where ⌃⌥I put these tiles. Playwright's css engine pierces the open shadow root.
-    const box = await page.locator('webtmux-pip .bar').boundingBox();
+    const box = await page.locator('tmuxtogo-pip .bar').boundingBox();
     if (box) {
       await page.screenshot({ path: '/src/.zoomshots/pip-after.png', clip: box });
       await page.evaluate(() => {
-        const el = document.querySelector('webtmux-pip');
+        const el = document.querySelector('tmuxtogo-pip');
         for (const [id, rec] of el._terms) { rec.crop = null; el._rescale(id); }
       });
       await page.screenshot({ path: '/src/.zoomshots/pip-before.png', clip: box });
@@ -313,13 +313,13 @@ async function main() {
   // ---- 5: the hover preview ----------------------------------------------------
   // Hovering a recents tab previews that window INTO a real region — the one path
   // that resizes a live terminal instead of building a throwaway one.
-  await page.evaluate(() => { const el = document.querySelector('webtmux-pip'); el?.setHidden?.(true); });
+  await page.evaluate(() => { const el = document.querySelector('tmuxtogo-pip'); el?.setHidden?.(true); });
   // SPLIT first, so the borrowed region is genuinely narrower than the capture. Un-split,
   // a 188-column window previewed into a 188-column region fits whole at native size and
   // the crop has nothing to do — the check would pass without exercising anything.
   await chord('Enter');
   await sleep(2500);
-  const tab = page.locator('webtmux-toolbar').getByText('tests', { exact: true }).first();
+  const tab = page.locator('tmuxtogo-toolbar').getByText('tests', { exact: true }).first();
   if (await tab.count()) {
     await tab.hover();
     await sleep(2500);

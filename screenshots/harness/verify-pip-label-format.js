@@ -28,13 +28,13 @@ function check(name, ok, detail = '') {
 
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
 const toolbar = (fn, arg) => page.evaluate(([f, a]) => {
-  const el = document.querySelector('webtmux-toolbar');
+  const el = document.querySelector('tmuxtogo-toolbar');
   return eval(f)(el, el.shadowRoot, a);
 }, [fn.toString(), arg]);
 
 // Every tile's label as drawn: {id, idx, name}.
 const tileLabels = () => page.evaluate(() => {
-  const rr = document.querySelector('webtmux-pip').shadowRoot;
+  const rr = document.querySelector('tmuxtogo-pip').shadowRoot;
   return [...rr.querySelectorAll('.ptile')].map((t) => ({
     id: t.dataset.window,
     idx: t.querySelector('.plabel .idx')?.textContent,

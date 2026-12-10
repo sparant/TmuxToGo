@@ -33,7 +33,7 @@ import (
 	"strconv"
 	"sync"
 
-	"webtmux/pkg/tmux"
+	"tmuxtogo/pkg/tmux"
 )
 
 // captureV2 is the request version that gets this reply.

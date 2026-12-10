@@ -26,8 +26,8 @@ const Z = { top: 0, right: 0, bottom: 0, left: 0 };
 const PHONE = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], insets: Z, hostInput: true, sidebar: 'floating', views: 'two' };
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
 const lastState = (page) => page.evaluate(() => {
   const all = window.__hostMsgs || [];
@@ -40,7 +40,7 @@ async function until(fn, ms = 8000) {
   while (Date.now() - t0 < ms) { v = await fn(); if (v) return v; await sleep(150); }
   return v;
 }
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
 const wins = (page) => page.evaluate(() => {
   const m = window.splitManager;
   return { main: m.units[0]?.layout?.activeWindowId || null, other: m.units[1]?.layout?.activeWindowId || null,

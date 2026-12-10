@@ -1,17 +1,17 @@
 package launch
 
-// The bundled source — webtmux builds shipped inside a front-end (the iPhone
-// app's developer builds), so a target with no webtmux gets the build the
+// The bundled source — tmuxtogo builds shipped inside a front-end (the iPhone
+// app's developer builds), so a target with no tmuxtogo gets the build the
 // front-end was made with rather than the last release.
 //
 // The release (v0.5.0 when this was written) predates most of what the app needs
 // from the page (the host bridge's later features); a developer build of the app
 // installing it on a fresh server tested nothing current. The app's build
-// cross-compiles webtmux from the same commit its launcher was exported from and
+// cross-compiles tmuxtogo from the same commit its launcher was exported from and
 // ships the results, gzipped, beside a manifest:
 //
 //	<dir>/manifest.json
-//	<dir>/webtmux-linux-amd64.gz …
+//	<dir>/tmuxtogo-linux-amd64.gz …
 //
 // manifest.json: {"commit", "version", "built", "files": {"linux-amd64":
 // {"file", "sha256", "size", "gzsize"}}}; sha256 and size are of the binary
@@ -88,7 +88,7 @@ func (b *bundleSource) Location(platform string) string {
 
 func (b *bundleSource) Digest(_ context.Context, platform string) (string, error) {
 	if !b.has(platform) {
-		return "", fmt.Errorf("no bundled webtmux for %s", platform)
+		return "", fmt.Errorf("no bundled tmuxtogo for %s", platform)
 	}
 	return b.m.Files[platform].SHA256, nil
 }
@@ -137,7 +137,7 @@ func (b *bundleSource) describe(platform string) string {
 	return fmt.Sprintf("the build bundled with this app: %s, %s, %.1f MB", name, platform, float64(f.Size)/1e6)
 }
 
-// sameCommit reports whether a running webtmux is this bundle's build.
+// sameCommit reports whether a running tmuxtogo is this bundle's build.
 func (b *bundleSource) sameCommit(running buildID) bool {
 	c, r := b.m.Commit, running.Commit
 	if c == "" || r == "" {

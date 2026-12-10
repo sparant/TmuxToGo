@@ -14,10 +14,10 @@ type Session struct {
 	// confirmation for such sessions (there's no live work to protect).
 	Empty bool `json:"empty"`
 	// NewCmds is this session's NEW-WINDOW MENU: the ordered list of commands its
-	// "+" offers, from the session's @wt_newcmds user option. The sidebar draws one
+	// "+" offers, from the session's @ttg_newcmds user option. The sidebar draws one
 	// "+" per entry, captioned with what it runs.
 	//
-	// A property of the SESSION, not of webtmux: a session holds windows that do
+	// A property of the SESSION, not of tmuxtogo: a session holds windows that do
 	// the same kind of thing, but rarely only one kind — claude-editors wants a
 	// host shell, a shell inside the secure daemon, and "launch the next claude".
 	// Before this, the only place that intent lived was in whoever remembered which
@@ -68,15 +68,15 @@ type Layout struct {
 	// {"applications":[…],"groups":[…]} ("groups" only once written; applications.go).
 	// Omitted when there is neither.
 	SequenceGroups json.RawMessage `json:"sequenceGroups,omitempty"`
-	// AllWorking maps EVERY tmux window_id (across ALL sessions) to its @wt_working
+	// AllWorking maps EVERY tmux window_id (across ALL sessions) to its @ttg_working
 	// value ("1"/"0"/"2"/""), read once per refresh via `list-windows -a`. Windows above
 	// only covers the attached session `sess`, so a window living in another session
 	// (e.g. an `editors` window while this region views `services`) would otherwise
 	// have no status. Recent-tab dots read from this so each window's light reflects
-	// its OWN @wt_working regardless of which session is currently focused.
+	// its OWN @ttg_working regardless of which session is currently focused.
 	AllWorking map[string]string `json:"allWorking,omitempty"`
 	// AllWorkingSince maps a window id to the unix epoch (as a string) it last
-	// TRANSITIONED to its current AllWorking value, from @wt_working_since. The
+	// TRANSITIONED to its current AllWorking value, from @ttg_working_since. The
 	// bridge stamps it only on an actual change (see tmux-stoplight-bridge.sh), so
 	// a window that has re-asserted the same colour for hours still reads the time
 	// it first reached it -- the answer to "how long has it been like this", which
@@ -106,8 +106,8 @@ type Layout struct {
 	// session's window list, so including them would double every window in a split.
 	AllWindows []WindowRef `json:"allWindows,omitempty"`
 	// State is the opaque UI visual-state blob stored in the tmux SERVER-global user
-	// option @wt_state (written via TmuxSetState). It rides every layout push so any
-	// client that attaches — even after a webtmux server/client restart — converges
+	// option @ttg_state (written via TmuxSetState). It rides every layout push so any
+	// client that attaches — even after a tmuxtogo server/client restart — converges
 	// on the same shared visual state. Unset / empty / non-JSON => omitted.
 	State json.RawMessage `json:"state,omitempty"`
 	// StateSeq says this server owns the state blobs' sequence numbers: it answers a
@@ -115,15 +115,15 @@ type Layout struct {
 	StateSeq bool `json:"stateSeq,omitempty"`
 	// StateFrom names the option State was read from when it is not this
 	// connection's own (a view profile's first use falls back to the seed
-	// profile's option, then @wt_state). The page adopts the blob and writes it to
+	// profile's option, then @ttg_state). The page adopts the blob and writes it to
 	// its own option once. Empty when State came from the connection's own option.
 	StateFrom string `json:"stateFrom,omitempty"`
 	// Common is the blob every view profile shares (save directory, session
 	// order, profile list), read from the tmux SERVER-global option
-	// @wt_common_state for every connection. Unset / non-JSON => omitted.
+	// @ttg_common_state for every connection. Unset / non-JSON => omitted.
 	Common json.RawMessage `json:"common,omitempty"`
 	// Marks is the scrollback marks (a JSON array) held in the tmux server option
-	// @webtmux-marks, written by TmuxMarksAction patches; omitted when there are
+	// @tmuxtogo-marks, written by TmuxMarksAction patches; omitted when there are
 	// none. See marks.go for why it rides the layout push.
 	Marks json.RawMessage `json:"marks,omitempty"`
 	// Buffers is tmux's paste-buffer LIST (most recent first): the shared clips
@@ -138,7 +138,7 @@ type Layout struct {
 	Ring *RingState `json:"ring,omitempty"`
 	// ServerStart identifies the tmux SERVER instance this push came from (its
 	// `#{start_time}`, sanitized). It exists for one job: the browser keys its
-	// offline @wt_state cache by it.
+	// offline @ttg_state cache by it.
 	//
 	// State above is client-authoritative and versioned by a `rev` the CLIENT bumps.
 	// Point the same browser at a different tmux server — another socket, or the same
@@ -163,7 +163,7 @@ type WindowRef struct {
 	Session string `json:"session"`
 	Index   int    `json:"index"`
 	Name    string `json:"name"`
-	// Working is the same @wt_working value as AllWorking[ID] — carried here too so
+	// Working is the same @ttg_working value as AllWorking[ID] — carried here too so
 	// a consumer walking the directory doesn't have to join two structures.
 	Working string `json:"working"`
 	// WorkingSince / Activity mirror AllWorkingSince[ID] / AllActivity[ID] for the
@@ -178,7 +178,7 @@ type Window struct {
 	Name   string `json:"name"`
 	Index  int    `json:"index"`
 	Active bool   `json:"active"`
-	// Working is the window's self-reported work status, read from the @wt_working
+	// Working is the window's self-reported work status, read from the @ttg_working
 	// tmux user option: "1" = working (green dot), "0" = stopped (red dot),
 	// "2" = waiting for user input (amber dot — an agent asked a question or needs a
 	// permission decision, so the window is blocked on a human, which is distinct
@@ -186,7 +186,7 @@ type Window struct {
 	// waiting on something it started and will carry on by itself, but it is sitting
 	// at a prompt meanwhile, so it can take input; distinct from "1" because you can
 	// interrupt it for free, and from "0" because it is not out of work),
-	// "" = unset (unfilled dot). Clients set it with `tmux set -w @wt_working 1|3|2|0`.
+	// "" = unset (unfilled dot). Clients set it with `tmux set -w @ttg_working 1|3|2|0`.
 	//
 	// Deliberately carried as an opaque string, not an enum: the server's job is to
 	// relay whatever the window claimed, and stoplight.js decides what it means. A

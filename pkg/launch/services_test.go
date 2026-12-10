@@ -18,7 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"webtmux/pkg/launchauth"
+	"tmuxtogo/pkg/launchauth"
 )
 
 func TestParseServices(t *testing.T) {
@@ -344,7 +344,7 @@ func TestPrivateServiceNeedsItsTicketAndCookie(t *testing.T) {
 	})
 	svcs := []Service{{Name: "nb", Port: 8888}, {Name: "other", Port: 9999}}
 	m := newMgr(t, r, &svcs)
-	m.stripCookies = []string{"webtmux_abc"}
+	m.stripCookies = []string{"tmuxtogo_abc"}
 	list, err := m.List(context.Background())
 	if err != nil || len(list) != 2 {
 		t.Fatalf("%+v %v", list, err)
@@ -405,7 +405,7 @@ func TestPrivateServiceNeedsItsTicketAndCookie(t *testing.T) {
 		}
 	}
 
-	// Signed in: the service sees neither the launcher's nor webtmux's cookie,
+	// Signed in: the service sees neither the launcher's nor tmuxtogo's cookie,
 	// keeps its own, and gets its own origin as Host.
 	jar := newJar(t)
 	if code, body := jarGet(t, jar, nb.Open); code != 200 || body != "secret page" {
@@ -413,12 +413,12 @@ func TestPrivateServiceNeedsItsTicketAndCookie(t *testing.T) {
 	}
 	drain()
 	hu, _ := url.Parse(base)
-	jar.SetCookies(hu, []*http.Cookie{{Name: "webtmux_abc", Value: "sess"}, {Name: "_xsrf", Value: "mine"}, {Name: serviceCookiePrefix + "1", Value: "x"}})
+	jar.SetCookies(hu, []*http.Cookie{{Name: "tmuxtogo_abc", Value: "sess"}, {Name: "_xsrf", Value: "mine"}, {Name: serviceCookiePrefix + "1", Value: "x"}})
 	if code, _ := jarGet(t, jar, base+"/tree"); code != 200 {
 		t.Fatalf("signed in again: %d", code)
 	}
 	got := <-seen
-	if strings.Contains(got, "webtmux") || !strings.Contains(got, "_xsrf=mine") || !strings.HasSuffix(got, "|"+hu.Host) {
+	if strings.Contains(got, "tmuxtogo") || !strings.Contains(got, "_xsrf=mine") || !strings.HasSuffix(got, "|"+hu.Host) {
 		t.Fatalf("the service saw %q", got)
 	}
 	// One service's cookie does not open another.
@@ -547,25 +547,25 @@ func TestPublicServiceAndTheFlip(t *testing.T) {
 
 func TestStripServiceCookies(t *testing.T) {
 	h := http.Header{}
-	h.Add("Cookie", "a=1; webtmux_svc_123=x; webtmux_ab=s")
+	h.Add("Cookie", "a=1; tmuxtogo_svc_123=x; tmuxtogo_ab=s")
 	h.Add("Cookie", "b=2")
-	stripServiceCookies(h, []string{"webtmux_ab"})
+	stripServiceCookies(h, []string{"tmuxtogo_ab"})
 	if got := h.Values("Cookie"); len(got) != 1 || got[0] != "a=1; b=2" {
 		t.Fatalf("%q", got)
 	}
-	h = http.Header{"Cookie": {"webtmux_svc_1=x"}}
+	h = http.Header{"Cookie": {"tmuxtogo_svc_1=x"}}
 	stripServiceCookies(h, nil)
 	if _, ok := h["Cookie"]; ok {
 		t.Fatal("empty Cookie header left")
 	}
 }
 
-// Adopt mode: the launcher does not know the adopted webtmux's key, so it has
+// Adopt mode: the launcher does not know the adopted tmuxtogo's key, so it has
 // no cookie name to strip (stripCookies empty). Cookies on 127.0.0.1 span
-// ports, so the web view still sends that webtmux's session cookie to a
+// ports, so the web view still sends that tmuxtogo's session cookie to a
 // private service's front end; it must never reach the service, while the
-// service's own cookies (webtmux_-like names included) pass.
-func TestAdoptedPrivateServiceNeverSeesWebtmuxSessionCookie(t *testing.T) {
+// service's own cookies (tmuxtogo_-like names included) pass.
+func TestAdoptedPrivateServiceNeverSeesTmuxToGoSessionCookie(t *testing.T) {
 	seen := make(chan string, 16)
 	r := newRemoteSvc(t, func(w http.ResponseWriter, q *http.Request) {
 		seen <- q.Header.Get("Cookie")
@@ -587,7 +587,7 @@ func TestAdoptedPrivateServiceNeverSeesWebtmuxSessionCookie(t *testing.T) {
 	for len(seen) > 0 {
 		<-seen
 	}
-	k, err := launchauth.NewKey() // the user's own host webtmux: a key the launcher never saw
+	k, err := launchauth.NewKey() // the user's own host tmuxtogo: a key the launcher never saw
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -596,17 +596,17 @@ func TestAdoptedPrivateServiceNeverSeesWebtmuxSessionCookie(t *testing.T) {
 	jar.SetCookies(hu, []*http.Cookie{
 		{Name: k.CookieName(), Value: sess},
 		{Name: "_xsrf", Value: "mine"},
-		{Name: "webtmux_theme", Value: "dark"},
-		{Name: "webtmux_0123456789abcdef", Value: "svc"},
+		{Name: "tmuxtogo_theme", Value: "dark"},
+		{Name: "tmuxtogo_0123456789abcdef", Value: "svc"},
 	})
 	if code, _ := jarGet(t, jar, strings.TrimSuffix(list[0].URL, "/")+"/tree"); code != 200 {
 		t.Fatalf("signed in: %d", code)
 	}
 	got := <-seen
 	if strings.Contains(got, k.CookieName()) || strings.Contains(got, sess) || strings.Contains(got, serviceCookiePrefix) {
-		t.Fatalf("the service saw webtmux's or the launcher's cookie: %q", got)
+		t.Fatalf("the service saw tmuxtogo's or the launcher's cookie: %q", got)
 	}
-	for _, want := range []string{"_xsrf=mine", "webtmux_theme=dark", "webtmux_0123456789abcdef=svc"} {
+	for _, want := range []string{"_xsrf=mine", "tmuxtogo_theme=dark", "tmuxtogo_0123456789abcdef=svc"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("the service lost its own cookie %q: %q", want, got)
 		}

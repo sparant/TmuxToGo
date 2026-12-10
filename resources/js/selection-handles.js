@@ -101,15 +101,15 @@ export function handleBox({ which, x, top, h }) {
 }
 
 const CSS = `
-.wt-sel-handle { position: fixed; z-index: 29990; width: ${HANDLE_TARGET}px; box-sizing: border-box;
+.ttg-sel-handle { position: fixed; z-index: 29990; width: ${HANDLE_TARGET}px; box-sizing: border-box;
   touch-action: none; -webkit-user-select: none; user-select: none; -webkit-user-drag: none;
   -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; cursor: grab; }
-.wt-sel-handle::before { content: ''; position: absolute; left: 50%; margin-left: -${BAR / 2}px; width: ${BAR}px;
-  top: var(--bar-top, 0); height: var(--bar-h, 16px); background: var(--wt-c-4a9eff, #4a9eff); }
-.wt-sel-handle::after { content: ''; position: absolute; left: 50%; margin-left: -${KNOB / 2}px; width: ${KNOB}px; height: ${KNOB}px;
-  border-radius: 50%; background: var(--wt-c-4a9eff, #4a9eff); }
-.wt-sel-handle[data-which="start"]::after { top: calc(var(--bar-top, 0) - ${KNOB - 2}px); }
-.wt-sel-handle[data-which="end"]::after { top: calc(var(--bar-top, 0) + var(--bar-h, 16px) - 2px); }
+.ttg-sel-handle::before { content: ''; position: absolute; left: 50%; margin-left: -${BAR / 2}px; width: ${BAR}px;
+  top: var(--bar-top, 0); height: var(--bar-h, 16px); background: var(--ttg-c-4a9eff, #4a9eff); }
+.ttg-sel-handle::after { content: ''; position: absolute; left: 50%; margin-left: -${KNOB / 2}px; width: ${KNOB}px; height: ${KNOB}px;
+  border-radius: 50%; background: var(--ttg-c-4a9eff, #4a9eff); }
+.ttg-sel-handle[data-which="start"]::after { top: calc(var(--bar-top, 0) - ${KNOB - 2}px); }
+.ttg-sel-handle[data-which="end"]::after { top: calc(var(--bar-top, 0) + var(--bar-h, 16px) - 2px); }
 `;
 
 export class SelectionHandles {
@@ -134,7 +134,7 @@ export class SelectionHandles {
     // Touch-emulated mouse events never count (iOS can lose their mouseup), and every
     // flag here heals itself on any sign the press is over.
     this._down = (e) => {
-      if (e.pointerType !== 'mouse' || e.button !== 0 || e.target?.closest?.('.wt-sel-handle')) return;
+      if (e.pointerType !== 'mouse' || e.button !== 0 || e.target?.closest?.('.ttg-sel-handle')) return;
       this.busy = true; this.update();
     };
     this._heal = (e) => {
@@ -167,14 +167,14 @@ export class SelectionHandles {
     if (el) return el;
     const doc = globalThis.document;
     if (!doc?.body) return null;
-    if (!doc.getElementById('wt-sel-handle-style')) {
+    if (!doc.getElementById('ttg-sel-handle-style')) {
       const s = doc.createElement('style');
-      s.id = 'wt-sel-handle-style';
+      s.id = 'ttg-sel-handle-style';
       s.textContent = CSS;
       doc.head.appendChild(s);
     }
     el = doc.createElement('div');
-    el.className = 'wt-sel-handle';
+    el.className = 'ttg-sel-handle';
     el.dataset.which = which;
     el.setAttribute('role', 'slider');
     el.setAttribute('aria-label', which === 'start' ? 'Selection start' : 'Selection end');

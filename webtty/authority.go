@@ -5,7 +5,7 @@ package webtty
 //
 // `-w` (permit-write) used to mean exactly one thing: keystrokes may reach the
 // pty. Everything else a browser can ask for arrived later — select/kill/rename
-// a window, switch or kill a SESSION, rewrite the shared @wt_state blob, and
+// a window, switch or kill a SESSION, rewrite the shared @ttg_state blob, and
 // write a file on the machine tmux runs on — and none of it was ever put behind
 // the flag. So a "read-only" server handed any authenticated client the whole
 // tmux server plus a filesystem write primitive; the only thing they could not
@@ -133,13 +133,13 @@ func authorityOf(msgType byte) msgAuthority {
 		// Writes a file on the machine tmux runs on.
 		return authWrite
 	case TmuxSetState:
-		// Rewrites @wt_state, which every other client adopts.
+		// Rewrites @ttg_state, which every other client adopts.
 		return authWrite
 	case TmuxSetCommonState:
-		// Rewrites @wt_common_state, which every other client adopts.
+		// Rewrites @ttg_common_state, which every other client adopts.
 		return authWrite
 	case TmuxSetAppRules:
-		// Rewrites the server's rules file and @wt_app_rules, which every client of
+		// Rewrites the server's rules file and @ttg_app_rules, which every client of
 		// this server then recognises apps by.
 		return authWrite
 	case TmuxSetServerSequences:
@@ -147,7 +147,7 @@ func authorityOf(msgType byte) msgAuthority {
 		return authWrite
 	case TmuxSetSequenceGroups:
 		// Rewrites the server's applications and groups (the sequences file and
-		// @wt_app_rules), which every client recognises apps by and shows.
+		// @ttg_app_rules), which every client recognises apps by and shows.
 		return authWrite
 	case TmuxEditApplications:
 		// The same file and option as TmuxSetSequenceGroups, one change at a time.
@@ -158,7 +158,7 @@ func authorityOf(msgType byte) msgAuthority {
 		// write is shown it (user decision, item 232 Q7): a read-only viewer is refused.
 		return authWrite
 	case TmuxSetServices:
-		// Rewrites @wt_services: which remote ports the launcher forwards to
+		// Rewrites @ttg_services: which remote ports the launcher forwards to
 		// every client's browser.
 		return authWrite
 	case TmuxBufferAction:
@@ -166,7 +166,7 @@ func authorityOf(msgType byte) msgAuthority {
 		// tmux's own paste — sees.
 		return authWrite
 	case TmuxMarksAction:
-		// Rewrites @webtmux-marks, which every other client adopts.
+		// Rewrites @tmuxtogo-marks, which every other client adopts.
 		return authWrite
 	case TmuxSettingsAction:
 		// Rewrites a server-GLOBAL tmux option, a server-global HOOK, or one

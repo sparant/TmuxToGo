@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"webtmux/pkg/launchauth"
+	"tmuxtogo/pkg/launchauth"
 )
 
 func launcherServer(t *testing.T) (*Server, http.Handler, launchauth.Key) {
@@ -201,7 +201,7 @@ func TestUnixSocketListen(t *testing.T) {
 	}
 	l.Close()
 	// A stale file (nothing listening) is replaced. Closing a Go unix listener
-	// unlinks it, so recreate one the way a SIGKILLed webtmux leaves it.
+	// unlinks it, so recreate one the way a SIGKILLed tmuxtogo leaves it.
 	ul, _ := net.ListenUnix("unix", &net.UnixAddr{Name: sock, Net: "unix"})
 	ul.SetUnlinkOnClose(false)
 	ul.Close()

@@ -13,7 +13,7 @@ package webtty
 // the file.
 //
 // A transfer therefore has exactly TWO ends, and every sentence in the UI names
-// both of them: THIS BROWSER, and THE MACHINE TMUX RUNS ON. webtmux itself is
+// both of them: THIS BROWSER, and THE MACHINE TMUX RUNS ON. tmuxtogo itself is
 // deliberately never named as an endpoint. It is in the middle of every byte, but
 // a user who has to think about that has already been failed — "which of the
 // three machines does this path mean?" is the question the whole feature exists
@@ -23,12 +23,12 @@ package webtty
 // that served the page (see server/handler_transfer.go), because that connection
 // is already tunnelled through whatever ssh forwarding got the browser here and
 // needs no key material, no known_hosts, and no second credential inside
-// webtmux. "SCP" is the SHAPE of the feature — a source, a destination, files or
+// tmuxtogo. "SCP" is the SHAPE of the feature — a source, a destination, files or
 // whole folders — not its transport. Saying scp in the UI would be a promise
 // about ssh that this code does not keep.
 //
 // Paths on the far end resolve through EXACTLY the machinery a save uses
-// (savepath.go): the same `~`, the same WEBTMUX_PATH_MAP prefix rewrite, the
+// (savepath.go): the same `~`, the same TMUXTOGO_PATH_MAP prefix rewrite, the
 // same containment allowlist, the same SaveEnv the dropdown already probes for
 // and explains. That is not code thrift. A transfer that could read or write
 // outside the directories a save is confined to would reduce the save path's
@@ -89,7 +89,7 @@ func ResolveTransferSource(env SaveEnv, p string) (resolved string, isDir bool, 
 			return "", false, fmt.Errorf("%s", missingSourceMessage(env, resolved))
 		}
 		if os.IsPermission(err) {
-			return "", false, fmt.Errorf("no permission to read %s — webtmux runs as uid %d on that machine",
+			return "", false, fmt.Errorf("no permission to read %s — tmuxtogo runs as uid %d on that machine",
 				resolved, os.Getuid())
 		}
 		return "", false, fmt.Errorf("could not read %s: %v", resolved, err)
@@ -112,7 +112,7 @@ func ResolveTransferSource(env SaveEnv, p string) (resolved string, isDir bool, 
 
 // ResolveTransferDest turns a user-typed destination into a directory uploads may
 // be written into. Unlike a save's target it must already exist: an upload names
-// a place to PUT things, and a directory webtmux would have to invent is not one
+// a place to PUT things, and a directory tmuxtogo would have to invent is not one
 // the user has looked at and decided on.
 func ResolveTransferDest(env SaveEnv, dir string) (string, error) {
 	if strings.TrimSpace(dir) == "" {
@@ -133,7 +133,7 @@ func ResolveTransferDest(env SaveEnv, dir string) (string, error) {
 		return "", fmt.Errorf("%s", outsideMessage(resolved, roots))
 	}
 	if !dirWritable(resolved) {
-		return "", fmt.Errorf("webtmux cannot write to %s — it runs as uid %d on that machine",
+		return "", fmt.Errorf("tmuxtogo cannot write to %s — it runs as uid %d on that machine",
 			resolved, os.Getuid())
 	}
 	return resolved, nil
@@ -164,14 +164,14 @@ func ResolveUploadTarget(env SaveEnv, destDir, rel string) (string, error) {
 	}
 	roots := TransferRoots(env)
 	if !contained(target, roots) {
-		return "", fmt.Errorf("%s would land outside the folders webtmux may write to (%s)",
+		return "", fmt.Errorf("%s would land outside the folders tmuxtogo may write to (%s)",
 			target, strings.Join(roots, ", "))
 	}
 	// A pre-existing symlink AT the name is followed by the write, exactly as it
 	// is for a save (see resolveSavePath), so it gets the same second check.
 	if link, err := filepath.EvalSymlinks(target); err == nil && link != target {
 		if !contained(link, roots) {
-			return "", fmt.Errorf("%s is a symlink to %s, which is outside the folders webtmux may write to",
+			return "", fmt.Errorf("%s is a symlink to %s, which is outside the folders tmuxtogo may write to",
 				target, link)
 		}
 	}
@@ -344,9 +344,9 @@ func describeMode(m os.FileMode) string {
 // deployment the user is looking at a shell sitting in a directory that plainly
 // exists, and a bare "no such file" reads as a typo on their part.
 func missingSourceMessage(env SaveEnv, resolved string) string {
-	msg := fmt.Sprintf("there is no %s on the machine webtmux runs on", resolved)
+	msg := fmt.Sprintf("there is no %s on the machine tmuxtogo runs on", resolved)
 	if env.Container {
-		msg += " — webtmux is running in a container, so it does not see your host's filesystem"
+		msg += " — tmuxtogo is running in a container, so it does not see your host's filesystem"
 	}
 	if env.BaseDir != "" {
 		msg += fmt.Sprintf(". A plain name is looked for in %s", env.BaseDir)
@@ -356,13 +356,13 @@ func missingSourceMessage(env SaveEnv, resolved string) string {
 
 // outsideReadMessage is outsideMessage's counterpart for a download. Separate
 // wording rather than a shared sentence about "writing", because a refusal that
-// describes the wrong operation reads as a bug in webtmux rather than as a limit
+// describes the wrong operation reads as a bug in tmuxtogo rather than as a limit
 // on what it was configured to reach.
 func outsideReadMessage(resolved string, roots []string) string {
 	if len(roots) == 0 {
 		return blockedMessage()
 	}
-	return fmt.Sprintf("%s is outside the folders webtmux may read on that machine (%s). "+
+	return fmt.Sprintf("%s is outside the folders tmuxtogo may read on that machine (%s). "+
 		"Transfer something inside one of them, name a different folder in the save dropdown, "+
-		"or set WEBTMUX_SAVE_DIR.", resolved, strings.Join(roots, ", "))
+		"or set TMUXTOGO_SAVE_DIR.", resolved, strings.Join(roots, ", "))
 }

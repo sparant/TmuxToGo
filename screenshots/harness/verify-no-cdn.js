@@ -30,9 +30,9 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 12
 
   await page.goto('http://localhost:8090/', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => (document.querySelector('.xterm-rows')?.textContent || '').trim().length > 0, null, { timeout: 30000 }).catch(() => {});
-  await page.waitForFunction(() => !document.getElementById('wt-loader'), null, { timeout: 5000 }).catch(() => {});
+  await page.waitForFunction(() => !document.getElementById('ttg-loader'), null, { timeout: 5000 }).catch(() => {});
   const s = await page.evaluate(() => ({
-    loader: !!document.getElementById('wt-loader'),
+    loader: !!document.getElementById('ttg-loader'),
     text: (document.querySelector('.xterm-rows')?.textContent || '').trim().length,
     cssRules: [...document.styleSheets].some((sh) => /vendor\/xterm\.css/.test(sh.href || '')),
     helperPos: getComputedStyle(document.querySelector('.xterm-helpers') || document.body).position,
@@ -53,8 +53,8 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 12
     const { FitAddon } = await import('@xterm/addon-fit');
     const { Unicode11Addon } = await import('@xterm/addon-unicode11');
     class A extends lit.LitElement { render() { return lit.html`<b>a</b>`; } }
-    dec.customElement('wt-vendor-a')(A);
-    const el = document.createElement('wt-vendor-a'); document.body.appendChild(el);
+    dec.customElement('ttg-vendor-a')(A);
+    const el = document.createElement('ttg-vendor-a'); document.body.appendChild(el);
     await el.updateComplete;
     return {
       rendered: el.shadowRoot.innerHTML.includes('<b>a</b>'),

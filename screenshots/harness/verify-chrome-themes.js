@@ -1,9 +1,9 @@
 // Verification driver for the themed page chrome (toolbar, sidebar, menus, overlays).
 //
-// For each theme (webtmux, soft, classic, powershell, light, ...) it walks a fixed set of UI states and:
-//  - in webtmux, dumps every element's computed colours to
+// For each theme (tmuxtogo, soft, classic, powershell, light, ...) it walks a fixed set of UI states and:
+//  - in tmuxtogo, dumps every element's computed colours to
 //    screenshots/chrome-styles-<build>.json (BUILD env, default "branch"), so a run
-//    on local-main and a run on the branch can be compared: webtmux must be
+//    on local-main and a run on the branch can be compared: tmuxtogo must be
 //    unchanged, colour for colour;
 //  - in the other themes, checks the toolbar picked up the theme's bar colour, and
 //    flags visible text whose contrast against the background behind it is under
@@ -28,19 +28,19 @@ function check(name, ok, detail = '') {
 // Each state: what to open. Applied on a fresh page so states do not leak.
 const STATES = {
   bar: async (p) => p.evaluate(() => {
-    const s = document.querySelector('webtmux-sidebar'); if (s) s.collapsed = false;
-    document.querySelector('webtmux-toolbar').toolsOpen = true;
+    const s = document.querySelector('tmuxtogo-sidebar'); if (s) s.collapsed = false;
+    document.querySelector('tmuxtogo-toolbar').toolsOpen = true;
   }),
-  mouse: async (p) => p.evaluate(() => { const t = document.querySelector('webtmux-toolbar'); t.toolsOpen = true; t.mouseMenuOpen = true; }),
-  link: async (p) => p.evaluate(() => { document.querySelector('webtmux-toolbar').linkMenuOpen = true; }),
-  recent: async (p) => p.evaluate(() => { const t = document.querySelector('webtmux-toolbar'); t.toolsOpen = true; t.labelMenuOpen = true; }),
-  save: async (p) => p.evaluate(() => { const t = document.querySelector('webtmux-toolbar'); t.toolsOpen = true; t.saveOpen = true; }),
-  find: async (p) => p.evaluate(() => { const t = document.querySelector('webtmux-toolbar'); t.toolsOpen = true; t.findOpen = true; t.findMenuOpen = true; }),
-  shortcuts: async (p) => p.evaluate(() => { document.querySelector('webtmux-shortcuts').open = true; }),
-  expose: async (p) => p.evaluate(() => { document.querySelector('webtmux-expose')?.toggle?.(); }),
+  mouse: async (p) => p.evaluate(() => { const t = document.querySelector('tmuxtogo-toolbar'); t.toolsOpen = true; t.mouseMenuOpen = true; }),
+  link: async (p) => p.evaluate(() => { document.querySelector('tmuxtogo-toolbar').linkMenuOpen = true; }),
+  recent: async (p) => p.evaluate(() => { const t = document.querySelector('tmuxtogo-toolbar'); t.toolsOpen = true; t.labelMenuOpen = true; }),
+  save: async (p) => p.evaluate(() => { const t = document.querySelector('tmuxtogo-toolbar'); t.toolsOpen = true; t.saveOpen = true; }),
+  find: async (p) => p.evaluate(() => { const t = document.querySelector('tmuxtogo-toolbar'); t.toolsOpen = true; t.findOpen = true; t.findMenuOpen = true; }),
+  shortcuts: async (p) => p.evaluate(() => { document.querySelector('tmuxtogo-shortcuts').open = true; }),
+  expose: async (p) => p.evaluate(() => { document.querySelector('tmuxtogo-expose')?.toggle?.(); }),
   copymode: async (p) => p.evaluate(() => {
-    const s = document.querySelector('webtmux-sidebar'); if (s) s.collapsed = false;
-    document.querySelector('webtmux-toolbar').setAttribute('copymode', '');
+    const s = document.querySelector('tmuxtogo-sidebar'); if (s) s.collapsed = false;
+    document.querySelector('tmuxtogo-toolbar').setAttribute('copymode', '');
   }),
 };
 
@@ -107,8 +107,8 @@ async function main() {
   execSync("tmux -S /tmp/wt.sock send-keys -t dev:0 'clear; ls -la /etc | head -12' Enter");
   const browser = await chromium.launch();
   const dump = {};
-  // webtmux is the former Classic (the baseline compared with local-main); the new classic is green on black.
-  const themes = BUILD === 'base' ? ['webtmux'] : ['webtmux', 'soft', 'classic', 'powershell', 'light', 'cream', 'linen', 'parchment'];
+  // tmuxtogo is the former Classic (the baseline compared with local-main); the new classic is green on black.
+  const themes = BUILD === 'base' ? ['tmuxtogo'] : ['tmuxtogo', 'soft', 'classic', 'powershell', 'light', 'cream', 'linen', 'parchment'];
   for (const theme of themes) {
     for (const [state, open] of Object.entries(STATES)) {
       const ctx = await browser.newContext({ viewport: { width: 1100, height: 620 }, deviceScaleFactor: 1, httpCredentials: { username: 'wt', password: 'wt' } });
@@ -124,22 +124,22 @@ async function main() {
       await p.waitForFunction((t) => document.documentElement.dataset.termTheme === t, theme, { timeout: 5000 }).catch(() => {});
       await open(p);
       await sleep(700);
-      if (theme === 'webtmux') {
+      if (theme === 'tmuxtogo') {
         dump[state] = await p.evaluate(dumpStyles);
       } else {
-        const bar = await p.evaluate(() => getComputedStyle(document.querySelector('webtmux-toolbar')).backgroundColor);
+        const bar = await p.evaluate(() => getComputedStyle(document.querySelector('tmuxtogo-toolbar')).backgroundColor);
         if (state === 'bar') check(`${theme}: the toolbar takes the theme's bar colour`, bar === ({ soft: 'rgb(42, 40, 38)', classic: 'rgb(36, 40, 37)', powershell: 'rgb(10, 49, 101)', light: 'rgb(230, 228, 222)', cream: 'rgb(236, 230, 218)', linen: 'rgb(229, 220, 203)', parchment: 'rgb(221, 207, 182)' })[theme], bar);
         const bad = await p.evaluate(lowContrast);
         check(`${theme}/${state}: no low-contrast text`, bad.length === 0, bad.length ? '\n    ' + bad.slice(0, 12).join('\n    ') + (bad.length > 12 ? `\n    …${bad.length - 12} more` : '') : '');
       }
-      if (SHOTS && theme !== 'webtmux' || (SHOTS && BUILD !== 'base' && theme === 'webtmux' && state === 'bar')) {
+      if (SHOTS && theme !== 'tmuxtogo' || (SHOTS && BUILD !== 'base' && theme === 'tmuxtogo' && state === 'bar')) {
         await p.screenshot({ path: `/src/screenshots/chrome-${theme}-${state}.png` });
       }
       await ctx.close();
     }
   }
   if (dump.bar) fs.writeFileSync(`/src/screenshots/chrome-styles-${BUILD}.json`, JSON.stringify(dump));
-  // WebTmux (the former Classic) must draw exactly as local-main does: compare against a base run's dump.
+  // TmuxToGo (the former Classic) must draw exactly as local-main does: compare against a base run's dump.
   const basePath = '/src/screenshots/chrome-styles-base.json';
   if (BUILD !== 'base' && fs.existsSync(basePath)) {
     const base = JSON.parse(fs.readFileSync(basePath, 'utf8'));
@@ -148,7 +148,7 @@ async function main() {
       const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])];
       const diff = keys.filter((k) => a[k] !== b[k] && a[k] && b[k]);
       const shared = keys.filter((k) => a[k] && b[k]).length;
-      check(`webtmux/${state}: colours identical to local-main (${shared} elements)`, diff.length === 0,
+      check(`tmuxtogo/${state}: colours identical to local-main (${shared} elements)`, diff.length === 0,
         diff.slice(0, 5).map((k) => `\n    ${k.slice(-80)}\n      base   ${a[k]}\n      branch ${b[k]}`).join(''));
     }
   }

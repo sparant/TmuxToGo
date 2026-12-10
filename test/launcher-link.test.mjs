@@ -19,7 +19,7 @@ class FakeWS {
   say(m) { this.onmessage?.({ data: typeof m === 'string' ? m : JSON.stringify(m) }); }
   end() { this.readyState = 3; this.onclose?.(); }
 }
-const HELLO = { type: 'hello', launcher: 'webtmux-launch', ladder: 1, page: 'pg1' };
+const HELLO = { type: 'hello', launcher: 'tmuxtogo-launch', ladder: 1, page: 'pg1' };
 
 function rig(o = {}) {
   FakeWS.all = [];
@@ -72,7 +72,7 @@ test('a valid hello within the deadline makes the launcher the owner', () => {
 });
 
 test('probe outcomes that mean page: index page (socket fails), bad first message, deadline, non-JSON', () => {
-  // plain webtmux answers the upgrade with the index page (200): the socket closes unopened
+  // plain tmuxtogo answers the upgrade with the index page (200): the socket closes unopened
   let r = rig(); r.link.boot(); FakeWS.all[0].end();
   assert.equal(r.link.owner(), 'page'); assert.deepEqual(r.owners, []);
   // a first message that is not a valid hello
@@ -177,7 +177,7 @@ test('words for the link menu from the ladder state', () => {
   assert.equal(ladderWords(null), null);
   assert.equal(ladderWords({ phase: 'running' }), null);
   assert.equal(ladderWords({ phase: 'rebuilding', rungName: 'ssh' }).head, 'Signing in…');
-  assert.equal(ladderWords({ phase: 'rebuilding', rungName: 'remote' }).head, 'Starting webtmux…');
+  assert.equal(ladderWords({ phase: 'rebuilding', rungName: 'remote' }).head, 'Starting tmuxtogo…');
   const b = ladderWords({ phase: 'backoff', failures: 3, backoffMs: 8000, at: 1000 }, 1000);
   assert.equal(b.body, 'Reconnecting — attempt 3, next in 8 s');
   assert.equal(ladderWords({ phase: 'backoff', failures: 3, backoffMs: 8000, at: 1000 }, 4000).body, 'Reconnecting — attempt 3, next in 5 s');

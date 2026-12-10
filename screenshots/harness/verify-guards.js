@@ -9,8 +9,8 @@
 //
 // Two boots, because "read-only" is a property of the server process:
 //
-//   WT_PERMIT_WRITE=0 DRIVER=verify-guards.js WT_MODE=ro bash run.sh
-//   DRIVER=verify-guards.js WT_MODE=rw bash run.sh
+//   TTG_PERMIT_WRITE=0 DRIVER=verify-guards.js TTG_MODE=ro bash run.sh
+//   DRIVER=verify-guards.js TTG_MODE=rw bash run.sh
 //
 // The read-only pass deliberately sends some frames RAW over the websocket,
 // bypassing the client-side guard. The client refusing is the honesty boundary;
@@ -24,7 +24,7 @@ const { stateOption } = require('./state-option.js');
 
 const URL = 'http://localhost:8090/';
 const SOCK = '/tmp/wt.sock';
-const MODE = process.env.WT_MODE === 'ro' ? 'ro' : 'rw';
+const MODE = process.env.TTG_MODE === 'ro' ? 'ro' : 'rw';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let page;
@@ -39,8 +39,8 @@ const el = (tag) => (fn, arg) => page.evaluate(([t, f, a]) => {
   return eval(f)(node, node.shadowRoot, a);
 }, [tag, fn.toString(), arg]);
 
-const toolbar = el('webtmux-toolbar');
-const sidebar = el('webtmux-sidebar');
+const toolbar = el('tmuxtogo-toolbar');
+const sidebar = el('tmuxtogo-sidebar');
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
 
 const tmux = (...args) => execFileSync('tmux', ['-u', '-S', SOCK, ...args], { encoding: 'utf8' });
@@ -100,7 +100,7 @@ async function readOnly() {
   // Captures are view-only, so Exposé must still fill.
   await page.keyboard.press('Control+Alt+f');
   await sleep(3500);
-  const tiles = await el('webtmux-expose')((n, rr) => rr.querySelectorAll('.tile').length);
+  const tiles = await el('tmuxtogo-expose')((n, rr) => rr.querySelectorAll('.tile').length);
   check('captures still arrive (Exposé fills)', tiles > 0, `${tiles} tiles`);
   await page.keyboard.press('Escape');
   await sleep(800);
@@ -184,7 +184,7 @@ async function readWrite() {
     `${before} -> ${activeWindow('dev')} (wanted ${other})`);
 
   // ---- save confinement --------------------------------------------------------
-  // The harness runs webtmux and tmux in one container, so the pane's own
+  // The harness runs tmuxtogo and tmux in one container, so the pane's own
   // directory IS visible: that directory is the allowlist, and /tmp is not.
   const winId = await mgr((m) => m.focusedUnit?.layout?.activeWindowId);
   const paneDir = tmux('display-message', '-p', '-t', '=dev:', '#{pane_current_path}').trim();

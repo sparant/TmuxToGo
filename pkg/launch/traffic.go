@@ -2,11 +2,11 @@ package launch
 
 // How much the browser's port carries, and how fast.
 //
-// Over SSH every byte between the browser and webtmux passes through
+// Over SSH every byte between the browser and tmuxtogo passes through
 // pipeFront (front.go), so the launcher can count it there for free. The
 // count is the browser's traffic only: the launcher's own health checks go
 // straight to the ssh forward and never cross the front. It is payload, as the
-// browser and webtmux see it — what ssh adds on the wire (encryption, framing,
+// browser and tmuxtogo see it — what ssh adds on the wire (encryption, framing,
 // keepalives, compression) is not in it.
 //
 // A terminal's link is idle nearly all the time, so bytes over a minute says
@@ -23,8 +23,8 @@ package launch
 //
 // Each line also counts requests. The front passes bytes, not HTTP, so a
 // request is an exchange on one connection: the browser sends something and
-// webtmux answers. A page fetch is one; so is a keystroke whose echo comes
-// back over the WebSocket. Output webtmux pushes unasked (a program printing)
+// tmuxtogo answers. A page fetch is one; so is a keystroke whose echo comes
+// back over the WebSocket. Output tmuxtogo pushes unasked (a program printing)
 // is not. With --traffic-log, each line's exchanges and pushes are also
 // written out one by one, with what each was for (see traffic_log.go).
 //
@@ -35,7 +35,7 @@ package launch
 // firstLoadMax after the first byte regardless, as "first 5.0s". After that, a line each interval that had
 // traffic; a quiet interval prints nothing, so a launcher left for days does
 // not fill its console with zeros. The totals are printed once more when the
-// launcher exits. Local mode has no front — webtmux binds the browser's port
+// launcher exits. Local mode has no front — tmuxtogo binds the browser's port
 // itself — so there is nothing to count there.
 
 import (
@@ -73,8 +73,8 @@ type traffic struct {
 	keep bool
 
 	mu         sync.Mutex
-	down, up   int64         // webtmux to the browser; the browser to webtmux
-	requests   int64         // exchanges: the browser sent, webtmux answered
+	down, up   int64         // tmuxtogo to the browser; the browser to tmuxtogo
+	requests   int64         // exchanges: the browser sent, tmuxtogo answered
 	active     time.Duration // closed busy periods, each with its readQuantum
 	open       bool          // a busy period is open: start..last
 	first      time.Time     // the first byte ever; zero before it
@@ -116,7 +116,7 @@ func (t *traffic) clock() time.Time {
 	return time.Now()
 }
 
-// add records n bytes moving, upward (browser to webtmux) or down, on one
+// add records n bytes moving, upward (browser to tmuxtogo) or down, on one
 // connection whose bytes are not looked at.
 func (t *traffic) add(n int, upward bool) {
 	t.mu.Lock()
@@ -277,7 +277,7 @@ type trafficWriter struct {
 }
 
 // Write counts the browser's bytes before passing them on, so a request is on
-// record before its answer can be; webtmux's once the browser has them.
+// record before its answer can be; tmuxtogo's once the browser has them.
 func (c trafficWriter) Write(p []byte) (int, error) {
 	var what []reqReason
 	if c.t.keep {

@@ -1,7 +1,7 @@
 package webtty
 
-// Writes of the two UI state blobs (a view profile's @wt_state_<key>, and
-// @wt_common_state). The server owns each blob's sequence number, its "rev" (item 308).
+// Writes of the two UI state blobs (a view profile's @ttg_state_<key>, and
+// @ttg_common_state). The server owns each blob's sequence number, its "rev" (item 308).
 //
 // A write that carries "casBase" (the rev it was built on; 0 for nothing stored) is
 // stored only if that is the stored rev, as rev casBase+1, and is answered with a
@@ -15,7 +15,7 @@ package webtty
 // when its own rev is past the stored one, otherwise dropped; no answer.
 //
 // Both go through a compare-and-swap in the tmux server (tmux.Controller
-// .CompareAndSetGlobalOption), so two webtmux processes on one tmux server cannot both
+// .CompareAndSetGlobalOption), so two tmuxtogo processes on one tmux server cannot both
 // win with the same rev.
 
 import (

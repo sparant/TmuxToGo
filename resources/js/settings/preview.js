@@ -1,7 +1,7 @@
 // The preview's settings (components/pip-overlay.js): the edge the bar docks to,
 // whether the preview is hidden, the bar's thickness on its current axis, and the
 // corner the next pinned window goes to. All in the shared store's `pip` section, so
-// every browser on this tmux server sees the same (the thickness per webtmux
+// every browser on this tmux server sees the same (the thickness per tmuxtogo
 // instance and axis: preview-slots.js barThickFor).
 //
 // The preview's own bar buttons (dock, hide) and its grip's release change them only
@@ -19,7 +19,7 @@ import {
 
 const section = (deps) => deps?.stateStore?.section?.('pip') || {};
 const pipOf = (deps) => deps?.manager?.pip || null;
-const instance = (win) => (win && win.webtmux_instance) || '';
+const instance = (win) => (win && win.tmuxtogo_instance) || '';
 
 // Top / Bottom / Left / Right, the order the bar's "⋯" menu uses (item-actions.js
 // BAR_EDGE_ORDER). The value is the stored `pip.previewEdge` the dock buttons write.

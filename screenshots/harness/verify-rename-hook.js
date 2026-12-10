@@ -49,7 +49,7 @@ const hookLines = () => tmux('show-hooks', '-g')
 const winOpt = (win, name) => tmux('show-options', '-w', '-t', win, '-q', '-v', name);
 
 const toolbar = (fn, arg) => page.evaluate(([f, a]) => {
-  const el = document.querySelector('webtmux-toolbar');
+  const el = document.querySelector('tmuxtogo-toolbar');
   return eval(f)(el, el.shadowRoot, a);
 }, [fn.toString(), arg]);
 
@@ -112,7 +112,7 @@ const clickWindow = async (label) => {
   page.on('console', (m) => { if (m.type() === 'error') console.log('  [page error]', m.text()); });
   page.on('pageerror', (e) => console.log('  [page exception]', e.message));
   await page.goto(URL.replace('//', '//wt:wt@'));
-  await page.waitForSelector('webtmux-toolbar', { timeout: 15000 });
+  await page.waitForSelector('tmuxtogo-toolbar', { timeout: 15000 });
   await sleep(2500);
 
   // ── 1. no hook: the row is drawn, inert, and honest ────────────────────────
@@ -134,11 +134,11 @@ const clickWindow = async (label) => {
   const wins = tmux('list-windows', '-a', '-F', '#{window_id}|#{session_name}|#{window_name}')
     .split('\n').filter(Boolean).map((l) => l.split('|'));
   const [w1, w2, w3] = wins;
-  tmux('set-option', '-w', '-t', w1[0], '@wt_rename_handler', 'claude-session');
-  tmux('set-option', '-w', '-t', w1[0], '@wt_rename_target', '%0');
-  tmux('set-option', '-w', '-t', w1[0], '@wt_rename_last', w1[2]); // in sync
-  tmux('set-option', '-w', '-t', w2[0], '@wt_rename_handler', 'claude-session');
-  tmux('set-option', '-w', '-t', w2[0], '@wt_rename_last', 'a-name-it-no-longer-has');
+  tmux('set-option', '-w', '-t', w1[0], '@ttg_rename_handler', 'claude-session');
+  tmux('set-option', '-w', '-t', w1[0], '@ttg_rename_target', '%0');
+  tmux('set-option', '-w', '-t', w1[0], '@ttg_rename_last', w1[2]); // in sync
+  tmux('set-option', '-w', '-t', w2[0], '@ttg_rename_handler', 'claude-session');
+  tmux('set-option', '-w', '-t', w2[0], '@ttg_rename_last', 'a-name-it-no-longer-has');
 
   await openMenu();
   st = await rowState();
@@ -167,7 +167,7 @@ const clickWindow = async (label) => {
   // ── 4. the global switch, against tmux ────────────────────────────────────
   await clickRow();
   check('unticking removes the hook from tmux', hookLines().length === 0, hookLines().join(' | '));
-  const stash = tmux('show-options', '-g', '-q', '-v', '@wt_rename_hook_saved');
+  const stash = tmux('show-options', '-g', '-q', '-v', '@ttg_rename_hook_saved');
   check('the hook is stashed, as JSON, before it is removed',
     stash.includes('/tmp/on-rename-probe.sh') && stash.trim().startsWith('['), stash.slice(0, 80));
   await reopen();
@@ -183,18 +183,18 @@ const clickWindow = async (label) => {
   check('the restored hook is the command that was there',
     back[0] && back[0].includes('/tmp/on-rename-probe.sh'), back[0]);
   check('the stash is cleared once the hook is back',
-    tmux('show-options', '-g', '-q', '-v', '@wt_rename_hook_saved') === '');
+    tmux('show-options', '-g', '-q', '-v', '@ttg_rename_hook_saved') === '');
 
   // ── 5. the per-window switch ──────────────────────────────────────────────
   await reopen();
   await clickWindow(`${w1[1]}:${w1[2]}`);
   check('switching a window off clears its live handler',
-    winOpt(w1[0], '@wt_rename_handler') === '', winOpt(w1[0], '@wt_rename_handler'));
+    winOpt(w1[0], '@ttg_rename_handler') === '', winOpt(w1[0], '@ttg_rename_handler'));
   check('switching a window off stashes its handler',
-    winOpt(w1[0], '@wt_rename_handler_saved') === 'claude-session',
-    winOpt(w1[0], '@wt_rename_handler_saved'));
+    winOpt(w1[0], '@ttg_rename_handler_saved') === 'claude-session',
+    winOpt(w1[0], '@ttg_rename_handler_saved'));
   check('the OTHER window is untouched',
-    winOpt(w2[0], '@wt_rename_handler') === 'claude-session');
+    winOpt(w2[0], '@ttg_rename_handler') === 'claude-session');
   check('the hook itself is untouched by a per-window click', hookLines().length === 1);
 
   await reopen();
@@ -206,10 +206,10 @@ const clickWindow = async (label) => {
 
   await clickWindow(`${w1[1]}:${w1[2]}`);
   check('switching it back on restores the handler',
-    winOpt(w1[0], '@wt_rename_handler') === 'claude-session',
-    winOpt(w1[0], '@wt_rename_handler'));
+    winOpt(w1[0], '@ttg_rename_handler') === 'claude-session',
+    winOpt(w1[0], '@ttg_rename_handler'));
   check('switching it back on clears the hook\'s last-pushed guard',
-    winOpt(w1[0], '@wt_rename_last') === '', winOpt(w1[0], '@wt_rename_last'));
+    winOpt(w1[0], '@ttg_rename_last') === '', winOpt(w1[0], '@ttg_rename_last'));
 
   await reopen();
   await page.screenshot({ path: `${OUT}/rename-hook-windows.png` });

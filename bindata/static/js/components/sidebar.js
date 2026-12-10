@@ -65,7 +65,7 @@ const PEEK_MS = 3200;
 // In a native host's web view (host-bridge.js marks <html data-wt-hosted>).
 const hostedPage = () => { try { return document.documentElement.hasAttribute('data-wt-hosted'); } catch (e) { return false; } };
 
-class WebtmuxSidebar extends LitElement {
+class TmuxToGoSidebar extends LitElement {
   static properties = {
     // One section shown alone (sidebar-sections.js: 'windows', 'marks', 'clipboard'),
     // or null for everything. Set by the host bridge as it opens the panel; back to
@@ -124,7 +124,7 @@ class WebtmuxSidebar extends LitElement {
     dragOverSession: { type: String },
     // Session-tab REORDER drag state (distinct from the window-link drag above).
     // tmux has no native session order (it lists sessions alphabetically and has no
-    // swap-session), so this order is a webtmux-local, per-browser preference.
+    // swap-session), so this order is a tmuxtogo-local, per-browser preference.
     draggingSession: { type: String },
     // The session tab the reorder drop is hovering, and whether it lands AFTER it
     // (pointer past the tab's horizontal midpoint) — drives the insertion marker.
@@ -159,7 +159,7 @@ class WebtmuxSidebar extends LitElement {
     // was flashing about has to be findable here the moment you arrive. Replaced
     // wholesale on every refresh (lit re-renders on identity), never mutated.
     alerts: { type: Object },
-    // This webtmux was started without `-w`: every control in here changes tmux
+    // This tmuxtogo was started without `-w`: every control in here changes tmux
     // (selecting a window moves the shared console, never mind new/kill/rename/
     // drag), so on a read-only server the sidebar becomes what it already half is
     // — a list. Reflected to a `readonly` attribute for the CSS below; set by the
@@ -192,8 +192,8 @@ class WebtmuxSidebar extends LitElement {
     :host {
       display: block;
       width: 330px;
-      background: var(--wt-c-16213e, #16213e);
-      border-left: 1px solid var(--wt-c-0f3460, #0f3460);
+      background: var(--ttg-c-16213e, #16213e);
+      border-left: 1px solid var(--ttg-c-0f3460, #0f3460);
       padding: 12px;
       overflow-y: auto;
       transition: width 0.2s, padding 0.2s;
@@ -212,7 +212,7 @@ class WebtmuxSidebar extends LitElement {
     .ro-note {
       display: block;
       margin-top: 6px;
-      color: var(--wt-c-f2c774, #f2c774);
+      color: var(--ttg-c-f2c774, #f2c774);
       font-size: 10.5px;
       line-height: 1.4;
     }
@@ -223,10 +223,10 @@ class WebtmuxSidebar extends LitElement {
        expands to full width and its ResizeObserver re-fits xterm automatically. */
     :host(.overlay) {
       position: fixed;
-      top: calc(var(--wt-toolbar-h, 0px) + var(--wt-host-inset-top, 0px));
-      right: var(--wt-host-inset-right, 0px);
-      height: calc(100% - var(--wt-toolbar-h, 0px) - var(--wt-host-inset-top, 0px) - var(--wt-host-inset-bottom, 0px));
-      max-width: var(--wt-blk-maxw, none);   /* a host's blocked rectangles: js/panel-region.js */
+      top: calc(var(--ttg-toolbar-h, 0px) + var(--ttg-host-inset-top, 0px));
+      right: var(--ttg-host-inset-right, 0px);
+      height: calc(100% - var(--ttg-toolbar-h, 0px) - var(--ttg-host-inset-top, 0px) - var(--ttg-host-inset-bottom, 0px));
+      max-width: var(--ttg-blk-maxw, none);   /* a host's blocked rectangles: js/panel-region.js */
       z-index: 50;
       box-shadow: -8px 0 24px rgba(0, 0, 0, 0.5);
     }
@@ -234,17 +234,17 @@ class WebtmuxSidebar extends LitElement {
     /* In a native host's panel region (panel-host.js): fills the region, whatever
        the float/mount pref says. Below the overlay rules so it wins over both. (Not
        the class .region: that is a split-view region's, styled by index.html.) */
-    :host(.wt-panel-region) {
+    :host(.ttg-panel-region) {
       position: fixed;
-      left: var(--wt-panel-x, 0px);
-      top: var(--wt-panel-y, 0px);
+      left: var(--ttg-panel-x, 0px);
+      top: var(--ttg-panel-y, 0px);
       right: auto;
-      width: var(--wt-panel-w, 330px);
-      /* The scrolling box stops above the host's bottom reserve (--wt-panel-pad-bottom,
+      width: var(--ttg-panel-w, 330px);
+      /* The scrolling box stops above the host's bottom reserve (--ttg-panel-pad-bottom,
          the same rule Exposé, Pinned and Last used keep), so rows never scroll under
          the host's buttons; a shadow paints the panel's background down the reserve. */
-      height: calc(var(--wt-panel-h, 100%) - var(--wt-panel-pad-bottom, 0px));
-      box-shadow: 0 var(--wt-panel-pad-bottom, 0px) 0 0 var(--wt-c-16213e, #16213e);
+      height: calc(var(--ttg-panel-h, 100%) - var(--ttg-panel-pad-bottom, 0px));
+      box-shadow: 0 var(--ttg-panel-pad-bottom, 0px) 0 0 var(--ttg-c-16213e, #16213e);
       box-sizing: border-box;
       border-left: none;
       transition: none;
@@ -265,17 +265,17 @@ class WebtmuxSidebar extends LitElement {
     }
 
     .shortcut-hint {
-      color: var(--wt-c-888888, #888);
+      color: var(--ttg-c-888888, #888);
       font-size: 13px;
     }
 
     .shortcut-hint kbd {
-      background: var(--wt-c-1a1a2e, #1a1a2e);
-      border: 1px solid var(--wt-c-0f3460, #0f3460);
+      background: var(--ttg-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--ttg-c-0f3460, #0f3460);
       border-radius: 4px;
       padding: 1px 6px;
-      color: var(--wt-c-4a9eff, #4a9eff);
-      font-family: var(--wt-code-font);
+      color: var(--ttg-c-4a9eff, #4a9eff);
+      font-family: var(--ttg-code-font);
       font-size: 12px;
     }
 
@@ -303,18 +303,18 @@ class WebtmuxSidebar extends LitElement {
     .seg > span {
       flex: 1 1 50%;
       padding: 6px 6px;
-      color: var(--wt-c-4a5a78, #4a5a78);
-      background: var(--wt-c-11172b, #11172b);
+      color: var(--ttg-c-4a5a78, #4a5a78);
+      background: var(--ttg-c-11172b, #11172b);
       transition: background 0.2s, color 0.2s;
     }
 
     .seg > span + span {
-      border-left: 1px solid var(--wt-c-0f3460, #0f3460);
+      border-left: 1px solid var(--ttg-c-0f3460, #0f3460);
     }
 
     .seg > span.on {
-      color: var(--wt-c-ffffff, #fff);
-      background: var(--wt-c-0f3460, #0f3460);
+      color: var(--ttg-c-ffffff, #fff);
+      background: var(--ttg-c-0f3460, #0f3460);
       font-weight: 600;
     }
 
@@ -323,15 +323,15 @@ class WebtmuxSidebar extends LitElement {
     }
 
     .mode-toggles .mode-btn.seg:hover > span:not(.on) {
-      color: var(--wt-c-8aa4cc, #8aa4cc);
+      color: var(--ttg-c-8aa4cc, #8aa4cc);
     }
 
     .mode-btn {
       width: 100%;
-      background: var(--wt-c-1a1a2e, #1a1a2e);
-      border: 1px solid var(--wt-c-0f3460, #0f3460);
+      background: var(--ttg-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--ttg-c-0f3460, #0f3460);
       border-radius: 4px;
-      color: var(--wt-c-4a9eff, #4a9eff);
+      color: var(--ttg-c-4a9eff, #4a9eff);
       padding: 9px;
       font-size: 14px;
       cursor: pointer;
@@ -339,8 +339,8 @@ class WebtmuxSidebar extends LitElement {
     }
 
     .mode-btn:hover {
-      border-color: var(--wt-c-4a9eff, #4a9eff);
-      color: var(--wt-c-ffffff, #fff);
+      border-color: var(--ttg-c-4a9eff, #4a9eff);
+      color: var(--ttg-c-ffffff, #fff);
     }
 
     .sidebar-content {
@@ -355,7 +355,7 @@ class WebtmuxSidebar extends LitElement {
     }
 
     h3 {
-      color: var(--wt-c-e94560, #e94560);
+      color: var(--ttg-c-e94560, #e94560);
       font-size: 16px;
       text-transform: uppercase;
       letter-spacing: 1px;
@@ -373,7 +373,7 @@ class WebtmuxSidebar extends LitElement {
 
     /* One row of the window list = the stoplight dot + the tab, side by side. The
        dot lives OUTSIDE the tab button for the same reason it does in the recents
-       strip: the active row is filled solid var(--wt-c-e94560, #e94560), and a red "stopped" dot on that
+       strip: the active row is filled solid var(--ttg-c-e94560, #e94560), and a red "stopped" dot on that
        fill was nearly invisible — precisely when you most want to see it. Out here it
        always has the sidebar's own background behind it. The "+" row carries an empty
        dot-width spacer so every tab in the list still shares one left edge. */
@@ -392,22 +392,22 @@ class WebtmuxSidebar extends LitElement {
        tracks, so the browser sizes the time track to its widest cell (a row without a
        time leaves an empty cell). The two-up grids (panel region, full screen) put one
        row per cell, which cannot share tracks: _fitTimeCols() measures there. */
-    :host(:not(.wt-panel-region):not(.wt-full)) .window-tabs {
+    :host(:not(.ttg-panel-region):not(.ttg-full)) .window-tabs {
       display: grid;
       grid-template-columns: auto minmax(0, 1fr) max-content;
       gap: 4px 6px;
     }
-    :host(:not(.wt-panel-region):not(.wt-full)) .window-tabs > .wrow:not(.plus-row) {
+    :host(:not(.ttg-panel-region):not(.ttg-full)) .window-tabs > .wrow:not(.plus-row) {
       display: grid;
       grid-column: 1 / -1;
       grid-template-columns: subgrid;
       column-gap: inherit;
     }
-    :host(:not(.wt-panel-region):not(.wt-full)) .window-tabs > :not(.wrow),
-    :host(:not(.wt-panel-region):not(.wt-full)) .window-tabs > .plus-row { grid-column: 1 / -1; }
-    :host(:not(.wt-panel-region):not(.wt-full)) .window-tabs > .wrow > .killbar-row { grid-column: 1 / -1; }
+    :host(:not(.ttg-panel-region):not(.ttg-full)) .window-tabs > :not(.wrow),
+    :host(:not(.ttg-panel-region):not(.ttg-full)) .window-tabs > .plus-row { grid-column: 1 / -1; }
+    :host(:not(.ttg-panel-region):not(.ttg-full)) .window-tabs > .wrow > .killbar-row { grid-column: 1 / -1; }
     .wrow > .work-age { flex: 0 0 auto; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    :host(.wt-full) .window-tabs .wrow > .work-age { min-width: var(--tw, 0px); }
+    :host(.ttg-full) .window-tabs .wrow > .work-age { min-width: var(--tw, 0px); }
 
     /* In a native host's panel region the sidebar can be far wider than a sidebar
        (the bottom half of a foldable propped on a table): there each session's list
@@ -418,7 +418,7 @@ class WebtmuxSidebar extends LitElement {
        The track's minimum is the larger of 260px and half the list, which is what
        caps it at two. The "+" row spans both columns, under them. One column when
        narrower. */
-    :host(.wt-panel-region) .window-tabs {
+    :host(.ttg-panel-region) .window-tabs {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(max(260px, calc((100% - 16px) / 2)), 1fr));
       column-gap: 16px;
@@ -429,48 +429,48 @@ class WebtmuxSidebar extends LitElement {
        heading's line instead of taking a row: right-aligned at its natural size, the
        heading kept left and vertically centred against it. The row has no height of
        its own, so the list starts right under that line. */
-    :host(.wt-panel-region) .mode-row {
+    :host(.ttg-panel-region) .mode-row {
       position: absolute;
       top: 0;
       right: 0;
       margin: 0;
       z-index: 1;
     }
-    :host(.wt-panel-region) .mode-row .mode-toggles { flex-wrap: nowrap; }
-    :host(.wt-panel-region) .mode-row .mode-toggles .mode-btn.seg {
+    :host(.ttg-panel-region) .mode-row .mode-toggles { flex-wrap: nowrap; }
+    :host(.ttg-panel-region) .mode-row .mode-toggles .mode-btn.seg {
       flex: 0 0 auto;
       width: max-content;
       min-width: 102px;   /* the width the switch has in a desktop sidebar's row of three */
       min-height: 28px;
     }
-    :host(.wt-panel-region) .mode-row .mode-toggles .mode-btn.seg > span {
+    :host(.ttg-panel-region) .mode-row .mode-toggles .mode-btn.seg > span {
       display: flex;
       align-items: center;
     }
-    :host(.wt-panel-region) .mode-row + h3 {
+    :host(.ttg-panel-region) .mode-row + h3 {
       display: flex;
       align-items: center;
       min-height: 30px;
       padding-right: 118px;
       box-sizing: border-box;
     }
-    :host(.wt-panel-region) .window-tabs > * { min-width: 0; }
+    :host(.ttg-panel-region) .window-tabs > * { min-width: 0; }
     /* Equal boxes: every row reserves the same room for its time badge (drawn in it,
        right-aligned, whether or not the row has one), so no tab is wider than its
        neighbour; the name stays on ONE line with an ellipsis. The whole name is in the
        row's hover card / touch-hold hint. */
-    :host(.wt-panel-region) .window-tabs .wrow { position: relative; padding-right: var(--tw, 0px); }
-    :host(.wt-panel-region) .window-tabs .wrow > .window-tab {
+    :host(.ttg-panel-region) .window-tabs .wrow { position: relative; padding-right: var(--tw, 0px); }
+    :host(.ttg-panel-region) .window-tabs .wrow > .window-tab {
       flex: 1 1 0;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    :host(.wt-panel-region) .window-tabs .wrow > .work-age {
+    :host(.ttg-panel-region) .window-tabs .wrow > .work-age {
       position: absolute; right: 0; top: 50%; transform: translateY(-50%);
       width: var(--tw, auto); text-align: right;
     }
-    :host(.wt-panel-region) .window-tabs > .plus-row { grid-column: 1 / -1; }
+    :host(.ttg-panel-region) .window-tabs > .plus-row { grid-column: 1 / -1; }
 
     /* Full screen (a host's panelFull, full-panels.js: the closed phone): the whole
        box inside the host's insets, the toolbar row too, opaque, over everything the
@@ -482,12 +482,12 @@ class WebtmuxSidebar extends LitElement {
        viewport: on the iPhone a fixed element follows WebKit's layout viewport, which
        is brought up to date lazily, and the list showed displaced until a tap. Never
        a sideways scroll, no transform. */
-    :host(.wt-full) {
+    :host(.ttg-full) {
       position: absolute;
-      left: var(--wt-full-l, 0px);
-      top: var(--wt-full-t, 0px);
-      right: var(--wt-full-r, 0px);
-      bottom: var(--wt-full-b, 0px);
+      left: var(--ttg-full-l, 0px);
+      top: var(--ttg-full-t, 0px);
+      right: var(--ttg-full-r, 0px);
+      bottom: var(--ttg-full-b, 0px);
       width: auto;
       height: auto;
       max-width: none;
@@ -518,13 +518,13 @@ class WebtmuxSidebar extends LitElement {
       min-height: 48px;
       margin: 0 -12px 8px;
       padding: 0 4px 0 12px;
-      background: var(--wt-c-16213e, #16213e);
-      border-bottom: 1px solid var(--wt-c-0f3460, #0f3460);
+      background: var(--ttg-c-16213e, #16213e);
+      border-bottom: 1px solid var(--ttg-c-0f3460, #0f3460);
     }
     .full-title {
       flex: 1 1 auto;
       min-width: 0;
-      color: var(--wt-c-eaf0ff, #eaf0ff);
+      color: var(--ttg-c-eaf0ff, #eaf0ff);
       font-size: 16px;
       font-weight: 600;
     }
@@ -536,7 +536,7 @@ class WebtmuxSidebar extends LitElement {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      color: var(--wt-c-cfd8ff, #cfd8ff);
+      color: var(--ttg-c-cfd8ff, #cfd8ff);
       background: transparent;
       border: none;
       border-radius: 8px;
@@ -544,34 +544,34 @@ class WebtmuxSidebar extends LitElement {
       line-height: 1;
       cursor: pointer;
     }
-    .full-close:active { background: var(--wt-c-0f3460, #0f3460); }
+    .full-close:active { background: var(--ttg-c-0f3460, #0f3460); }
     /* Comfortable rows, and two to a line row-wise when the list is wide enough (the
        closed Duo in landscape), as in the panel region. */
-    :host(.wt-full) .window-tabs {
+    :host(.ttg-full) .window-tabs {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(max(260px, calc((100% - 16px) / 2)), 1fr));
       column-gap: 16px;
       row-gap: 4px;
       align-items: start;
     }
-    :host(.wt-full) .window-tabs > * { min-width: 0; }
-    :host(.wt-full) .window-tabs > .plus-row { grid-column: 1 / -1; }
-    :host(.wt-full) .window-tab { min-height: 44px; }
+    :host(.ttg-full) .window-tabs > * { min-width: 0; }
+    :host(.ttg-full) .window-tabs > .plus-row { grid-column: 1 / -1; }
+    :host(.ttg-full) .window-tab { min-height: 44px; }
     .window-tab, .session-tab { touch-action: manipulation; }   /* a double tap renames, never zooms */
     /* One section alone under the full-screen heading (sidebar-sections.js): its own
        heading would say the same again. */
-    :host(.wt-full[section='marks']) .marks-h,
-    :host(.wt-full[section='clipboard']) .clip-h { display: none; }
+    :host(.ttg-full[section='marks']) .marks-h,
+    :host(.ttg-full[section='clipboard']) .clip-h { display: none; }
     .section-empty {
-      color: var(--wt-c-8fa3c8, #8fa3c8); font-size: 13px; line-height: 1.5;
+      color: var(--ttg-c-8fa3c8, #8fa3c8); font-size: 13px; line-height: 1.5;
       margin: 8px 0 12px;
     }
 
     /* Working-status dot — the same stoplight the recents tabs, the preview tiles and
-       Exposé show, read from the same @wt_working value: green = working, green ring
+       Exposé show, read from the same @ttg_working value: green = working, green ring
        = working in the background, amber = prompting (blocked on your answer), red =
        waiting for work to do, unfilled = not reporting. Clients drive it with:
-       tmux set -w @wt_working 1|3|2|0 (set -u to clear). The words come from
+       tmux set -w @ttg_working 1|3|2|0 (set -u to clear). The words come from
        stoplight.js and hovering the dot prints the key. */
     .work, .work-gap {
       flex: 0 0 auto; width: 8px; height: 8px; box-sizing: border-box;
@@ -597,9 +597,9 @@ class WebtmuxSidebar extends LitElement {
       width: 100%;
       box-sizing: border-box;
       text-align: left;
-      background: var(--wt-c-1a1a2e, #1a1a2e);
-      color: var(--wt-c-888888, #888);
-      border: 1px solid var(--wt-c-0f3460, #0f3460);
+      background: var(--ttg-c-1a1a2e, #1a1a2e);
+      color: var(--ttg-c-888888, #888);
+      border: 1px solid var(--ttg-c-0f3460, #0f3460);
       border-radius: 4px;
       padding: 6px 10px;
       font-size: 15px;
@@ -628,7 +628,7 @@ class WebtmuxSidebar extends LitElement {
       line-height: 17px;
       text-align: center;
       border-radius: 3px;
-      color: var(--wt-c-f3a7b4, #f3a7b4);
+      color: var(--ttg-c-f3a7b4, #f3a7b4);
       font-size: 15px;
     }
     .window-tab:hover .kill, .session-tab:hover .kill { display: block; }
@@ -646,18 +646,18 @@ class WebtmuxSidebar extends LitElement {
       width: 18px;
       height: 18px;
       border-radius: 3px;
-      color: var(--wt-c-888888, #888);
+      color: var(--ttg-c-888888, #888);
       align-items: center;
       justify-content: center;
     }
     .window-tab .pin svg { width: 12px; height: 12px; display: block; }
     .window-tab:hover .pin { display: flex; }
-    .window-tab .pin.on { display: flex; color: var(--wt-c-e94560, #e94560); opacity: 0.7; }
+    .window-tab .pin.on { display: flex; color: var(--ttg-c-e94560, #e94560); opacity: 0.7; }
     .window-tab:hover .pin.on { opacity: 1; }
     /* The active row is filled with the accent: a lit pin there is drawn white. */
-    .window-tab.active .pin, .window-tab.active .pin.on { color: var(--wt-c-ffffff, #fff); }
-    .window-tab .pin:hover { background: var(--wt-c-0f3460, #0f3460); color: var(--wt-c-ffffff, #fff); opacity: 1; }
-    .window-tab .kill:hover, .session-tab .kill:hover { background: var(--wt-c-e94560, #e94560); color: var(--wt-c-ffffff, #fff); }
+    .window-tab.active .pin, .window-tab.active .pin.on { color: var(--ttg-c-ffffff, #fff); }
+    .window-tab .pin:hover { background: var(--ttg-c-0f3460, #0f3460); color: var(--ttg-c-ffffff, #fff); opacity: 1; }
+    .window-tab .kill:hover, .session-tab .kill:hover { background: var(--ttg-c-e94560, #e94560); color: var(--ttg-c-ffffff, #fff); }
 
     /* Pending kill: the row is being torn down but the layout that removes it
        has not arrived yet (kill-session on a busy session can take a good while
@@ -673,7 +673,7 @@ class WebtmuxSidebar extends LitElement {
       position: relative;
       height: 4px;
       border-radius: 2px;
-      background: var(--wt-c-0f3460, #0f3460);
+      background: var(--ttg-c-0f3460, #0f3460);
       overflow: hidden;
     }
     .killbar::after {
@@ -683,15 +683,15 @@ class WebtmuxSidebar extends LitElement {
       bottom: 0;
       width: 40%;
       border-radius: 2px;
-      background: var(--wt-c-e94560, #e94560);
-      animation: wt-killbar 1.1s ease-in-out infinite;
+      background: var(--ttg-c-e94560, #e94560);
+      animation: ttg-killbar 1.1s ease-in-out infinite;
     }
-    @keyframes wt-killbar {
+    @keyframes ttg-killbar {
       from { left: -40%; }
       to { left: 100%; }
     }
     .killbar-label {
-      color: var(--wt-c-666666, #666);
+      color: var(--ttg-c-666666, #666);
       font-size: 12px;
       line-height: 1;
       margin-top: 2px;
@@ -713,14 +713,14 @@ class WebtmuxSidebar extends LitElement {
     .wrow.killing > .window-tab:hover { opacity: 1; }
 
     .window-tab:hover {
-      border-color: var(--wt-c-e94560, #e94560);
-      color: var(--wt-c-ffffff, #fff);
+      border-color: var(--ttg-c-e94560, #e94560);
+      color: var(--ttg-c-ffffff, #fff);
     }
 
     .window-tab.active {
-      background: var(--wt-c-e94560, #e94560);
-      border-color: var(--wt-c-e94560, #e94560);
-      color: var(--wt-c-ffffff, #fff);
+      background: var(--ttg-c-e94560, #e94560);
+      border-color: var(--ttg-c-e94560, #e94560);
+      color: var(--ttg-c-ffffff, #fff);
     }
 
     /* Being PREVIEWED (pointer resting on it, or the arrow keys/type-ahead sitting
@@ -728,11 +728,11 @@ class WebtmuxSidebar extends LitElement {
        the whole point of the browse is that nothing has happened yet. */
     .window-tab.previewing {
       border-style: dashed;
-      border-color: var(--wt-c-4fd6ff, #4fd6ff);
-      color: var(--wt-c-ffffff, #fff);
+      border-color: var(--ttg-c-4fd6ff, #4fd6ff);
+      color: var(--ttg-c-ffffff, #fff);
     }
 
-    /* The attention flash (.wt-alert…) is spliced in from alert-flash.js, so a row
+    /* The attention flash (.ttg-alert…) is spliced in from alert-flash.js, so a row
        here blinks in the same colours, at the same rate, as the tab in the recents
        strip for the very same window. */
 
@@ -760,14 +760,14 @@ class WebtmuxSidebar extends LitElement {
       top: -3px;
       height: 2px;
       border-radius: 2px;
-      background: var(--wt-c-4a9eff, #4a9eff);
-      box-shadow: 0 0 6px rgba(var(--wt-c-4a9eff-rgb, 74, 158, 255), 0.9);
+      background: var(--ttg-c-4a9eff, #4a9eff);
+      box-shadow: 0 0 6px rgba(var(--ttg-c-4a9eff-rgb, 74, 158, 255), 0.9);
     }
 
     .window-edit {
-      background: var(--wt-c-0f3460, #0f3460);
-      color: var(--wt-c-ffffff, #fff);
-      border: 1px solid var(--wt-c-e94560, #e94560);
+      background: var(--ttg-c-0f3460, #0f3460);
+      color: var(--ttg-c-ffffff, #fff);
+      border: 1px solid var(--ttg-c-e94560, #e94560);
       border-radius: 4px;
       padding: 6px 10px;
       font-size: 15px;
@@ -778,11 +778,11 @@ class WebtmuxSidebar extends LitElement {
     }
 
     .session-info {
-      color: var(--wt-c-666666, #666);
+      color: var(--ttg-c-666666, #666);
       font-size: 14px;
       margin-top: 16px;
       padding-top: 12px;
-      border-top: 1px solid var(--wt-c-0f3460, #0f3460);
+      border-top: 1px solid var(--ttg-c-0f3460, #0f3460);
     }
 
     .session-tabs {
@@ -794,9 +794,9 @@ class WebtmuxSidebar extends LitElement {
 
     .session-tab {
       position: relative;
-      background: var(--wt-c-1a1a2e, #1a1a2e);
-      color: var(--wt-c-888888, #888);
-      border: 1px solid var(--wt-c-0f3460, #0f3460);
+      background: var(--ttg-c-1a1a2e, #1a1a2e);
+      color: var(--ttg-c-888888, #888);
+      border: 1px solid var(--ttg-c-0f3460, #0f3460);
       border-radius: 4px;
       padding: 6px 10px;
       font-size: 15px;
@@ -838,24 +838,24 @@ class WebtmuxSidebar extends LitElement {
     .cmd-edit {
       flex: 1 1 100%;
       min-width: 0;
-      background: var(--wt-c-0f3460, #0f3460);
-      color: var(--wt-c-ffffff, #fff);
-      border: 1px solid var(--wt-c-4a9eff, #4a9eff);
+      background: var(--ttg-c-0f3460, #0f3460);
+      color: var(--ttg-c-ffffff, #fff);
+      border: 1px solid var(--ttg-c-4a9eff, #4a9eff);
       border-radius: 4px;
       padding: 5px 8px;
       font-size: 13px;
-      font-family: var(--wt-code-font);
+      font-family: var(--ttg-code-font);
       box-sizing: border-box;
       outline: none;
     }
-    .cmd-edit::placeholder { color: var(--wt-c-6a7a9e, #6a7a9e); }
+    .cmd-edit::placeholder { color: var(--ttg-c-6a7a9e, #6a7a9e); }
 
     /* Inline session rename input (double-click a session tab). Mirrors .window-edit
        but sized like a session tab so it doesn't jump the row. */
     .session-edit {
-      background: var(--wt-c-0f3460, #0f3460);
-      color: var(--wt-c-ffffff, #fff);
-      border: 1px solid var(--wt-c-4a9eff, #4a9eff);
+      background: var(--ttg-c-0f3460, #0f3460);
+      color: var(--ttg-c-ffffff, #fff);
+      border: 1px solid var(--ttg-c-4a9eff, #4a9eff);
       border-radius: 4px;
       padding: 6px 10px;
       font-size: 15px;
@@ -866,27 +866,27 @@ class WebtmuxSidebar extends LitElement {
     }
 
     .session-tab:hover {
-      border-color: var(--wt-c-4a9eff, #4a9eff);
-      color: var(--wt-c-ffffff, #fff);
+      border-color: var(--ttg-c-4a9eff, #4a9eff);
+      color: var(--ttg-c-ffffff, #fff);
     }
 
     /* The session whose windows the list below shows, when a click only looked at it (item 333). */
     .session-tab.listed:not(.active) {
-      border-color: var(--wt-c-4a9eff, #4a9eff);
-      color: var(--wt-c-ffffff, #fff);
+      border-color: var(--ttg-c-4a9eff, #4a9eff);
+      color: var(--ttg-c-ffffff, #fff);
     }
 
     .session-tab.active {
-      background: var(--wt-c-4a9eff, #4a9eff);
-      border-color: var(--wt-c-4a9eff, #4a9eff);
-      color: var(--wt-c-ffffff, #fff);
+      background: var(--ttg-c-4a9eff, #4a9eff);
+      border-color: var(--ttg-c-4a9eff, #4a9eff);
+      color: var(--ttg-c-ffffff, #fff);
     }
 
     /* A session tab highlighted as the drop target while dragging a window onto it
        (drag-to-link): bright ring so it reads as "drop here to link the window". */
     .session-tab.link-target {
-      border-color: var(--wt-c-37d17a, #37d17a);
-      color: var(--wt-c-ffffff, #fff);
+      border-color: var(--ttg-c-37d17a, #37d17a);
+      color: var(--ttg-c-ffffff, #fff);
       box-shadow: 0 0 0 2px rgba(55, 209, 122, 0.6);
     }
 
@@ -896,7 +896,7 @@ class WebtmuxSidebar extends LitElement {
       margin-left: 4px;
     }
 
-    /* Session-tab reordering (webtmux-local — tmux has no native session order). */
+    /* Session-tab reordering (tmuxtogo-local — tmux has no native session order). */
     .session-tab[draggable] { cursor: grab; }
     .session-tab.sdragging { opacity: 0.4; cursor: grabbing; }
     /* A vertical insertion line on the side the dragged session will land — mirrors
@@ -909,8 +909,8 @@ class WebtmuxSidebar extends LitElement {
       bottom: 0;
       width: 2px;
       border-radius: 2px;
-      background: var(--wt-c-4a9eff, #4a9eff);
-      box-shadow: 0 0 6px rgba(var(--wt-c-4a9eff-rgb, 74, 158, 255), 0.9);
+      background: var(--ttg-c-4a9eff, #4a9eff);
+      box-shadow: 0 0 6px rgba(var(--ttg-c-4a9eff-rgb, 74, 158, 255), 0.9);
     }
     .session-tab.sdrop-before::before { left: -3px; }
     .session-tab.sdrop-after::after { right: -3px; }
@@ -938,13 +938,13 @@ class WebtmuxSidebar extends LitElement {
       height: 22px;
       background: transparent;
       border: none;
-      color: var(--wt-c-6f7fa5, #6f7fa5);
+      color: var(--ttg-c-6f7fa5, #6f7fa5);
       font-size: 12px;
       line-height: 22px;
       padding: 0;
       cursor: pointer;
     }
-    .twisty:hover { color: var(--wt-c-4a9eff, #4a9eff); }
+    .twisty:hover { color: var(--ttg-c-4a9eff, #4a9eff); }
 
     /* Insertion line for a session reorder in the tree — the horizontal counterpart
        of .sdrop-before/.sdrop-after, in the same colour and weight. */
@@ -956,8 +956,8 @@ class WebtmuxSidebar extends LitElement {
       right: 0;
       height: 2px;
       border-radius: 2px;
-      background: var(--wt-c-4a9eff, #4a9eff);
-      box-shadow: 0 0 6px rgba(var(--wt-c-4a9eff-rgb, 74, 158, 255), 0.9);
+      background: var(--ttg-c-4a9eff, #4a9eff);
+      box-shadow: 0 0 6px rgba(var(--ttg-c-4a9eff-rgb, 74, 158, 255), 0.9);
     }
     .session-tab.tdrop-before::before { top: -3px; }
     .session-tab.tdrop-after::after { bottom: -3px; }
@@ -967,7 +967,7 @@ class WebtmuxSidebar extends LitElement {
     .window-tabs.tree-wins {
       margin: 4px 0 0 8px;
       padding-left: 10px;
-      border-left: 1px solid var(--wt-c-22345c, #22345c);
+      border-left: 1px solid var(--ttg-c-22345c, #22345c);
       margin-bottom: 6px;
     }
 
@@ -975,40 +975,40 @@ class WebtmuxSidebar extends LitElement {
        whole branch lights, exactly as its session tab does, because it is the same
        action and the same target. */
     .window-tabs.link-into {
-      border-left-color: var(--wt-c-37d17a, #37d17a);
+      border-left-color: var(--ttg-c-37d17a, #37d17a);
       box-shadow: -2px 0 0 0 rgba(55, 209, 122, 0.6);
     }
 
     .tree-new { width: 100%; text-align: left; margin-top: 4px; }
-    .tree-empty { color: var(--wt-c-666666, #666); font-size: 14px; padding: 6px 2px; }
+    .tree-empty { color: var(--ttg-c-666666, #666); font-size: 14px; padding: 6px 2px; }
 
     /* The live type-ahead phrase, shown only while it is narrowing the tree. */
     .filter-chip {
       display: flex;
       align-items: baseline;
       gap: 6px;
-      background: var(--wt-c-1a1a2e, #1a1a2e);
-      border: 1px solid var(--wt-c-0f3460, #0f3460);
+      background: var(--ttg-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--ttg-c-0f3460, #0f3460);
       border-radius: 4px;
       padding: 4px 8px;
       margin-bottom: 8px;
       font-size: 13px;
     }
-    .fc-label { color: var(--wt-c-6f7fa5, #6f7fa5); text-transform: uppercase; letter-spacing: 1px; font-size: 11px; }
-    .fc-text { color: var(--wt-c-ffffff, #fff); flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-    .fc-hint { color: var(--wt-c-6f7fa5, #6f7fa5); font-size: 11px; }
+    .fc-label { color: var(--ttg-c-6f7fa5, #6f7fa5); text-transform: uppercase; letter-spacing: 1px; font-size: 11px; }
+    .fc-text { color: var(--ttg-c-ffffff, #fff); flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .fc-hint { color: var(--ttg-c-6f7fa5, #6f7fa5); font-size: 11px; }
     .fc-clear {
       flex: 0 0 auto;
       background: transparent;
       border: none;
-      color: var(--wt-c-f3a7b4, #f3a7b4);
+      color: var(--ttg-c-f3a7b4, #f3a7b4);
       font-size: 13px;
       line-height: 1;
       padding: 2px 3px;
       border-radius: 3px;
       cursor: pointer;
     }
-    .fc-clear:hover { background: var(--wt-c-e94560, #e94560); color: var(--wt-c-ffffff, #fff); }
+    .fc-clear:hover { background: var(--ttg-c-e94560, #e94560); color: var(--ttg-c-ffffff, #fff); }
 
     /* ---- touch: one "⋯" per row instead of the hover controls (item-actions.js) ---
        The pin and × on a window row, the × on a session tab, a "+" entry's × and the
@@ -1026,26 +1026,26 @@ class WebtmuxSidebar extends LitElement {
     }
     /* The armed item's drag handle (touch-drag.js): the only part that takes the finger
        for a drag, so the list still scrolls everywhere else. */
-    .wt-grip {
+    .ttg-grip {
       position: absolute; left: -1px; top: -1px; bottom: -1px; width: 44px;
       display: inline-flex; align-items: center; justify-content: center;
-      font-size: 20px; line-height: 1; color: var(--wt-c-4fd6ff, #4fd6ff);
-      background: var(--wt-c-0f3460, #0f3460);
-      box-shadow: inset 0 0 0 1px var(--wt-c-4fd6ff, #4fd6ff);
+      font-size: 20px; line-height: 1; color: var(--ttg-c-4fd6ff, #4fd6ff);
+      background: var(--ttg-c-0f3460, #0f3460);
+      box-shadow: inset 0 0 0 1px var(--ttg-c-4fd6ff, #4fd6ff);
       border-radius: 4px 0 0 4px;
       touch-action: none; cursor: grab; z-index: 2;
       -webkit-user-select: none; user-select: none;
       -webkit-touch-callout: none; -webkit-user-drag: none;
     }
     /* Six dots, drawn — never a font glyph (touch-drag.js GRIP_DOTS_CSS). */
-    .wt-grip::after { content: ''; display: block; width: 10px; height: 16px; background-image: radial-gradient(circle, currentColor 1.7px, transparent 2.1px); background-size: 5px 5.334px; background-repeat: repeat; }
+    .ttg-grip::after { content: ''; display: block; width: 10px; height: 16px; background-image: radial-gradient(circle, currentColor 1.7px, transparent 2.1px); background-size: 5px 5.334px; background-repeat: repeat; }
     .window-tab.armed, .session-tab.armed { position: relative; padding-left: 50px !important; }
     /* An item a finger tapped (tap-arm.js): its hover, held for the second tap. */
     .armed {
-      outline: 2px dashed var(--wt-c-4fd6ff, #4fd6ff) !important;
+      outline: 2px dashed var(--ttg-c-4fd6ff, #4fd6ff) !important;
       outline-offset: -2px;
       background: rgba(79, 214, 255, 0.16) !important;
-      color: var(--wt-c-ffffff, #fff) !important;
+      color: var(--ttg-c-ffffff, #fff) !important;
     }
     @media (hover: none), (pointer: coarse) {
       .window-tab .kill, .session-tab .kill, .buf .kill { display: none !important; }
@@ -1089,9 +1089,9 @@ class WebtmuxSidebar extends LitElement {
     // A tap arms an item (its hover, on a touch screen); a second tap confirms — tap-arm.js.
     this._tapArm = new TapArm({
       item: (path) => this._armItem(path),
-      control: (path) => path.some((n) => n?.classList && (n.classList.contains('wt-more') || n.classList.contains('kill')
+      control: (path) => path.some((n) => n?.classList && (n.classList.contains('ttg-more') || n.classList.contains('kill')
         || n.classList.contains('pin') || n.classList.contains('work-age') || n.classList.contains('bpaste')
-        || n.classList.contains('wt-grip')
+        || n.classList.contains('ttg-grip')
         || n.tagName === 'INPUT')),
       onArm: (key, el) => this._onArm(key, el),
       onConfirm: (key, el) => this._onArmConfirm(key, el),
@@ -1163,7 +1163,7 @@ class WebtmuxSidebar extends LitElement {
     this.dropIndex = -1;
     this.dropSession = '';
     this.dragOverSession = '';
-    // Session-reorder drag state + the persisted webtmux-local session order (a list
+    // Session-reorder drag state + the persisted tmuxtogo-local session order (a list
     // of session names; unknown/new sessions fall through to the server's order).
     this.draggingSession = '';
     this.sessionDropTarget = '';
@@ -1276,7 +1276,7 @@ class WebtmuxSidebar extends LitElement {
   // every render (times tick, rows come and go) and on every resize.
   _fitTimeCols() {
     const cl = this.classList;
-    if (!cl.contains('wt-panel-region') && !cl.contains('wt-full')) return;
+    if (!cl.contains('ttg-panel-region') && !cl.contains('ttg-full')) return;
     for (const list of this.shadowRoot.querySelectorAll('.window-tabs')) {
       const rows = [...list.querySelectorAll(':scope > .wrow:not(.plus-row)')];
       for (const r of rows) r.style.removeProperty('--tw');
@@ -1376,7 +1376,7 @@ class WebtmuxSidebar extends LitElement {
       if (!this._peeking && !first && !this.region && !this._quietCollapse) clientStore.patchSection('sidebar', { collapsed: this.collapsed });
       this._quietCollapse = false;
       // Keep the toolbar's toggle icon in sync with our collapsed state.
-      this.dispatchEvent(new CustomEvent('webtmux-sidebar-collapsed', {
+      this.dispatchEvent(new CustomEvent('tmuxtogo-sidebar-collapsed', {
         bubbles: true, composed: true, detail: { collapsed: this.collapsed, peek: this._peeking },
       }));
     }
@@ -1386,8 +1386,8 @@ class WebtmuxSidebar extends LitElement {
       this.classList.toggle('overlay', this.overlay);
       setTimeout(() => { try { this.unit?.fit(); } catch (e) {} }, 80);
     }
-    if (changedProperties.has('region')) this.classList.toggle('wt-panel-region', !!this.region);
-    this.classList.toggle('wt-full', this.full);
+    if (changedProperties.has('region')) this.classList.toggle('ttg-panel-region', !!this.region);
+    this.classList.toggle('ttg-full', this.full);
     // Full screen and open: placed now, and kept placed while it stays open.
     if (this.full && !this.collapsed) {
       this._fullPlacer ??= new FullPlacer(() => this._placeFull());
@@ -1439,8 +1439,8 @@ class WebtmuxSidebar extends LitElement {
   // "⋯" menu keeps Rename there.
   _doubleTapItem(path) {
     if (this.full || this.readOnly) return null;
-    if (path.some((n) => n?.classList && (n.classList.contains('wt-more') || n.classList.contains('kill')
-      || n.classList.contains('pin') || n.classList.contains('work-age') || n.classList.contains('wt-grip')
+    if (path.some((n) => n?.classList && (n.classList.contains('ttg-more') || n.classList.contains('kill')
+      || n.classList.contains('pin') || n.classList.contains('work-age') || n.classList.contains('ttg-grip')
       || n.tagName === 'INPUT'))) return null;
     for (const n of path) {
       if (!n?.classList) continue;
@@ -1455,7 +1455,7 @@ class WebtmuxSidebar extends LitElement {
   // Picture-in-Picture box can treat an OPEN sidebar (side-by-side column or
   // popped-out overlay) as its right boundary — it offsets its right-corner
   // positions by this so it never overlaps the sidebar. 0 when collapsed/hidden.
-  // Mounted, the same width also goes out as --wt-sidebar-dock-w: a right-docked
+  // Mounted, the same width also goes out as --ttg-sidebar-dock-w: a right-docked
   // preview bar sits just inside it (see index.html).
   _publishSidebarWidth() {
     // A PEEK publishes nothing: it is a transient notice, like a tooltip, and having
@@ -1466,8 +1466,8 @@ class WebtmuxSidebar extends LitElement {
     const w = (this.collapsed || this._peeking || this.region || this.full) ? 0 : Math.round(this.getBoundingClientRect().width);
     try {
       const s = document.documentElement.style;
-      s.setProperty('--wt-sidebar-w', w + 'px');
-      s.setProperty('--wt-sidebar-dock-w', (this.overlay ? 0 : w) + 'px');
+      s.setProperty('--ttg-sidebar-w', w + 'px');
+      s.setProperty('--ttg-sidebar-dock-w', (this.overlay ? 0 : w) + 'px');
     } catch (e) {}
   }
 
@@ -1555,7 +1555,7 @@ class WebtmuxSidebar extends LitElement {
       // The host's view decides what shows (item 164): it is told, and says it briefly.
       const win = globalThis;
       if (tag && typeof win.dispatchEvent === 'function' && typeof win.CustomEvent === 'function') {
-        win.dispatchEvent(new win.CustomEvent('webtmux-host-peek', { cancelable: true, detail: { tag } }));
+        win.dispatchEvent(new win.CustomEvent('tmuxtogo-host-peek', { cancelable: true, detail: { tag } }));
       }
       return;
     }
@@ -1709,8 +1709,8 @@ class WebtmuxSidebar extends LitElement {
     this.requestUpdate();
   }
 
-  // Flip between the two views. Durable (StateStore → @wt_state), so it survives a
-  // reload, a reconnect and a webtmux restart, and every browser on this tmux server
+  // Flip between the two views. Durable (StateStore → @ttg_state), so it survives a
+  // reload, a reconnect and a tmuxtogo restart, and every browser on this tmux server
   // agrees on which view the sidebar is in. Any in-progress type-ahead is dropped:
   // the phrase FILTERS in the tree and merely SELECTS in the list, so carrying it
   // across would silently change what it was doing.
@@ -1829,7 +1829,7 @@ class WebtmuxSidebar extends LitElement {
         <div class="sidebar-content" tabindex="0" @keydown=${this.onKeyDown}>
           ${this.modeRow()}
           <h3>tmux</h3>
-          <p style="color: var(--wt-c-666666, #666); font-size: 16px;">Connecting...</p>
+          <p style="color: var(--ttg-c-666666, #666); font-size: 16px;">Connecting...</p>
         </div>
       `;
     }
@@ -1853,13 +1853,13 @@ class WebtmuxSidebar extends LitElement {
       </div>
       <!-- The shared hover hint. position:fixed, so it can sit last and still land
            anywhere on screen; it escapes the panel's own overflow-y clip. -->
-      <div class="wt-tip"></div>
+      <div class="ttg-tip"></div>
       <!-- The kill confirmation, positioned at whichever × asked. Same reason it
            sits last and is position:fixed; its contents are built imperatively so
            this element is stable across re-renders. -->
-      <div class="wt-confirm"></div>
+      <div class="ttg-confirm"></div>
       <!-- A row's "⋯" menu on a touch screen (item-menu.js); stable for the same reason. -->
-      <div class="wt-imenu"></div>
+      <div class="ttg-imenu"></div>
     `;
   }
 
@@ -1967,9 +1967,9 @@ class WebtmuxSidebar extends LitElement {
   // An armed window row or session tab carries a grip: a finger on it drags the item
   // exactly as a mouse does (touch-drag.js) — reorder, or a row onto a session to link.
   _addGrip(el, kind) {
-    if ((kind !== 'w' && kind !== 's') || this.readOnly || el.querySelector(':scope > .wt-grip')) return;
+    if ((kind !== 'w' && kind !== 's') || this.readOnly || el.querySelector(':scope > .ttg-grip')) return;
     const g = document.createElement('span');
-    g.className = 'wt-grip';
+    g.className = 'ttg-grip';
     g.setAttribute('role', 'button');
     g.setAttribute('aria-label', 'Drag to move');
     bindGrip(g, el, {
@@ -1982,7 +1982,7 @@ class WebtmuxSidebar extends LitElement {
   }
 
   _removeGrips() {
-    for (const g of this.renderRoot?.querySelectorAll('.wt-grip') || []) g.remove();
+    for (const g of this.renderRoot?.querySelectorAll('.ttg-grip') || []) g.remove();
   }
 
   // What an armed item says: its name, then what a second tap does.
@@ -2005,7 +2005,7 @@ class WebtmuxSidebar extends LitElement {
   // says what the row is at that moment.
   _more(label, title, actions) {
     return html`<span
-      class="wt-more row-more"
+      class="ttg-more row-more"
       role="button"
       aria-label=${label}
       aria-haspopup="menu"
@@ -2118,7 +2118,7 @@ class WebtmuxSidebar extends LitElement {
   // that could only describe ONE command — a session holds windows that do the same
   // KIND of thing, but rarely only one kind.
   //
-  // The menu lives on the tmux session (@wt_newcmds), so it is shared by every
+  // The menu lives on the tmux session (@ttg_newcmds), so it is shared by every
   // client, outlives the tab, and can be declared by scripts/stack.sh.
   renderPlusRow(node) {
     const menu = this._menu(node.name);
@@ -2396,7 +2396,7 @@ class WebtmuxSidebar extends LitElement {
           data-widx=${i}
           data-win=${win.id}
           data-sess=${win.session || ''}
-          class="window-tab has-kill has-pin has-more ${this._isActiveRow(win) ? 'active' : ''} ${elsewhere ? 'elsewhere' : ''} ${this._isDraggingRow(win) ? 'dragging' : ''} ${this._dropLine(node, i) ? 'drop-before' : ''} ${this._isPaneRow(win) ? 'wt-preview-glow' : (!this._isActiveRow(win) && this._isPreviewRow(win) ? (this.previewSource === SOURCE.SIDEBAR ? 'previewing' : 'wt-preview-glow') : '')} ${alertClass(this._alert(win))}"
+          class="window-tab has-kill has-pin has-more ${this._isActiveRow(win) ? 'active' : ''} ${elsewhere ? 'elsewhere' : ''} ${this._isDraggingRow(win) ? 'dragging' : ''} ${this._dropLine(node, i) ? 'drop-before' : ''} ${this._isPaneRow(win) ? 'ttg-preview-glow' : (!this._isActiveRow(win) && this._isPreviewRow(win) ? (this.previewSource === SOURCE.SIDEBAR ? 'previewing' : 'ttg-preview-glow') : '')} ${alertClass(this._alert(win))}"
           draggable="true"
           @mouseenter=${(e) => { if (pointerOrigin.hoverAllowed(e)) this.previewWindowRow(win.id, win.session); }}
           @mouseleave=${() => { if (!this._tapArm.armed) this.endPreview(); }}
@@ -2713,7 +2713,7 @@ class WebtmuxSidebar extends LitElement {
     return this._isCurrentSession(sessionName);
   }
 
-  // --- Session-tab reorder drag (tmux has no native session order; webtmux-local) ---
+  // --- Session-tab reorder drag (tmux has no native session order; tmuxtogo-local) ---
   onSessionDragStart(e, sessionName) {
     this.draggingSession = sessionName;
     try {
@@ -3033,7 +3033,7 @@ class WebtmuxSidebar extends LitElement {
     return id !== this.activeWindow && (this.elsewhereWindows || []).includes(id);
   }
 
-  // A window's raw @wt_working value for its stoplight dot. Prefer the layout's
+  // A window's raw @ttg_working value for its stoplight dot. Prefer the layout's
   // GLOBAL allWorking map (one `list-windows -a` covering every session) over the
   // per-session copy carried on the window row — the same order of preference the
   // recents dots use, so one window's dot can never read differently in the sidebar
@@ -3137,7 +3137,7 @@ class WebtmuxSidebar extends LitElement {
     return this._applySessionOrder(list);
   }
 
-  // Reorder the server's session list by the persisted webtmux-local order. Names in
+  // Reorder the server's session list by the persisted tmuxtogo-local order. Names in
   // the stored order sort by their stored position; names NOT in it (new sessions)
   // keep their server order and trail the known ones (Array.prototype.sort is stable).
   _applySessionOrder(sessions) {
@@ -3466,8 +3466,8 @@ class WebtmuxSidebar extends LitElement {
   // Paste into either rename input (window or session): insert the PATH-TRIMMED text
   // rather than the raw clipboard. Renaming is very often "call it after the thing I am
   // working on", and the thing is on the clipboard as a path —
-  // `webtmux/plan-webtmux-portable-deps.md` when what you want is
-  // `plan-webtmux-portable-deps`. See paste-name.js for what is and isn't trimmed.
+  // `tmuxtogo/plan-tmuxtogo-portable-deps.md` when what you want is
+  // `plan-tmuxtogo-portable-deps`. See paste-name.js for what is and isn't trimmed.
   //
   // Only the paste path goes through this; typing is untouched, so the transform is
   // always attached to an action the user just took and stays editable afterwards. The
@@ -3550,7 +3550,7 @@ class WebtmuxSidebar extends LitElement {
   }
 
   // Keep the rename input visible: the keyboard arriving (a visualViewport resize, or
-  // the host's bottom inset changing -> 'webtmux-full-layout') can push the row out of
+  // the host's bottom inset changing -> 'tmuxtogo-full-layout') can push the row out of
   // the sidebar's scrolling box, so scroll it back in now and after each such change,
   // until the rename ends.
   _keepRenameInView() {
@@ -3565,17 +3565,17 @@ class WebtmuxSidebar extends LitElement {
     const vv = window.visualViewport;
     const onChange = () => { show(); requestAnimationFrame?.(show); };
     vv?.addEventListener?.('resize', onChange);
-    window.addEventListener('webtmux-full-layout', onChange);
+    window.addEventListener('tmuxtogo-full-layout', onChange);
     this._renameWatch = () => {
       vv?.removeEventListener?.('resize', onChange);
-      window.removeEventListener('webtmux-full-layout', onChange);
+      window.removeEventListener('tmuxtogo-full-layout', onChange);
       this._renameWatch = null;
     };
   }
 
   _stopRenameWatch() { this._renameWatch?.(); this._unpadRename(); }
 
-  // The rename field above the keyboard's top (rename-lift.js, webtmux-ios item 152): the
+  // The rename field above the keyboard's top (rename-lift.js, tmuxtogo-ios item 152): the
   // host's bottom inset now, the inset it will have once a field has the keyboard
   // (profile.fieldKeyboard), and the visual viewport. The sidebar's scroll box is scrolled
   // so the row's bottom sits above that line, with room added at the list's end when the
@@ -3647,7 +3647,7 @@ class WebtmuxSidebar extends LitElement {
   // --- Preview pin (left of the × on a window row) ---
   // Toggles the window in the live preview (the bar tiles / corner boxes), exactly
   // as Ctrl+Alt+I does for the focused window — but for any row. The SplitManager
-  // owns the preview, so this only asks (webtmux-preview-pin) and the answer comes
+  // owns the preview, so this only asks (tmuxtogo-preview-pin) and the answer comes
   // back as previewIds.
   _isPinned(win) { return (this.previewIds || []).includes(win.id); }
 
@@ -3670,7 +3670,7 @@ class WebtmuxSidebar extends LitElement {
 
   togglePreviewPin(win) {
     if (!win?.id) return;
-    window.dispatchEvent(new CustomEvent('webtmux-preview-pin', {
+    window.dispatchEvent(new CustomEvent('tmuxtogo-preview-pin', {
       detail: { windowId: win.id, session: win.session || this._ownSession(), index: win.index, name: win.name || 'bash' },
     }));
   }
@@ -3818,10 +3818,10 @@ class WebtmuxSidebar extends LitElement {
   }
 }
 
-// The persisted webtmux-local session order (array of session names), or [] if
-// absent/corrupt. tmux itself has no session order, so this is a webtmux
+// The persisted tmuxtogo-local session order (array of session names), or [] if
+// absent/corrupt. tmux itself has no session order, so this is a tmuxtogo
 // preference for how the sidebar lists sessions — shared via the common blob
-// (@wt_common_state), so every browser and view profile on this server sees the same order.
+// (@ttg_common_state), so every browser and view profile on this server sees the same order.
 function readSessionOrder() {
   const v = commonStore.get('sessionOrder', []);
   return Array.isArray(v) ? v.filter((n) => typeof n === 'string') : [];
@@ -3835,4 +3835,4 @@ function readCollapsed(sidebarSection) {
   return new Set(Array.isArray(v) ? v.filter((n) => typeof n === 'string') : []);
 }
 
-customElements.define('webtmux-sidebar', WebtmuxSidebar);
+customElements.define('tmuxtogo-sidebar', TmuxToGoSidebar);

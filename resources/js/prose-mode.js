@@ -14,7 +14,7 @@
 //
 // Pure apart from the default storage/location, so test/prose-mode.test.mjs injects both.
 
-export const PROSE_KEY = 'webtmux-prose-text';
+export const PROSE_KEY = 'tmuxtogo-prose-text';
 export const PROSE_MODES = Object.freeze(['mono', 'smart']);
 export const PROSE_DEFAULT = 'smart';
 export const WEBGL_REASON = 'Needs the standard renderer: the WebGL renderer is on (Terminal > WebGL renderer), so text stays monospace.';
@@ -40,7 +40,7 @@ export function urlDebug(search) {
 // The screen-wide gate (alternate screen / mouse → the pane in monospace unless its program is
 // a prose program) is a switch while the user evaluates without it (2026-12-03): OFF by
 // default; `?prose-gate=1` turns it on for the page, `?prose-gate=0` off; setGate() stores it.
-export const PROSE_GATE_KEY = 'webtmux-prose-gate';
+export const PROSE_GATE_KEY = 'tmuxtogo-prose-gate';
 export function urlGate(search) {
   try {
     const v = new URLSearchParams(search ?? globalThis.location?.search ?? '').get('prose-gate');
@@ -51,7 +51,7 @@ export function urlGate(search) {
 // Markdown marks (Terminal > Markdown marks; prose-markdown.js): code spans monospace with a
 // tint, **bold** bold, inside prose runs. Its own switch, ON by default; no effect in Monospace.
 // `?prose-md=1` / `?prose-md=0` for the page; setMd() stores it. Never touches the Text choice.
-export const PROSE_MD_KEY = 'webtmux-prose-md';
+export const PROSE_MD_KEY = 'tmuxtogo-prose-md';
 export function urlMd(search) {
   try {
     const v = new URLSearchParams(search ?? globalThis.location?.search ?? '').get('prose-md');
@@ -69,8 +69,8 @@ export function urlMd(search) {
 // browser's stored choice.
 const hostInit = () => {
   try {
-    if (!globalThis.webkit?.messageHandlers?.webtmuxHost) return null;
-    return globalThis.__webtmuxHostInit?.profile?.proseText === true;
+    if (!globalThis.webkit?.messageHandlers?.tmuxToGoHost) return null;
+    return globalThis.__tmuxToGoHostInit?.profile?.proseText === true;
   } catch (e) { return null; }
 };
 

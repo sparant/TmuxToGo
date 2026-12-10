@@ -1,6 +1,6 @@
 // Driven mode (plan-connection-ladder.md phase 3): a HOSTED page whose host runs the connection
 // ladder does not recover its own sockets. The host says so in its init object
-// (`__webtmuxHostInit.driven === true`); from then on a closed socket stays closed and is
+// (`__tmuxToGoHostInit.driven === true`); from then on a closed socket stays closed and is
 // reported (`socketClosed`), the page's own recovery (page-recovery.js, the one bounded back-off a
 // page runs for itself when nothing drives it) never starts, and the host's `reconnect(runId)`
 // reopens the sockets. Never set without a host handler.

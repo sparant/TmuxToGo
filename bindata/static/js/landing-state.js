@@ -1,5 +1,5 @@
 // LandingState — one honest boolean for a host: "this terminal is still on its way to the
-// view it will show" (bridge feature `landing`, state.landing; webtmux-ios item 319).
+// view it will show" (bridge feature `landing`, state.landing; tmuxtogo-ios item 319).
 //
 // WHY. After a socket drop (a phone app coming back to the foreground) the page paints the
 // base session's current window first and then hops / selects back to the view the person

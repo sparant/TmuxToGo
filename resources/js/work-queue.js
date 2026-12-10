@@ -1,6 +1,6 @@
 // The Work Queue view's vocabulary and arithmetic (components/expose-overlay.js,
 // mode 'queue'): Exposé's window tiles grouped by what the window reports in
-// @wt_working, in the order a person works through them. Pure, so the grouping, the
+// @ttg_working, in the order a person works through them. Pure, so the grouping, the
 // sorting and the chip filtering are tested without a page.
 //
 //   Needs you        '2'  amber, prompting: blocked until you answer
@@ -24,7 +24,7 @@ export const WORK_QUEUE_GROUPS = Object.freeze([
 
 export const WORK_QUEUE_IDS = Object.freeze(WORK_QUEUE_GROUPS.map((g) => g.id));
 
-/** The group a @wt_working value belongs to, or '' for a value that is none of them. */
+/** The group a @ttg_working value belongs to, or '' for a value that is none of them. */
 export function queueGroupOf(working) {
   if (working === '' || working == null) return 'none';
   for (const g of WORK_QUEUE_GROUPS) if (g.id !== 'none' && matchesStatus(working, g.id)) return g.id;

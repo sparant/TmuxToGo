@@ -41,8 +41,8 @@ func fillPane(t *testing.T, sock string, lines int) {
 
 func TestSaveScopeScrollbackWritesLinesThatScrolledOffTheScreen(t *testing.T) {
 	cwd := t.TempDir()
-	t.Setenv("WEBTMUX_PATH_MAP", "")
-	t.Setenv("WEBTMUX_SAVE_DIR", "")
+	t.Setenv("TMUXTOGO_PATH_MAP", "")
+	t.Setenv("TMUXTOGO_SAVE_DIR", "")
 	wt, m, sock := saveHarness(t, cwd)
 	fillPane(t, sock, 200)
 
@@ -82,8 +82,8 @@ func TestSaveScopeScrollbackWritesLinesThatScrolledOffTheScreen(t *testing.T) {
 // exactly what it asked for.
 func TestSaveScopeScreenAndTheAbsentDefaultWriteOnlyTheVisibleScreen(t *testing.T) {
 	cwd := t.TempDir()
-	t.Setenv("WEBTMUX_PATH_MAP", "")
-	t.Setenv("WEBTMUX_SAVE_DIR", "")
+	t.Setenv("TMUXTOGO_PATH_MAP", "")
+	t.Setenv("TMUXTOGO_SAVE_DIR", "")
 	wt, m, sock := saveHarness(t, cwd)
 	fillPane(t, sock, 200)
 
@@ -241,8 +241,8 @@ func TestScrollbackRequestWithoutACaptureProviderIsAnswered(t *testing.T) {
 // containing whatever the screen happened to hold instead.
 func TestSaveScopeScrollbackReportsAFailedReadRatherThanSavingTheScreen(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("WEBTMUX_PATH_MAP", "")
-	t.Setenv("WEBTMUX_SAVE_DIR", dir)
+	t.Setenv("TMUXTOGO_PATH_MAP", "")
+	t.Setenv("TMUXTOGO_SAVE_DIR", dir)
 	m := &captureMaster{writes: make(chan []byte, 4)}
 	wt, err := New(m, nil)
 	if err != nil {

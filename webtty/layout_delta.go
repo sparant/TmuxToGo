@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"sync"
 
-	"webtmux/pkg/tmux"
+	"tmuxtogo/pkg/tmux"
 )
 
 // layoutSent is what this connection's browser holds of the layout: the last
@@ -14,7 +14,7 @@ import (
 // Why split: #{window_activity} is a per-second clock for every window on the
 // tmux server. While any window anywhere prints — a log tail, a build, an agent
 // at work — it moves every second, and with it the layout JSON. Sent whole, that
-// was the entire layout (every window of every session, the @wt_state blob) once
+// was the entire layout (every window of every session, the @ttg_state blob) once
 // a second to every connection, which is most of what an idle page cost on the
 // wire. The clocks now go as a TmuxActivityUpdate naming only the windows whose
 // clock moved; the layout goes in full only when something else in it changed.

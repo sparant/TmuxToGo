@@ -3,7 +3,7 @@ package launch
 // The probe: ONE round trip that answers everything the cold start needs.
 //
 // Everything here is cached for the process lifetime. A reconnect re-runs none
-// of it — the whole point of the disposable-webtmux design is that a dropped
+// of it — the whole point of the disposable-tmuxtogo design is that a dropped
 // connection costs one ssh handshake, not a re-probe (risk 13).
 
 import (
@@ -25,12 +25,12 @@ type probe struct {
 	TmuxPath string
 	TmuxVer  string
 	DistroID string // /etc/os-release ID, for the install hint
-	// WebtmuxPath / WebtmuxVer describe a webtmux binary ALREADY on the target
+	// TmuxToGoPath / TmuxToGoVer describe a tmuxtogo binary ALREADY on the target
 	// (a system install, or one an earlier run cached). Step 4 reuses it when its
 	// version matches what this launcher expects, which is what makes a repeat
 	// launch cost no transfer at all.
-	WebtmuxPath string
-	WebtmuxVer  string
+	TmuxToGoPath string
+	TmuxToGoVer  string
 	Downloader  string // "curl" | "wget" | "" — can the target fetch its own binary?
 	Sessions    []string
 	// SessionLabels[name] is a human line describing the session.
@@ -42,11 +42,11 @@ type probe struct {
 	// split region's or a view's web-… session): left out of Sessions.
 	Derived         map[string]bool
 	SessionAttached map[string]bool
-	CacheDirs       []string // ~/.cache/webtmux entries, newest first
+	CacheDirs       []string // ~/.cache/tmuxtogo entries, newest first
 	Linger          string   // loginctl Linger
 	KillUser        string   // logind.conf KillUserProcesses line, if set
 	SelfPIDNS       string
-	// SelfNetNS is the probe's network namespace: a webtmux in it holds its
+	// SelfNetNS is the probe's network namespace: a tmuxtogo in it holds its
 	// port on the target itself (see portGroup.resolve).
 	SelfNetNS string
 	Instances []instance
@@ -56,106 +56,106 @@ type probe struct {
 // pgrep, missing loginctl and missing tmux. Every line it emits is prefixed so
 // a login banner, a motd, or a chatty rc file cannot confuse the parser.
 const probeScript = `
-p() { printf 'WTL_%s=%s\n' "$1" "$2"; }
+p() { printf 'TTGL_%s=%s\n' "$1" "$2"; }
 p OS "$(uname -s)"
 p ARCH "$(uname -m)"
 p HOME "$HOME"
 p USER "$(id -un 2>/dev/null)"
-wtl_tmux="$(command -v tmux 2>/dev/null || true)"
-if [ -z "$wtl_tmux" ]; then
+ttgl_tmux="$(command -v tmux 2>/dev/null || true)"
+if [ -z "$ttgl_tmux" ]; then
   # A non-interactive ssh session reads NO shell rc files, so its PATH is the
   # bare system default — a tmux in /usr/local/bin, a Homebrew/pkgsrc prefix, a
   # snap, or ~/bin is invisible here even though the user's interactive login
   # finds it. Look in the usual places before concluding tmux is absent, because
   # "install tmux" is a maddening thing to be told about a box you are running
   # tmux on right now.
-  for wtl_c in /usr/bin/tmux /bin/tmux /usr/local/bin/tmux /opt/homebrew/bin/tmux \
+  for ttgl_c in /usr/bin/tmux /bin/tmux /usr/local/bin/tmux /opt/homebrew/bin/tmux \
                /opt/local/bin/tmux /usr/pkg/bin/tmux /snap/bin/tmux \
                "$HOME/bin/tmux" "$HOME/.local/bin/tmux"; do
-    if [ -x "$wtl_c" ]; then wtl_tmux="$wtl_c"; break; fi
+    if [ -x "$ttgl_c" ]; then ttgl_tmux="$ttgl_c"; break; fi
   done
 fi
-if [ -z "$wtl_tmux" ]; then
+if [ -z "$ttgl_tmux" ]; then
   # Last resort: ask a LOGIN shell, which does read the rc files that set PATH.
   # Its output can carry rc-file chatter, so take the last line that looks like
   # an absolute path.
-  wtl_tmux="$(${SHELL:-/bin/sh} -lc 'command -v tmux' 2>/dev/null | grep '^/' | tail -1)"
+  ttgl_tmux="$(${SHELL:-/bin/sh} -lc 'command -v tmux' 2>/dev/null | grep '^/' | tail -1)"
 fi
-p TMUX "$wtl_tmux"
-if [ -n "$wtl_tmux" ]; then p TMUXVER "$("$wtl_tmux" -V 2>/dev/null || true)"; fi
+p TMUX "$ttgl_tmux"
+if [ -n "$ttgl_tmux" ]; then p TMUXVER "$("$ttgl_tmux" -V 2>/dev/null || true)"; fi
 p DISTRO "$(. /etc/os-release 2>/dev/null; echo "${ID:-}")"
-# An existing webtmux on the target, looked for the same way tmux is: PATH first
+# An existing tmuxtogo on the target, looked for the same way tmux is: PATH first
 # (which a non-interactive shell keeps bare), then the usual prefixes, then this
 # launcher's own cache. Reporting its version lets the Mac decide whether a
 # transfer is needed at all.
-wtl_wt="$(command -v webtmux 2>/dev/null || true)"
-if [ -z "$wtl_wt" ]; then
-  for wtl_c in /usr/local/bin/webtmux /usr/bin/webtmux /opt/homebrew/bin/webtmux \
-               "$HOME/bin/webtmux" "$HOME/.local/bin/webtmux"; do
-    if [ -x "$wtl_c" ]; then wtl_wt="$wtl_c"; break; fi
+ttgl_wt="$(command -v tmuxtogo 2>/dev/null || true)"
+if [ -z "$ttgl_wt" ]; then
+  for ttgl_c in /usr/local/bin/tmuxtogo /usr/bin/tmuxtogo /opt/homebrew/bin/tmuxtogo \
+               "$HOME/bin/tmuxtogo" "$HOME/.local/bin/tmuxtogo"; do
+    if [ -x "$ttgl_c" ]; then ttgl_wt="$ttgl_c"; break; fi
   done
 fi
-p WEBTMUX "$wtl_wt"
-# A webtmux that takes too long to answer --version is not worth a stalled probe.
-wtl_to=""; if command -v timeout >/dev/null 2>&1; then wtl_to="timeout 3"; fi
-if [ -n "$wtl_wt" ]; then p WEBTMUXVER "$($wtl_to "$wtl_wt" --version 2>/dev/null | head -1 || true)"; fi
+p TMUXTOGO "$ttgl_wt"
+# A tmuxtogo that takes too long to answer --version is not worth a stalled probe.
+ttgl_to=""; if command -v timeout >/dev/null 2>&1; then ttgl_to="timeout 3"; fi
+if [ -n "$ttgl_wt" ]; then p TMUXTOGOVER "$($ttgl_to "$ttgl_wt" --version 2>/dev/null | head -1 || true)"; fi
 # Can the target fetch its own binary? Checked, never assumed: a box with no
 # egress falls back to being fed over the SSH connection we already have.
 if command -v curl >/dev/null 2>&1; then p DOWNLOADER curl
 elif command -v wget >/dev/null 2>&1; then p DOWNLOADER wget
 else p DOWNLOADER ""; fi
-for f in $(ls -t "$HOME/.cache/webtmux" 2>/dev/null); do p CACHE "$f"; done
-if [ -n "$wtl_tmux" ]; then
+for f in $(ls -t "$HOME/.cache/tmuxtogo" 2>/dev/null); do p CACHE "$f"; done
+if [ -n "$ttgl_tmux" ]; then
   # tmux 3.4 prints a backslash before $name in what it prints (session names
   # included); ask the server whether it does, and undo it for it only.
-  wtl_unesc() { cat; }
-  if [ "$("$wtl_tmux" display-message -p '$a' 2>/dev/null)" = '\$a' ]; then wtl_unesc() { sed 's/\\\$\([A-Za-z_{]\)/$\1/g'; }; fi
-  "$wtl_tmux" list-sessions -F '#{session_windows} #{session_attached} #{session_activity} #{session_name}' 2>/dev/null \
-    | wtl_unesc | while read -r s; do p SESSION "$s"; done
-  # Grouped sessions: a webtmux split region or independent view (web-…, made by
+  ttgl_unesc() { cat; }
+  if [ "$("$ttgl_tmux" display-message -p '$a' 2>/dev/null)" = '\$a' ]; then ttgl_unesc() { sed 's/\\\$\([A-Za-z_{]\)/$\1/g'; }; fi
+  "$ttgl_tmux" list-sessions -F '#{session_windows} #{session_attached} #{session_activity} #{session_name}' 2>/dev/null \
+    | ttgl_unesc | while read -r s; do p SESSION "$s"; done
+  # Grouped sessions: a tmuxtogo split region or independent view (web-…, made by
   # attach-web.sh with destroy-unattached) is in its base session's group under
   # a name of its own. They are views of a session, never one to attach to.
-  "$wtl_tmux" list-sessions -F '#{session_grouped}|#{session_group}|#{session_name}' 2>/dev/null \
-    | wtl_unesc | while read -r s; do p SESSIONGROUP "$s"; done
+  "$ttgl_tmux" list-sessions -F '#{session_grouped}|#{session_group}|#{session_name}' 2>/dev/null \
+    | ttgl_unesc | while read -r s; do p SESSIONGROUP "$s"; done
 fi
 p LINGER "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || true)"
 p KILLUSER "$(grep -hs '^[[:space:]]*KillUserProcesses' /etc/systemd/logind.conf /etc/systemd/logind.conf.d/*.conf 2>/dev/null | tail -1)"
 p SELFPIDNS "$(readlink /proc/self/ns/pid 2>/dev/null || true)"
 p SELFNETNS "$(readlink /proc/self/ns/net 2>/dev/null || true)"
 if command -v pgrep >/dev/null 2>&1; then
-  pids=$(pgrep -u "$(id -u)" '^webtmux' 2>/dev/null || true)
+  pids=$(pgrep -u "$(id -u)" '^tmuxtogo' 2>/dev/null || true)
 elif command -v ps >/dev/null 2>&1; then
-  pids=$(ps -eo pid=,comm= 2>/dev/null | awk '$2 ~ /^webtmux/{print $1}')
+  pids=$(ps -eo pid=,comm= 2>/dev/null | awk '$2 ~ /^tmuxtogo/{print $1}')
 else
   # No procps at all (a minimal container): read the process list from /proc.
   pids=""
   for d in /proc/[0-9]*; do
     case "$(cat "$d/comm" 2>/dev/null)" in
-      webtmux*) [ "$(stat -c %u "$d" 2>/dev/null)" = "$(id -u)" ] && pids="$pids ${d#/proc/}" ;;
+      tmuxtogo*) [ "$(stat -c %u "$d" 2>/dev/null)" = "$(id -u)" ] && pids="$pids ${d#/proc/}" ;;
     esac
   done
 fi
 for pid in $pids; do
   [ -r "/proc/$pid/cmdline" ] || continue
-  # The launcher installs webtmux content-addressed, so a deployed instance's
-  # process name is webtmux-<sha>, NOT "webtmux" — an exact-match pgrep would
+  # The launcher installs tmuxtogo content-addressed, so a deployed instance's
+  # process name is tmuxtogo-<sha>, NOT "tmuxtogo" — an exact-match pgrep would
   # miss precisely the instances this tool created. Matching the prefix instead
   # means excluding our own launcher if someone runs it on the target too.
   case "$(basename "$(tr '\0' '\n' < /proc/$pid/cmdline 2>/dev/null | head -1)")" in
-    webtmux-launch*) continue ;;
+    tmuxtogo-launch*) continue ;;
   esac
   p PID "$pid"
   p CMDLINE "$pid $(tr '\0' ' ' < /proc/$pid/cmdline 2>/dev/null)"
-  p ENVIRON "$pid $(tr '\0' '\n' < /proc/$pid/environ 2>/dev/null | grep -E '^(GOTTY_CREDENTIAL|WEBTMUX_SESSION|WEBTMUX_SOCKET)=' | tr '\n' ' ')"
+  p ENVIRON "$pid $(tr '\0' '\n' < /proc/$pid/environ 2>/dev/null | grep -E '^(GOTTY_CREDENTIAL|TMUXTOGO_SESSION|TMUXTOGO_SOCKET)=' | tr '\n' ' ')"
   p EXESHA "$pid $(sha256sum /proc/$pid/exe 2>/dev/null | cut -d' ' -f1)"
   p PIDNS "$pid $(readlink /proc/$pid/ns/pid 2>/dev/null || true)"
   p NETNS "$pid $(readlink /proc/$pid/ns/net 2>/dev/null || true)"
   # The sha256 of the sign-in key a launcher gave it (never the key itself): how
-  # a launcher knows the webtmux it started earlier for this target (own.go).
-  wtl_k=$(tr '\0' '\n' < /proc/$pid/environ 2>/dev/null | sed -n 's/^WEBTMUX_LAUNCH_KEY=//p' | head -1)
-  if [ -n "$wtl_k" ]; then
-    if command -v sha256sum >/dev/null 2>&1; then p KEYSHA "$pid $(printf %s "$wtl_k" | sha256sum | cut -d' ' -f1)"
-    else p KEYSHA "$pid $(printf %s "$wtl_k" | shasum -a 256 2>/dev/null | cut -d' ' -f1)"; fi
+  # a launcher knows the tmuxtogo it started earlier for this target (own.go).
+  ttgl_k=$(tr '\0' '\n' < /proc/$pid/environ 2>/dev/null | sed -n 's/^TMUXTOGO_LAUNCH_KEY=//p' | head -1)
+  if [ -n "$ttgl_k" ]; then
+    if command -v sha256sum >/dev/null 2>&1; then p KEYSHA "$pid $(printf %s "$ttgl_k" | sha256sum | cut -d' ' -f1)"
+    else p KEYSHA "$pid $(printf %s "$ttgl_k" | shasum -a 256 2>/dev/null | cut -d' ' -f1)"; fi
   fi
   p ETIME "$pid $(ps -o etimes= -p $pid 2>/dev/null | tr -d ' ')"
   p CGROUP "$pid $(head -1 /proc/$pid/cgroup 2>/dev/null)"
@@ -163,7 +163,7 @@ for pid in $pids; do
   # is the binary that process was started from, even one since replaced on
   # disk or living inside a container. Since v0.4.0 --version also prints the
   # commit and build time; the file's mtime is the fallback date for older ones.
-  p EXEVER "$pid $($wtl_to /proc/$pid/exe --version 2>/dev/null | head -3 | tr '\n' ' ')"
+  p EXEVER "$pid $($ttgl_to /proc/$pid/exe --version 2>/dev/null | head -3 | tr '\n' ' ')"
   p EXEMTIME "$pid $(stat -L -c %Y /proc/$pid/exe 2>/dev/null)"
 done
 `
@@ -228,10 +228,10 @@ func parseProbe(out string) *probe {
 
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimRight(line, "\r")
-		if !strings.HasPrefix(line, "WTL_") {
+		if !strings.HasPrefix(line, "TTGL_") {
 			continue
 		}
-		key, val, ok := strings.Cut(strings.TrimPrefix(line, "WTL_"), "=")
+		key, val, ok := strings.Cut(strings.TrimPrefix(line, "TTGL_"), "=")
 		if !ok {
 			continue
 		}
@@ -248,10 +248,10 @@ func parseProbe(out string) *probe {
 			p.TmuxPath = val
 		case "TMUXVER":
 			p.TmuxVer = val
-		case "WEBTMUX":
-			p.WebtmuxPath = val
-		case "WEBTMUXVER":
-			p.WebtmuxVer = val
+		case "TMUXTOGO":
+			p.TmuxToGoPath = val
+		case "TMUXTOGOVER":
+			p.TmuxToGoVer = val
 		case "DOWNLOADER":
 			p.Downloader = val
 		case "DISTRO":
@@ -435,7 +435,7 @@ func (p *probe) durabilityWarning() string {
 	return strings.Join([]string{
 		"note: this box sets systemd-logind KillUserProcesses=yes and lingering is off,",
 		"      so tmux sessions are reaped when you log out. Options, least imposing first:",
-		"        1. run a webtmux yourself persistently (systemd --user unit, or nohup) —",
+		"        1. run a tmuxtogo yourself persistently (systemd --user unit, or nohup) —",
 		"           the next launch adopts it automatically, and no privileged config is needed",
 		"        2. sudo loginctl enable-linger " + p.User,
 		"        3. accept it — for a laptop-driven workflow this may be perfectly fine",

@@ -28,13 +28,13 @@ func postPaste(t *testing.T, s *Server, body []byte) (int, pasteImageReply) {
 func TestPasteImageStoresAndAnswersPath(t *testing.T) {
 	dir := t.TempDir()
 	s := transferServer(t, dir, true)
-	t.Setenv("WEBTMUX_PASTE_DIR", "")
-	t.Setenv("WEBTMUX_PATH_MAP", "/home/you/Projects="+dir)
+	t.Setenv("TMUXTOGO_PASTE_DIR", "")
+	t.Setenv("TMUXTOGO_PATH_MAP", "/home/you/Projects="+dir)
 	_, out := postPaste(t, s, tinyPNG)
 	if !out.OK {
 		t.Fatalf("paste refused: %s", out.Error)
 	}
-	if !strings.HasPrefix(out.File, filepath.Join(dir, ".webtmux-paste")+"/paste-") || !strings.HasSuffix(out.File, ".png") {
+	if !strings.HasPrefix(out.File, filepath.Join(dir, ".tmuxtogo-paste")+"/paste-") || !strings.HasSuffix(out.File, ".png") {
 		t.Fatalf("file = %q", out.File)
 	}
 	got, err := os.ReadFile(out.File)
@@ -45,7 +45,7 @@ func TestPasteImageStoresAndAnswersPath(t *testing.T) {
 		t.Errorf("mode = %v, want 0644", fi.Mode().Perm())
 	}
 	// No window: the path is in the tmux host's view.
-	want := "/home/you/Projects/.webtmux-paste/" + filepath.Base(out.File)
+	want := "/home/you/Projects/.tmuxtogo-paste/" + filepath.Base(out.File)
 	if out.Path != want {
 		t.Errorf("path = %q, want %q", out.Path, want)
 	}

@@ -16,12 +16,12 @@ const profile = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 
   panelRegion: { x: 0, y: 470, width: 640, height: 430 }, hinge: { x: 0, y: 450, width: 640, height: 20 } };
 const fakeHost = (p) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
-  window.__webtmuxHostInit = { v: 1, profile: p };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
+  window.__tmuxToGoHostInit = { v: 1, profile: p };
 };
 (async () => {
   execFileSync('mkdir', ['-p', SHOTS]);
-  const names = ['claude-cli-2 - webtmux seperation of everything', 'x', 'claude-cli-1 - 10-24-orchestrator-with-a-long-tail', 'claude-cli-3 - plan-10-31-campaign-3-master-very-long'];
+  const names = ['claude-cli-2 - tmuxtogo seperation of everything', 'x', 'claude-cli-1 - 10-24-orchestrator-with-a-long-tail', 'claude-cli-3 - plan-10-31-campaign-3-master-very-long'];
   for (const n of names) tmux('new-window', '-d', '-t', 'dev:', '-n', n);
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ httpCredentials: { username: 'wt', password: 'wt' }, viewport: { width: 640, height: 900 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
@@ -29,7 +29,7 @@ const fakeHost = (p) => {
   const page = await ctx.newPage();
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await sleep(3500);
-  await page.evaluate(() => window.webtmuxHost.command('showPanel', 'sidebar'));
+  await page.evaluate(() => window.tmuxToGoHost.command('showPanel', 'sidebar'));
   await sleep(1200);
   const r = await page.evaluate(() => {
     const sb = window.splitManager.sidebar.shadowRoot;

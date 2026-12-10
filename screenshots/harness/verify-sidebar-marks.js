@@ -29,7 +29,7 @@ function check(name, ok, detail = '') {
 
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
 const side = (fn, arg) => page.evaluate(([f, a]) => {
-  const n = document.querySelector('webtmux-sidebar');
+  const n = document.querySelector('tmuxtogo-sidebar');
   return eval(f)(n, n.shadowRoot, a);
 }, [fn.toString(), arg]);
 
@@ -226,9 +226,9 @@ async function main() {
   await mgr((m) => { const r = m.captures.at(-1); m._showCapture(r); }); await sleep(800);
   const openBefore = await mgr((m) => m.readers.length);
   await side((n, rr) => rr.querySelector('.clear-caps-btn').click()); await sleep(400);
-  const asked6 = await side((n, rr) => rr.querySelector('.wt-confirm')?.textContent.trim() || '');
+  const asked6 = await side((n, rr) => rr.querySelector('.ttg-confirm')?.textContent.trim() || '');
   check('Clear all captures asks first', /Delete all \d+ captures\?/.test(asked6) && (await mgr((m) => m.captures.length)) >= 2, asked6);
-  await side((n, rr) => { [...rr.querySelectorAll('.wt-confirm button')].find((b) => /Clear all captures/.test(b.textContent))?.click(); });
+  await side((n, rr) => { [...rr.querySelectorAll('.ttg-confirm button')].find((b) => /Clear all captures/.test(b.textContent))?.click(); });
   await sleep(800);
   c6 = await mgr((m) => ({ caps: m.captures.length, readers: m.readers.length, listed: (m.sidebar.captures || []).length,
     clear: !!m.sidebar.shadowRoot.querySelector('.clear-caps-btn'), focusedLive: m.units.includes(m.focusedView) }));

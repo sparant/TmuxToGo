@@ -17,7 +17,7 @@
 // SplitManager (pickItem / previewItem / _itemLive).
 //
 // THE SHAPE. An item is a plain object, because it is persisted (the recents strip
-// rides @wt_state) and must read back from an older blob:
+// rides @ttg_state) and must read back from an older blob:
 //
 //   { kind, id, session, index, name, ...kind fields }
 //
@@ -81,7 +81,7 @@ export const VIEW_KINDS = Object.freeze({
     persist: false, recents: false, mru: false, expose: false, copyMode: false, previews: true,
   }),
   // A service (item 106): its id is its item ref, 'service:<name>'; shared by every
-  // browser (the list is the server's @wt_services), so it persists.
+  // browser (the list is the server's @ttg_services), so it persists.
   [KIND.SERVICE]: Object.freeze({
     prefix: 'service:', glyph: '◍', noun: 'service',
     persist: true, recents: true, mru: false, expose: false, copyMode: false, previews: false,

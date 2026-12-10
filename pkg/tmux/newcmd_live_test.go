@@ -14,7 +14,7 @@ import (
 // this feature actually rests on, because a fake that agrees with them proves
 // only that we wrote it to agree:
 //
-//	`#{@wt_newcmd}` expands a USER option inside a list-sessions format (tmux
+//	`#{@ttg_newcmd}` expands a USER option inside a list-sessions format (tmux
 //	    learned this in 3.2; before that it echoes the format back verbatim);
 //	`set-option -t $N` / `show-options -t $N -qv` address a session by id, which
 //	    is the only exact form those two commands accept;
@@ -54,7 +54,7 @@ func TestLiveNewCmdRoundTripsThroughTmux(t *testing.T) {
 	}
 
 	// Read back the way the UI does: through the layout, i.e. through
-	// `list-sessions -F '#{session_id}|#{@wt_newcmd}'`. This is the assertion that
+	// `list-sessions -F '#{session_id}|#{@ttg_newcmd}'`. This is the assertion that
 	// fails on a tmux too old to expand a user option in a format.
 	if err := c.RefreshLayout(); err != nil {
 		t.Fatalf("RefreshLayout: %v", err)
@@ -87,7 +87,7 @@ func TestLiveNewWindowRunsTheCommandInTheNewWindow(t *testing.T) {
 	marker := filepath.Join(dir, "pane")
 	// Writes the RUNNING pane's own id. Two things at once: that the command runs
 	// at all, and that $TMUX_PANE resolves to the new window's pane — the property
-	// scripts/stack.sh depends on when it stores WT_WINDOW="$TMUX_PANE" unexpanded.
+	// scripts/stack.sh depends on when it stores TTG_WINDOW="$TMUX_PANE" unexpanded.
 	if err := c.SetSessionNewCmds("live", []NewCmd{
 		{Label: "shell"}, // entry 0: a plain shell, so entry 1 proves the INDEX works
 		{Cmd: "printf '%s' \"$TMUX_PANE\" > " + marker},

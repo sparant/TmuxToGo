@@ -142,7 +142,7 @@ func TestParseSessionCmdsDropsJunk(t *testing.T) {
 	// A tmux too old to expand #{@user} options echoes the format back; adopting it
 	// would later TYPE it into a shell. A line with too few fields belongs to no
 	// session (an option value containing a newline arrives as extra lines).
-	menus := parseSessionCmds("$0||#{@wt_newcmd}\n$1|[{\"cmd\":\"real.sh\"}]|\nstray tail\n")
+	menus := parseSessionCmds("$0||#{@ttg_newcmd}\n$1|[{\"cmd\":\"real.sh\"}]|\nstray tail\n")
 	if _, ok := menus["$0"]; ok {
 		t.Errorf("unexpanded format was adopted as a command: %+v", menus["$0"])
 	}

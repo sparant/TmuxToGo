@@ -43,10 +43,10 @@ const NAME = 'deploy check';
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
 const mgr = (page, fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
 const rows = (page) => page.evaluate(() => [...window.splitManager.sidebar.shadowRoot.querySelectorAll('.cap-row')].map((e) => {
   const r = e.getBoundingClientRect();
@@ -54,7 +54,7 @@ const rows = (page) => page.evaluate(() => [...window.splitManager.sidebar.shado
     x: Math.round(r.left + 60), y: Math.round(r.top + r.height / 2), bottom: r.bottom };
 }));
 const chip = (page) => page.evaluate(() => window.splitManager.sidebar.shadowRoot.querySelector('.cap-filter .fc-text')?.textContent ?? null);
-const names = (page) => page.evaluate(() => window.__wtCommonNames?.() ?? null);
+const names = (page) => page.evaluate(() => window.__ttgCommonNames?.() ?? null);
 async function doubleTap(cdp, p) {
   for (let k = 0; k < 2; k++) {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x, y: p.y }] });
@@ -66,7 +66,7 @@ async function doubleTap(cdp, p) {
 // The common state's capture names, read through the module the page itself loaded.
 const exposeNames = async (page) => page.evaluate(async () => {
   const { commonStore } = await import('/js/state-store.js');
-  window.__wtCommonNames = () => JSON.parse(JSON.stringify(commonStore.section('captureNames')));
+  window.__ttgCommonNames = () => JSON.parse(JSON.stringify(commonStore.section('captureNames')));
 });
 
 (async () => {

@@ -1,5 +1,5 @@
 name: desktop-page-socket-closed
-source: plan-desktop-page-recovery-225.md (webtmux-ios) Lane B, task B.4; WORKLIST item 225
+source: plan-desktop-page-recovery-225.md (tmuxtogo-ios) Lane B, task B.4; WORKLIST item 225
 break: socket-closed-ignored
 why: a page socket that drops while the tunnel is healthy is the ladder's: rungs 1–3 check ok and rung 4 rebuilds it
 rungs: listener ssh remote page-sockets

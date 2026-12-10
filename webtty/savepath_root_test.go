@@ -29,10 +29,10 @@ func chdir(t *testing.T, dir string) {
 // Outside a container, with a real home and nothing configured.
 func hostEnv(t *testing.T, home string) {
 	t.Helper()
-	t.Setenv("WEBTMUX_PATH_MAP", "")
-	t.Setenv("WEBTMUX_SAVE_DIR", "")
-	t.Setenv("WEBTMUX_IN_CONTAINER", "0")
-	t.Setenv("WEBTMUX_HOME", home)
+	t.Setenv("TMUXTOGO_PATH_MAP", "")
+	t.Setenv("TMUXTOGO_SAVE_DIR", "")
+	t.Setenv("TMUXTOGO_IN_CONTAINER", "0")
+	t.Setenv("TMUXTOGO_HOME", home)
 }
 
 func TestIsFilesystemRoot(t *testing.T) {
@@ -73,7 +73,7 @@ func TestAServerStartedFromTheRootDoesNotAllowEverything(t *testing.T) {
 	env := describeSaveEnv(pane, "")
 	for _, r := range saveRoots(env) {
 		if isFilesystemRoot(r) {
-			t.Fatalf("/ is on the allowlist only because webtmux was started there: %v", saveRoots(env))
+			t.Fatalf("/ is on the allowlist only because tmuxtogo was started there: %v", saveRoots(env))
 		}
 	}
 	if _, err := resolveSavePath(env, filepath.Join(t.TempDir(), "stolen.txt")); err == nil {
@@ -98,9 +98,9 @@ func TestTheRootIsAllowedWhenNamed(t *testing.T) {
 	anywhere := filepath.Join(t.TempDir(), "out.txt")
 
 	hostEnv(t, t.TempDir())
-	t.Setenv("WEBTMUX_SAVE_DIR", "/")
+	t.Setenv("TMUXTOGO_SAVE_DIR", "/")
 	if _, err := resolveSavePath(describeSaveEnv(t.TempDir(), ""), anywhere); err != nil {
-		t.Errorf("WEBTMUX_SAVE_DIR=/ is an explicit choice and must be honored: %v", err)
+		t.Errorf("TMUXTOGO_SAVE_DIR=/ is an explicit choice and must be honored: %v", err)
 	}
 
 	hostEnv(t, t.TempDir())

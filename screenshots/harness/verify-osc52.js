@@ -6,7 +6,7 @@
 // WIRING, in a real browser against a real tmux, because the parsing was never the
 // broken half. tmux was: `set-clipboard` ships as `external`, which forwards tmux's
 // OWN copies to the client and DROPS an application's OSC 52 — silently, with no
-// error at either end. So the program says it copied, webtmux never hears about it,
+// error at either end. So the program says it copied, tmuxtogo never hears about it,
 // and nothing on screen says why.
 //
 //   1. attaching turns forwarding on, and remembers what it found.
@@ -41,8 +41,8 @@ const el = (tag) => (fn, arg) => page.evaluate(([t, f, a]) => {
   return eval(f)(node, node.shadowRoot, a);
 }, [tag, fn.toString(), arg]);
 
-const copyPanel = el('webtmux-sidebar');   // its clipboard, at the bottom
-const toolbar = el('webtmux-toolbar');
+const copyPanel = el('tmuxtogo-sidebar');   // its clipboard, at the bottom
+const toolbar = el('tmuxtogo-toolbar');
 
 // The ring's filled rows' text (slot numbers and empty slots left out).
 const rows = () => copyPanel((n, rr) => [...rr.querySelectorAll('.clipboard .ring-list .btext:not(.bempty)')].map((e) => e.textContent.slice(e.querySelector('.bnum')?.textContent.length || 0).trim()));
@@ -109,8 +109,8 @@ async function main() {
   // Put tmux back to its OUT-OF-THE-BOX value before the browser ever connects, so
   // what the first attach does to it is the thing under test.
   tmux('set-option', '-g', 'set-clipboard', 'external');
-  tmux('set-option', '-g', '-u', '@wt_clipboard_choice');
-  tmux('set-option', '-g', '-u', '@wt_clipboard_saved');
+  tmux('set-option', '-g', '-u', '@ttg_clipboard_choice');
+  tmux('set-option', '-g', '-u', '@ttg_clipboard_saved');
   const before = setClipboardOption();
 
   const browser = await chromium.launch();
@@ -130,9 +130,9 @@ async function main() {
   check('attaching turns application clipboard forwarding on', after === 'on',
     `set-clipboard=${after}`);
   check('what tmux had is remembered, so it can be given back',
-    tmux('show-options', '-g', '-q', '-v', '@wt_clipboard_saved') === 'external');
+    tmux('show-options', '-g', '-q', '-v', '@ttg_clipboard_saved') === 'external');
   check('turning it on by default is not recorded as the user deciding',
-    tmux('show-options', '-g', '-q', '-v', '@wt_clipboard_choice') === '');
+    tmux('show-options', '-g', '-q', '-v', '@ttg_clipboard_choice') === '');
 
   await openPanel();
 
@@ -201,7 +201,7 @@ async function main() {
   check('switching it off restores what tmux had', setClipboardOption() === 'external',
     `set-clipboard=${setClipboardOption()}`);
   check('…and records that the user decided',
-    tmux('show-options', '-g', '-q', '-v', '@wt_clipboard_choice') === '0');
+    tmux('show-options', '-g', '-q', '-v', '@ttg_clipboard_choice') === '0');
 
   // And it really is off: the same emit now reaches nothing.
   const dropped = 'SHOULD-NOT-ARRIVE-' + Date.now();

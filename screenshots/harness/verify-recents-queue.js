@@ -39,7 +39,7 @@ function check(name, ok, detail = '') {
 // Shadow-root reach-ins: every control is one shadow root down, so a document-level
 // querySelector never sees it.
 const toolbar = (fn, arg) => page.evaluate(([f, a]) => {
-  const el = document.querySelector('webtmux-toolbar');
+  const el = document.querySelector('tmuxtogo-toolbar');
   return eval(f)(el, el.shadowRoot, a);
 }, [fn.toString(), arg]);
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
@@ -108,7 +108,7 @@ async function main() {
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await sleep(4000);
 
-  // The strip, the preview and the cap all ride the shared @wt_state blob, so start
+  // The strip, the preview and the cap all ride the shared @ttg_state blob, so start
   // from a known state rather than from whatever the last driver left in tmux.
   await mgr((m) => {
     for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id);

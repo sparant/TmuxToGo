@@ -1,5 +1,5 @@
 name: desktop-network-change-resets-backoff
-source: webtmux pkg/launch/supervise_test.go TestNetworkChangeDuringAnAttemptResetsTheBackoff (desktop supervisor before the ladder)
+source: tmuxtogo pkg/launch/supervise_test.go TestNetworkChangeDuringAnAttemptResetsTheBackoff (desktop supervisor before the ladder)
 break: backoff-ignores-events
 why: a network change during a grown back-off must try at once, not wait the back-off out
 rungs: listener ssh remote

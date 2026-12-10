@@ -25,7 +25,7 @@
 #                                 the empty upstream default — see
 #                                 test/stoplight-hooks.sh).
 #   js/, bindata/static/js/gotty* the pre-fork webpack bundle. index.html loads
-#                                 ./js/webtmux.js as an ES-module graph and never
+#                                 ./js/tmuxtogo.js as an ES-module graph and never
 #                                 references gotty.js; the bundle and the project
 #                                 that builds it are 2.5 MB of dead weight, and
 #                                 they only go TOGETHER — deleting the artifact
@@ -54,7 +54,7 @@ Usage: scripts/make-upstream-pr.sh [options]
 
   --base <ref>       branch/commit to derive from      (default: local-main)
   --branch <name>    branch to (re)create              (default: pr/upstream)
-  --work-dir <path>  where to check it out             (default: <repo>/../webtmux-pr-upstream)
+  --work-dir <path>  where to check it out             (default: <repo>/../tmuxtogo-pr-upstream)
   --keep             leave the worktree in place afterwards, to inspect or push from
   --no-verify        skip the build/test pass on the stripped tree
   -h, --help         this
@@ -78,7 +78,7 @@ done
 
 REPO="$(git rev-parse --show-toplevel)"
 cd "$REPO"
-: "${WORKDIR:="$(dirname "$REPO")/webtmux-pr-upstream"}"
+: "${WORKDIR:="$(dirname "$REPO")/tmuxtogo-pr-upstream"}"
 
 git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null ||
 	{ echo "no such base ref: $BASE" >&2; exit 1; }
@@ -193,7 +193,7 @@ if [ "$VERIFY" -eq 1 ]; then
 		echo "  no local go — running the Go pass in golang:1.23"
 		docker run --rm -v "$WORKDIR:/src" -w /src \
 			-e GOFLAGS=-mod=mod -e HOME=/tmp -e CGO_ENABLED=0 golang:1.23 \
-			sh -c 'go vet ./... && go test -count=1 ./... && go build -buildvcs=false -o /tmp/webtmux .'
+			sh -c 'go vet ./... && go test -count=1 ./... && go build -buildvcs=false -o /tmp/tmuxtogo .'
 	else
 		echo "  WARNING: neither go nor docker — the Go pass did NOT run" >&2
 	fi

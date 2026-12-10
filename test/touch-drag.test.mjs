@@ -5,16 +5,16 @@ import { makeTransfer } from '../resources/js/touch-drag.js';
 
 test('makeTransfer: the parts the app\'s drag handlers use', () => {
   const dt = makeTransfer();
-  dt.setData('application/x-webtmux-recent', 'dev\n@1');
+  dt.setData('application/x-tmuxtogo-recent', 'dev\n@1');
   dt.setData('text/plain', '@1');
-  assert.deepEqual(dt.types, ['application/x-webtmux-recent', 'text/plain']);
-  assert.ok(Array.prototype.includes.call(dt.types, 'application/x-webtmux-recent'));
+  assert.deepEqual(dt.types, ['application/x-tmuxtogo-recent', 'text/plain']);
+  assert.ok(Array.prototype.includes.call(dt.types, 'application/x-tmuxtogo-recent'));
   assert.equal(dt.getData('text/plain'), '@1');
   assert.equal(dt.getData('nope'), '');
   dt.effectAllowed = 'all'; dt.dropEffect = 'link';
   assert.equal(dt.dropEffect, 'link');
   dt.clearData('text/plain');
-  assert.deepEqual(dt.types, ['application/x-webtmux-recent']);
+  assert.deepEqual(dt.types, ['application/x-tmuxtogo-recent']);
 });
 
 test('bindGrip: a finger\'s touchstart is cancelled and stopped; a lift without moving is a tap; a move past the slop starts the drag (unless refused)', async () => {

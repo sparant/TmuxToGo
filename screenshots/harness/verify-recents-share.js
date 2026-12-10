@@ -33,8 +33,8 @@ function check(name, ok, detail = '') {
 const Z = { top: 0, right: 0, bottom: 0, left: 0 };
 const CLOSED = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], sidebar: 'floating', hostInput: true, insets: Z, panelRegion: null, hinge: null };
 const fakeHost = (profile) => {
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: () => {} } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: () => {} } } };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 const NAMES = ['integration', 'Claude-chat', 'Server-logs'];
 
@@ -86,7 +86,7 @@ async function part(browser, vp, label, wide) {
     await page.evaluate((id) => window.splitManager.goToWindow(id, 'dev'), id);
     await sleep(500);
   }
-  await page.evaluate(() => window.webtmuxHost?.command('setSetting', { id: 'toolbar.recentMax', value: 3 }));
+  await page.evaluate(() => window.tmuxToGoHost?.command('setSetting', { id: 'toolbar.recentMax', value: 3 }));
   await page.evaluate(() => window.splitManager.setRecentsMax(3));
   await sleep(1200);
   const r = await look(page);

@@ -15,10 +15,10 @@ package launch
 // private to the app on a phone: every other app there (the Duo runs two side
 // by side), and any website in a browser, can send requests to it. So:
 //
-//   - private (the default; `public` absent in @wt_services): the listener is
+//   - private (the default; `public` absent in @ttg_services): the listener is
 //     an authenticated HTTP front end, not a byte forward. A request needs the
 //     service's cookie (HttpOnly, SameSite=Strict), set only by the service's
-//     open address `/__webtmux/service-auth?ticket=...` that /_launcher/services
+//     open address `/__tmuxtogo/service-auth?ticket=...` that /_launcher/services
 //     hands to the signed-in page (itself behind the launch token). The ticket
 //     and the cookie are HMACs under a secret made at launcher start, so they
 //     die with the launcher. Everything else is refused (403) before a channel
@@ -43,7 +43,7 @@ package launch
 // sends nothing: the private front end closes it, and a public forward opens
 // no channel for it (pipe waits for the first byte, see publicFirstByteWait).
 //
-// The configuration lives in the tmux option @wt_services (JSON), so the
+// The configuration lives in the tmux option @ttg_services (JSON), so the
 // desktop and the phone share it. This file is additive: the rest of the
 // launcher knows only frontHandler (answered by the HTTP front, front_http.go) and the
 // PortDialer interface in transport.go's spirit.
@@ -73,14 +73,14 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"webtmux/pkg/launch/ladder"
-	"webtmux/pkg/launchauth"
+	"tmuxtogo/pkg/launch/ladder"
+	"tmuxtogo/pkg/launchauth"
 
-	"webtmux/pkg/tmuxtext"
+	"tmuxtogo/pkg/tmuxtext"
 )
 
 // ServicesOption is the tmux option (global) holding the service list.
-const ServicesOption = "@wt_services"
+const ServicesOption = "@ttg_services"
 
 // servicesPath is the launcher endpoint the page asks; a 404 there means "no
 // launcher" and the page hides the feature.
@@ -205,7 +205,7 @@ func ParseServices(v string) ([]Service, error) {
 	return list, nil
 }
 
-// ReadServices reads @wt_services from the target's tmux.
+// ReadServices reads @ttg_services from the target's tmux.
 func ReadServices(ctx context.Context, tr Transport, tmuxPath string) ([]Service, error) {
 	if tmuxPath == "" {
 		tmuxPath = "tmux"
@@ -218,7 +218,7 @@ func ReadServices(ctx context.Context, tr Transport, tmuxPath string) ([]Service
 }
 
 // Frameable says whether a response with these headers may be shown in an
-// iframe of another origin (webtmux's page): X-Frame-Options DENY or
+// iframe of another origin (tmuxtogo's page): X-Frame-Options DENY or
 // SAMEORIGIN forbid it, and so does a CSP frame-ancestors that is not open
 // ('none', 'self' alone, or a list of origins we are not). "*" or a bare scheme
 // source allows it.
@@ -256,7 +256,7 @@ type DetectedPort struct {
 const detectCommand = `(ss -ltnH 2>/dev/null || ss -ltn 2>/dev/null || netstat -ltn 2>/dev/null)`
 
 // ParseListening reads `ss -ltn` or `netstat -ltn` output and returns the
-// loopback-reachable listening ports, without the excluded ones (webtmux's own
+// loopback-reachable listening ports, without the excluded ones (tmuxtogo's own
 // port, sshd's 22), sorted and unique. Sockets bound to a specific non-loopback
 // address are not ours to reach through 127.0.0.1 and are left out.
 func ParseListening(out string, exclude ...int) []DetectedPort {
@@ -310,14 +310,14 @@ type ServiceManager struct {
 	// read returns the configured services; run runs a command on the target.
 	read func(ctx context.Context) ([]Service, error)
 	run  func(ctx context.Context, cmd string) (string, error)
-	// exclude lists ports Detect leaves out (webtmux's own).
+	// exclude lists ports Detect leaves out (tmuxtogo's own).
 	exclude []int
 	// secret signs private services' tickets and cookies; made at start, so
 	// they last as long as this launcher.
 	secret [32]byte
 	// stripCookies names cookies never passed to a private service besides
-	// those stripServiceCookies always drops (webtmux's session cookie in
-	// launch mode; any webtmux session cookie is dropped by its shape anyway).
+	// those stripServiceCookies always drops (tmuxtogo's session cookie in
+	// launch mode; any tmuxtogo session cookie is dropped by its shape anyway).
 	stripCookies []string
 	// proxy carries private services' requests (in-process dials).
 	proxy *http.Transport
@@ -341,7 +341,7 @@ type ServiceManager struct {
 	// a service worker (it may load screens by itself: never counted on).
 	loads   map[string]int
 	workers map[string]bool
-	// pageOrigins are webtmux's page's own origins, which the fix-links script
+	// pageOrigins are tmuxtogo's page's own origins, which the fix-links script
 	// reports to.
 	pageOrigins []string
 }
@@ -834,16 +834,16 @@ func (s *supervisor) startServices(ctx context.Context) (stop func()) {
 // serviceAuthPath is a private service's sign-in: ?ticket=<mac>&to=<path>.
 // Reserved on every private service's origin (the service's own path of that
 // name is not reachable through the launcher).
-const serviceAuthPath = "/__webtmux/service-auth"
+const serviceAuthPath = "/__tmuxtogo/service-auth"
 
 // serviceCookiePrefix starts every private service's cookie name; the port
 // follows, because cookies on 127.0.0.1 are shared across ports.
-const serviceCookiePrefix = "webtmux_svc_"
+const serviceCookiePrefix = "tmuxtogo_svc_"
 
 // mac is purpose's HMAC for a listener address under the launcher's secret.
 func (m *ServiceManager) mac(purpose, addr string) string {
 	h := hmac.New(sha256.New, m.secret[:])
-	io.WriteString(h, "webtmux-service-v1\x00"+purpose+"\x00"+addr)
+	io.WriteString(h, "tmuxtogo-service-v1\x00"+purpose+"\x00"+addr)
 	return base64.RawURLEncoding.EncodeToString(h.Sum(nil))
 }
 
@@ -1041,8 +1041,8 @@ func (m *ServiceManager) signIn(w http.ResponseWriter, r *http.Request, addr, co
 }
 
 // stripServiceCookies drops the launcher's cookies (every private service's),
-// every webtmux session cookie (launchauth.IsCookieName: any key's, so an
-// adopted webtmux's too, whose key the launcher does not know) and the names
+// every tmuxtogo session cookie (launchauth.IsCookieName: any key's, so an
+// adopted tmuxtogo's too, whose key the launcher does not know) and the names
 // given from a request's Cookie headers; the service never sees them.
 func stripServiceCookies(h http.Header, names []string) {
 	vals := h.Values("Cookie")

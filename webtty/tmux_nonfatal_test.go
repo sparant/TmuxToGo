@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"webtmux/pkg/tmux"
+	"tmuxtogo/pkg/tmux"
 )
 
 // The contract under test: NO tmux command failure may be returned from
@@ -68,7 +68,7 @@ func (c *failCtrl) RenameSession(string, string) error   { return c.note("rename
 // SetSessionNewCmds arms what a later "+" types into a shell, so it is one of the
 // mutations the write-authority tests must see attempted or not attempted.
 func (c *failCtrl) SetSessionNewCmds(string, []tmux.NewCmd) error {
-	return c.note("set-option @wt_newcmds")
+	return c.note("set-option @ttg_newcmds")
 }
 func (c *failCtrl) KillWindow(string) error              { return c.note("kill-window") }
 func (c *failCtrl) KillSession(string) error             { return c.note("kill-session") }
@@ -125,7 +125,7 @@ func (c *failCtrl) SetRenameForward(bool) (tmux.Settings, error) {
 }
 
 func (c *failCtrl) SetWindowRenameForward(string, bool) (tmux.Settings, error) {
-	return tmux.Settings{}, c.note("set-option @wt_rename_handler")
+	return tmux.Settings{}, c.note("set-option @ttg_rename_handler")
 }
 
 // countingCapture is a CaptureProvider that records every call and can be made to

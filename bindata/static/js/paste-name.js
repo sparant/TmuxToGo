@@ -2,8 +2,8 @@
 //
 // Renaming a window is very often "call it after the thing I am working on", and the
 // thing is on the clipboard as a path you just copied out of a file tree, a grep hit,
-// or a plan filename: `webtmux/plan-webtmux-portable-deps.md`. The name you want is
-// `plan-webtmux-portable-deps` — the basename, without the extension — and trimming it
+// or a plan filename: `tmuxtogo/plan-tmuxtogo-portable-deps.md`. The name you want is
+// `plan-tmuxtogo-portable-deps` — the basename, without the extension — and trimming it
 // by hand in a five-character-wide inline input is enough friction to make people keep
 // the ugly name instead.
 //
@@ -45,8 +45,8 @@ export function trimPastedName(text) {
   const flat = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
   if (!flat) return '';
 
-  // Trailing slashes are how a directory is written, and `webtmux/` means the same
-  // thing as `webtmux`. Strip them before taking the basename or the basename is ''.
+  // Trailing slashes are how a directory is written, and `tmuxtogo/` means the same
+  // thing as `tmuxtogo`. Strip them before taking the basename or the basename is ''.
   const noTrail = flat.replace(/\/+$/, '');
   const cut = noTrail.lastIndexOf('/');
   const base = cut === -1 ? noTrail : noTrail.slice(cut + 1);

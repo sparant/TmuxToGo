@@ -1,4 +1,4 @@
-// Every page colour drawn through a chrome variable (`var(--wt-c-<hex>, …)`) must be mapped by the
+// Every page colour drawn through a chrome variable (`var(--ttg-c-<hex>, …)`) must be mapped by the
 // light themes, or that part of the screen stays dark under them (user, 2026-12-04: the service bar
 // stayed dark under the cream theme while everything around it turned light). A key a light theme
 // does not map falls back to its dark original. KNOWN lists the gaps that predate this check, each
@@ -45,7 +45,7 @@ const walk = (d) => readdirSync(d).flatMap((f) => {
 function unmapped() {
   const out = new Map();
   for (const f of walk(ROOT)) {
-    for (const m of readFileSync(f, 'utf8').matchAll(/var\(--wt-c-([0-9a-f]{6}(?:-rgb)?)/g)) {
+    for (const m of readFileSync(f, 'utf8').matchAll(/var\(--ttg-c-([0-9a-f]{6}(?:-rgb)?)/g)) {
       if (LIGHT.every((t) => CHROME[t][m[1]])) continue;
       if (!out.has(m[1])) out.set(m[1], new Set());
       out.get(m[1]).add(relative(ROOT, f));

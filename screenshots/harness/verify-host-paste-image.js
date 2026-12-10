@@ -13,7 +13,7 @@
 //   • a type the upload does not take (HEIC) is refused at once.
 //
 // BREAK=1 serves host-bridge.js with the command stubbed out: the driver must then fail.
-// Needs WEBTMUX_PASTE_DIR (run.sh sets it for this driver).
+// Needs TMUXTOGO_PASTE_DIR (run.sh sets it for this driver).
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 const fs = require('fs');
@@ -69,8 +69,8 @@ async function until(fn, ms = 20000) {
   }
   await ctx.addInitScript(() => {
     window.__hostMsgs = [];
-    window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-    window.__webtmuxHostInit = { v: 2, profile: { hostInput: true } };
+    window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+    window.__tmuxToGoHostInit = { v: 2, profile: { hostInput: true } };
   });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => check('no page error', false, e.message));
@@ -87,7 +87,7 @@ async function until(fn, ms = 20000) {
   let n = 0;
   const send = async (type, bytes, draft) => {
     const id = `d${++n}`;
-    const taken = await page.evaluate((a) => window.webtmuxHost.command('pasteImage', a), { id, type, data: bytes.toString('base64'), draft });
+    const taken = await page.evaluate((a) => window.tmuxToGoHost.command('pasteImage', a), { id, type, data: bytes.toString('base64'), draft });
     if (!taken) return { taken };
     const result = await until(() => page.evaluate((i) => window.__hostMsgs.find((m) => m.type === 'pasteImageResult' && m.id === i) || null, id), 60000);
     return { taken, result };

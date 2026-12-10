@@ -1,4 +1,4 @@
-module webtmux
+module tmuxtogo
 
 go 1.23.0
 

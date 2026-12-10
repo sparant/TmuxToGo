@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log"
 
-	"webtmux/pkg/tmux"
+	"tmuxtogo/pkg/tmux"
 )
 
 // tmux settings, as things the toolbar's link menu can show and change.

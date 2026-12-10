@@ -33,7 +33,7 @@ function check(name, ok, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`);
 }
 const toolbar = (fn, arg) => page.evaluate(([f, a]) => {
-  const node = document.querySelector('webtmux-toolbar');
+  const node = document.querySelector('tmuxtogo-toolbar');
   return eval(f)(node, node.shadowRoot, a);
 }, [fn.toString(), arg]);
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
@@ -47,7 +47,7 @@ async function drawnVsScreen(src, flags, edge) {
     const term = u.terminal;
     const screen = term.element.querySelector('.xterm-screen');
     const cw = screen.offsetWidth / term.cols;
-    const root = screen.querySelector('.wt-find-hl');
+    const root = screen.querySelector('.ttg-find-hl');
     const boxes = root ? [...root.querySelectorAll(':scope > div > div')]
       .filter((b) => b.style.boxShadow.includes(edge)) : [];
     const re = new RegExp(src, flags);

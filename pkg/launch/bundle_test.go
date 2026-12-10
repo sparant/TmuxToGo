@@ -25,7 +25,7 @@ func writeBundle(t *testing.T, builds map[string][]byte) string {
 		w, _ := gzip.NewWriterLevel(&gz, gzip.BestCompression)
 		w.Write(bin)
 		w.Close()
-		name := "webtmux-" + plat + ".gz"
+		name := "tmuxtogo-" + plat + ".gz"
 		if err := os.WriteFile(filepath.Join(dir, name), gz.Bytes(), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -39,16 +39,16 @@ func writeBundle(t *testing.T, builds map[string][]byte) string {
 	return dir
 }
 
-// A target with no webtmux gets the build bundled with the front-end, not the
+// A target with no tmuxtogo gets the build bundled with the front-end, not the
 // release: unpacked, under its content-addressed name, and the log says which.
-func TestBundledBuildIsInstalledOnATargetWithoutWebtmux(t *testing.T) {
-	bin := bytes.Repeat([]byte("webtmux for linux-amd64 "), 1000)
+func TestBundledBuildIsInstalledOnATargetWithoutTmuxToGo(t *testing.T) {
+	bin := bytes.Repeat([]byte("tmuxtogo for linux-amd64 "), 1000)
 	dir := writeBundle(t, map[string][]byte{"linux-amd64": bin, "darwin-arm64": []byte("mac")})
 	f := newFakeTarget(t, probeNothingRunning)
-	r := startFakeRun(t, f, Env{}, "--webtmux-bundle", dir)
+	r := startFakeRun(t, f, Env{}, "--tmuxtogo-bundle", dir)
 	r.waitFor(t, "the sign-in", func() bool { return r.ui.shown() == 1 })
 	sum := sha256.Sum256(bin)
-	want := path.Join("/home/dev/.cache/webtmux", "webtmux-"+hex.EncodeToString(sum[:])[:12])
+	want := path.Join("/home/dev/.cache/tmuxtogo", "tmuxtogo-"+hex.EncodeToString(sum[:])[:12])
 	f.mu.Lock()
 	got, ok := f.pushed[want]
 	f.mu.Unlock()
@@ -69,9 +69,9 @@ func TestBundledBuildIsInstalledOnATargetWithoutWebtmux(t *testing.T) {
 func TestBundleFallsBackToTheRelease(t *testing.T) {
 	dir := writeBundle(t, map[string][]byte{"linux-amd64": []byte("x")})
 	owner, name := RepoOwner, RepoName
-	RepoOwner, RepoName = "sparant", "webtmux"
+	RepoOwner, RepoName = "sparant", "tmuxtogo"
 	t.Cleanup(func() { RepoOwner, RepoName = owner, name })
-	o := &Options{webtmuxBundle: dir, webtmuxVersion: "v0.5.0", platformHint: "linux-arm"}
+	o := &Options{tmuxToGoBundle: dir, tmuxToGoVersion: "v0.5.0", platformHint: "linux-arm"}
 	src, why, err := resolveSource(o, func(string) string { return "" }, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -83,45 +83,45 @@ func TestBundleFallsBackToTheRelease(t *testing.T) {
 	if src, _, _ := resolveSource(o, func(string) string { return "" }, t.TempDir()); src.Kind() != "bundled" {
 		t.Fatalf("got %s for a platform the bundle has", src.Kind())
 	}
-	o.webtmuxBundle = t.TempDir() // no manifest
+	o.tmuxToGoBundle = t.TempDir() // no manifest
 	src, why, err = resolveSource(o, func(string) string { return "" }, t.TempDir())
 	if _, ok := src.(*releaseSource); err != nil || !ok || !strings.Contains(why, "cannot be read") {
 		t.Fatalf("got %T %q %v for an unreadable bundle", src, why, err)
 	}
 	// An explicit source still wins over the bundle.
-	o.webtmuxBundle, o.webtmuxSource = dir, t.TempDir()
+	o.tmuxToGoBundle, o.tmuxToGoSource = dir, t.TempDir()
 	if src, _, _ := resolveSource(o, func(string) string { return "" }, t.TempDir()); src.Kind() != "local" {
-		t.Fatalf("--webtmux-source must win over the bundle, got %s", src.Kind())
+		t.Fatalf("--tmuxtogo-source must win over the bundle, got %s", src.Kind())
 	}
 }
 
-// A webtmux the user started is adopted as it is: the bundle is never pushed
+// A tmuxtogo the user started is adopted as it is: the bundle is never pushed
 // over it.
 func TestBundleLeavesAnAdoptedInstanceAlone(t *testing.T) {
 	dir := writeBundle(t, map[string][]byte{"linux-amd64": []byte("bundled")})
 	f := newFakeTarget(t, probeOneRunning)
-	r := startFakeRun(t, f, Env{}, "--webtmux-bundle", dir)
-	r.waitFor(t, "adopting", func() bool { return strings.Contains(r.ui.out.String(), "adopting webtmux pid 4242") })
+	r := startFakeRun(t, f, Env{}, "--tmuxtogo-bundle", dir)
+	r.waitFor(t, "adopting", func() bool { return strings.Contains(r.ui.out.String(), "adopting tmuxtogo pid 4242") })
 	r.waitFor(t, "ready", func() bool { return r.states.count(StateReady) > 0 })
 	f.mu.Lock()
 	n := len(f.pushed)
 	f.mu.Unlock()
 	if n != 0 {
-		t.Fatalf("pushed %v to a target whose webtmux was adopted", keys(f.pushed))
+		t.Fatalf("pushed %v to a target whose tmuxtogo was adopted", keys(f.pushed))
 	}
 	if !strings.Contains(r.ui.out.String(), "the build bundled with this app") {
 		t.Errorf("the running build is compared with the bundled one:\n%s", r.ui.out.String())
 	}
 }
 
-// A webtmux on the target's PATH is used only when it is the bundled build.
+// A tmuxtogo on the target's PATH is used only when it is the bundled build.
 func TestBundleReplacesTheReleaseAsWhatIsWanted(t *testing.T) {
 	dir := writeBundle(t, map[string][]byte{"linux-amd64": []byte("bundled")})
-	onPath := probeNothingRunning + "WTL_WEBTMUX=/usr/local/bin/webtmux\nWTL_WEBTMUXVER=webtmux version v0.5.0\n"
+	onPath := probeNothingRunning + "TTGL_TMUXTOGO=/usr/local/bin/tmuxtogo\nTTGL_TMUXTOGOVER=tmuxtogo version v0.5.0\n"
 	f := newFakeTarget(t, onPath)
-	r := startFakeRun(t, f, Env{}, "--webtmux-bundle", dir, "--webtmux-version", "v0.5.0")
+	r := startFakeRun(t, f, Env{}, "--tmuxtogo-bundle", dir, "--tmuxtogo-version", "v0.5.0")
 	r.waitFor(t, "the sign-in", func() bool { return r.ui.shown() == 1 })
-	if strings.Contains(r.ui.out.String(), "using the webtmux already on") {
+	if strings.Contains(r.ui.out.String(), "using the tmuxtogo already on") {
 		t.Fatalf("the release on PATH was used instead of the bundled build:\n%s", r.ui.out.String())
 	}
 	if f.pushedCount() != 2 {
@@ -136,9 +136,9 @@ func TestBundleThatDoesNotMatchItsManifestIsRefused(t *testing.T) {
 	w := gzip.NewWriter(&gz)
 	w.Write([]byte("something else"))
 	w.Close()
-	os.WriteFile(filepath.Join(dir, "webtmux-linux-amd64.gz"), gz.Bytes(), 0o644)
+	os.WriteFile(filepath.Join(dir, "tmuxtogo-linux-amd64.gz"), gz.Bytes(), 0o644)
 	f := newFakeTarget(t, probeNothingRunning)
-	r := startFakeRun(t, f, Env{}, "--webtmux-bundle", dir)
+	r := startFakeRun(t, f, Env{}, "--tmuxtogo-bundle", dir)
 	select {
 	case err := <-r.done:
 		r.done <- err
@@ -159,7 +159,7 @@ func TestPushIsVerifiedOnTheTarget(t *testing.T) {
 	sum := sha256.Sum256(blob)
 	digest := hex.EncodeToString(sum[:])
 	dir := t.TempDir()
-	dest := filepath.Join(dir, "cache", "webtmux-"+digest[:12])
+	dest := filepath.Join(dir, "cache", "tmuxtogo-"+digest[:12])
 	run := func(stdin []byte) error {
 		cmd := exec.Command("/bin/sh", "-c", pushCommand(dest, "755", digest))
 		cmd.Stdin = bytes.NewReader(stdin)
@@ -198,11 +198,11 @@ func waitTimeout() <-chan time.Time { return time.After(10 * time.Second) }
 func TestBundleFallbackSaysSoInTheLog(t *testing.T) {
 	dir := writeBundle(t, map[string][]byte{"darwin-arm64": []byte("mac")})
 	owner, name := RepoOwner, RepoName
-	RepoOwner, RepoName = "sparant", "webtmux"
+	RepoOwner, RepoName = "sparant", "tmuxtogo"
 	t.Cleanup(func() { RepoOwner, RepoName = owner, name })
 	f := newFakeTarget(t, probeNothingRunning)
-	r := startFakeRun(t, f, Env{ReleaseURL: "http://127.0.0.1:1"}, "--webtmux-bundle", dir, "--webtmux-version", "v0.5.0")
+	r := startFakeRun(t, f, Env{ReleaseURL: "http://127.0.0.1:1"}, "--tmuxtogo-bundle", dir, "--tmuxtogo-version", "v0.5.0")
 	r.waitFor(t, "the fallback line", func() bool {
-		return strings.Contains(r.ui.out.String(), "no bundled build for linux-amd64 in this app: downloading webtmux v0.5.0 from GitHub")
+		return strings.Contains(r.ui.out.String(), "no bundled build for linux-amd64 in this app: downloading tmuxtogo v0.5.0 from GitHub")
 	})
 }

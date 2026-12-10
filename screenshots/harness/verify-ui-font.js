@@ -4,14 +4,14 @@
 // The user (2026-12-03): "the recents bar and sidebar seem ugly now — like they are using
 // monospace fonts instead of system fonts for some reason." They were: the recents tabs, the
 // Exposé and Pinned labels and a dozen menus had hard-coded Menlo stacks since the first
-// toolbar commit. index.html now defines two variables, --wt-ui-font and --wt-code-font, and
+// toolbar commit. index.html now defines two variables, --ttg-ui-font and --ttg-code-font, and
 // test/ui-font-lint.test.mjs fails a literal stack in a page module. This driver asks the
 // browser what each surface ACTUALLY renders in (computed font-family, through shadow roots):
 //
 //   ui     the recents tabs, the sidebar's window and session rows, Exposé's tile labels and
-//          header, the Pinned bar's labels, the region heads, the page body → --wt-ui-font
+//          header, the Pinned bar's labels, the region heads, the page body → --ttg-ui-font
 //   code   the find field (it searches terminal text), shortcut <kbd>s, Exposé's text preview
-//          → --wt-code-font
+//          → --ttg-code-font
 //   nums   counts and indices that change (tile/tab indices) use tabular figures
 //
 // At 1440×900 with the desktop driver's long names. SHOT_DIR=<dir> also writes screenshots of
@@ -37,7 +37,7 @@ const LONG = (i) => `claude-cli-${i} - plan-10-31-campaign-3-master-lane-${i}-ve
 function seedTmux() {
   tmux('new-session', '-d', '-s', 'claude-editors', '-n', 'claude-editors-main', '-x', '200', '-y', '50');
   for (let i = 1; i < 12; i++) tmux('new-window', '-d', '-t', 'claude-editors:', '-n', LONG(i));
-  for (let i = 0; i < 9; i++) tmux('new-window', '-d', '-t', 'dev:', '-n', `dev-${i} - webtmux seperation of everything ${i}`);
+  for (let i = 0; i < 9; i++) tmux('new-window', '-d', '-t', 'dev:', '-n', `dev-${i} - tmuxtogo seperation of everything ${i}`);
 }
 
 // The computed font of the first element a path finds: [component getter source, selector].
@@ -65,8 +65,8 @@ const FIND_PROBES = [
 async function probe(page, list) {
   const r = await page.evaluate((list) => {
     const root = getComputedStyle(document.documentElement);
-    const ui = root.getPropertyValue('--wt-ui-font').trim();
-    const code = root.getPropertyValue('--wt-code-font').trim();
+    const ui = root.getPropertyValue('--ttg-ui-font').trim();
+    const code = root.getPropertyValue('--ttg-code-font').trim();
     // The value as getComputedStyle writes it: a throwaway element resolves the variable.
     const resolve = (v) => { if (!v) return ''; const d = document.createElement('span'); d.style.fontFamily = v; document.body.appendChild(d); const f = getComputedStyle(d).fontFamily; d.remove(); return f; };
     const out = { ui: resolve(ui), code: resolve(code), rows: [] };
@@ -103,8 +103,8 @@ async function probe(page, list) {
   for (const row of r.rows) {
     if (row.missing) { check(`${row.name}: found on the page`, false); continue; }
     console.log(`INFO  ${row.name}: ${row.family}${row.nums && row.nums !== 'normal' ? ` (${row.nums})` : ''}`);
-    if (row.kind === 'ui') check(`${row.name} renders in the UI font`, r.ui && row.family === r.ui, `got ${row.family}; --wt-ui-font is ${r.ui || '(undefined)'}`);
-    if (row.kind === 'code') check(`${row.name} renders in the code font`, r.code && row.family === r.code, `got ${row.family}; --wt-code-font is ${r.code || '(undefined)'}`);
+    if (row.kind === 'ui') check(`${row.name} renders in the UI font`, r.ui && row.family === r.ui, `got ${row.family}; --ttg-ui-font is ${r.ui || '(undefined)'}`);
+    if (row.kind === 'code') check(`${row.name} renders in the code font`, r.code && row.family === r.code, `got ${row.family}; --ttg-code-font is ${r.code || '(undefined)'}`);
     if (row.kind === 'nums') check(`${row.name} renders in the UI font with tabular figures`, r.ui && row.family === r.ui && /tabular-nums/.test(row.nums || ''), `got ${row.family} / ${row.nums}`);
   }
 }

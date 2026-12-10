@@ -1,10 +1,10 @@
 // The page's link to the desktop launcher's connection ladder (plan-desktop-page-recovery-225,
 // Lane C; the wire format is README § "Launcher socket").
 //
-// Through `webtmux-launch` the page can join the launcher's ladder as its rung 4: the page opens
+// Through `tmuxtogo-launch` the page can join the launcher's ladder as its rung 4: the page opens
 // ONE WebSocket to `<prefix>__launch?t=<token>`. A valid `hello` within the deadline makes the
 // owner of recovery `launcher` (page-recovery.js stands down, the ladder checks and rebuilds the
-// page's sockets, and the page shows the ladder's state). Anything else (plain webtmux answers
+// page's sockets, and the page shows the ladder's state). Anything else (plain tmuxtogo answers
 // the upgrade with the index page, so the socket fails; a deadline; a refusal) is `page`: the
 // page's own bounded recovery.
 //
@@ -19,7 +19,7 @@ export const OWNER_PAGE = 'page';
 export const OWNER_LAUNCHER = 'launcher';
 
 export function validHello(m) {
-  return !!m && m.type === 'hello' && m.launcher === 'webtmux-launch'
+  return !!m && m.type === 'hello' && m.launcher === 'tmuxtogo-launch'
     && Number.isFinite(m.ladder) && m.ladder >= 1 && typeof m.page === 'string' && m.page !== '';
 }
 
@@ -41,7 +41,7 @@ export function withLp(url, pageId) {
 const RUNG_WORDS = {
   listener: 'Starting the local listener…',
   ssh: 'Signing in…',
-  remote: 'Starting webtmux…',
+  remote: 'Starting tmuxtogo…',
   'page-sockets': 'Reconnecting the page…',
 };
 export function ladderWords(s, now = 0) {

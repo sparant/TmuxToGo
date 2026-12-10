@@ -1,4 +1,4 @@
-// Three-way merges for the @wt_state sections that are LISTS every browser edits at
+// Three-way merges for the @ttg_state sections that are LISTS every browser edits at
 // once — the recents strip ('recentTabs') and the last-used order ('recent').
 //
 // The store is last-writer-wins: each browser writes a whole section. For most

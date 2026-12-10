@@ -2,8 +2,8 @@
 // (Input.dispatchTouchEvent), so the browser's own default actions — page pan,
 // rubber-band — happen exactly as they would for a finger, unlike a synthetic
 // TouchEvent. Run under both tmux mouse settings:
-//   DRIVER=verify-touch-scroll.js                    (mouse off: webtmux scrolls tmux)
-//   DRIVER=verify-touch-scroll.js WT_TMUX_MOUSE=on   (mouse on: xterm forwards the
+//   DRIVER=verify-touch-scroll.js                    (mouse off: tmuxtogo scrolls tmux)
+//   DRIVER=verify-touch-scroll.js TTG_TMUX_MOUSE=on   (mouse on: xterm forwards the
 //                                                     wheel and tmux scrolls itself)
 const { chromium } = require('playwright');
 
@@ -17,7 +17,7 @@ function check(name, ok, detail = '') {
 }
 
 const unit = (fn, arg) => page.evaluate(([f, a]) => {
-  const u = window.splitManager?.focusedUnit || window.webtmux;
+  const u = window.splitManager?.focusedUnit || window.tmuxtogo;
   return eval(f)(u, a);
 }, [fn.toString(), arg]);
 const lineAt = (row) => unit((u, r) => {
@@ -48,7 +48,7 @@ async function swipe(x, y0, y1, steps = 12) {
 }
 
 async function main() {
-  const mouse = process.env.WT_TMUX_MOUSE || 'off';
+  const mouse = process.env.TTG_TMUX_MOUSE || 'off';
   const browser = await chromium.launch();
   const ctx = await browser.newContext({
     viewport: { width: 390, height: 664 }, deviceScaleFactor: 2,

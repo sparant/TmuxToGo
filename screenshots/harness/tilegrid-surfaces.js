@@ -224,7 +224,7 @@ function READ({ acc, kind }) {
   const total = scroller ? (axis === 'y' ? scroller.scrollHeight : scroller.scrollWidth) : 0;
   const scroll = scroller ? (axis === 'y' ? scroller.scrollTop : scroller.scrollLeft) : 0;
   const inBox = (b) => box && b.x + b.w / 2 >= box.left - 1 && b.x + b.w / 2 <= box.right + 1 && b.y + b.h / 2 >= box.top - 1 && b.y + b.h / 2 <= box.bottom + 1;
-  const T = tiles.map((t, i) => { const b = R(t.getBoundingClientRect()); return { i, id: ids(t), sec: secOf(t), ...b, vis: b.w > 0 && inBox(b), glow: t.classList.contains('wt-preview-glow') || t.classList.contains('wt-preview-glow-ring') || (acc === 'sidebar' && !!t.querySelector('.wt-preview-glow, .wt-preview-glow-ring')) }; });
+  const T = tiles.map((t, i) => { const b = R(t.getBoundingClientRect()); return { i, id: ids(t), sec: secOf(t), ...b, vis: b.w > 0 && inBox(b), glow: t.classList.contains('ttg-preview-glow') || t.classList.contains('ttg-preview-glow-ring') || (acc === 'sidebar' && !!t.querySelector('.ttg-preview-glow, .ttg-preview-glow-ring')) }; });
   const D = dots.map((d) => { const b = R(d.getBoundingClientRect()); return { x: Math.round(b.x + b.w / 2), y: Math.round(b.y + b.h / 2), w: b.w, on: d.classList.contains('on') || d.classList.contains('tg-on') }; }).filter((d) => d.w > 0);
   const H = heads.map((h) => { const b = R(h.getBoundingClientRect()); const lifted = h.classList.contains('page-head'); return { text: h.textContent.trim(), ...b, lifted, vis: b.w > 0 && (lifted || inBox(b)) }; }).filter((h) => h.w > 0);
   return {
@@ -266,8 +266,8 @@ function report(surface, name, ok, detail = '') {
 function helpers(page, cdp) {
   const h = {
     page, cdp,
-    cmd: (name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]),
-    setProfile: (p) => page.evaluate((p) => window.webtmuxHost?.setProfile(p), p),
+    cmd: (name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]),
+    setProfile: (p) => page.evaluate((p) => window.tmuxToGoHost?.setProfile(p), p),
   };
   h.read = (S) => page.evaluate(READ, { acc: S.acc, kind: S.kind });
   h.readUntil = async (S, pred, ms = 4000) => {
@@ -349,8 +349,8 @@ async function newContext(browser, poseName, errors, { touch = true } = {}) {
   const ctx = await browser.newContext({ httpCredentials: { username: 'wt', password: 'wt' }, viewport: pose.vp, deviceScaleFactor: 1, isMobile: touch, hasTouch: touch });
   await ctx.addInitScript((profile) => {
     window.__hostMsgs = [];
-    window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-    window.__webtmuxHostInit = { v: 1, profile };
+    window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+    window.__tmuxToGoHostInit = { v: 1, profile };
     window.__clicks = [];
     document.addEventListener('click', (e) => window.__clicks.push({ t: e.composedPath().map((n) => n.tagName || '').filter(Boolean).slice(0, 4).join('>'), host: e.composedPath().map((n) => (n.tagName || '').toLowerCase()) }), true);
   }, pose.profile);
@@ -385,7 +385,7 @@ const pinN = (page, n) => page.evaluate(([ids]) => {
 async function visitRecents(page) {
   for (const id of WINS.slice(0, 16)) { await page.evaluate((id) => window.splitManager.goToWindow(id, 'dev'), id); await sleep(200); }
   await page.evaluate((id) => window.splitManager.goToWindow(id, 'dev'), WINS[0]);
-  await page.evaluate(() => window.webtmuxHost.command('setSetting', { id: 'toolbar.recentMax', value: 16 }));
+  await page.evaluate(() => window.tmuxToGoHost.command('setSetting', { id: 'toolbar.recentMax', value: 16 }));
   await sleep(600);
 }
 

@@ -1,4 +1,4 @@
-// Verification driver: view profiles (subplan 01 of plan-webtmux-view-profiles.md, retired; in git at eb9dc9c1).
+// Verification driver: view profiles (subplan 01 of plan-tmuxtogo-view-profiles.md, retired; in git at eb9dc9c1).
 //
 // Four pages on one tmux server:
 //   A, B  plain browsers, profile desktop-default          (they share one blob)
@@ -12,32 +12,32 @@
 //   • B mirrors A (pins and recents), as two browsers always have;
 //   • C's and D's first load show A's arrangement (seeded) and each writes it to its own option;
 //   • a later pin in A reaches B and neither C nor D; a pin in C reaches none of the others;
-//   • tmux holds @wt_state_desktop-default, @wt_state_iphone-default and @wt_state_desktop-work,
-//     and @wt_state is byte-identical before and after;
+//   • tmux holds @ttg_state_desktop-default, @ttg_state_iphone-default and @ttg_state_desktop-work,
+//     and @ttg_state is byte-identical before and after;
 //   • hello.viewProfile.key in C is iphone-default.
 //
 // Part "look" (subplan 03): A's browser held a theme and a text size in localStorage before
-// its first load; A keeps them and they land in @wt_state_desktop-default under `look`, and B
+// its first load; A keeps them and they land in @ttg_state_desktop-default under `look`, and B
 // (none of its own) takes them. A theme and a size picked in A apply in B within 3 s without a
 // reload (the terminal's font size and theme background), settle (A and B report the same
 // size and tmux the same window size for 3 s: no resize loop), and do not change C. A
 // bottom-bar pick in A shows the bar in B.
 //
-// BREAK=profile serves terminal-unit.js sending no Profile: every page then uses @wt_state and
+// BREAK=profile serves terminal-unit.js sending no Profile: every page then uses @ttg_state and
 // the driver must fail.
 //
 // Part "common" (subplan 02), same pages:
-//   • the values in the old @wt_state before the first load (sessionOrder, toolbar.saveDir) are
-//     carried into @wt_common_state, which also holds migrated: 1 and both profile keys;
+//   • the values in the old @ttg_state before the first load (sessionOrder, toolbar.saveDir) are
+//     carried into @ttg_common_state, which also holds migrated: 1 and both profile keys;
 //   • a session reordered in A (plain) is reordered in C (hosted) without a reload;
 //   • a save directory set in C shows in A, and in the common option.
 // BREAK=common serves split-manager.js sending the common writes as TmuxSetState (they land in
 // the profile blob): the common option never fills and the part must fail.
 //
 // Part "picker" (subplan 04): E and F are two pages of ONE browser context on desktop-default, which
-// holds arrangement Y (A's pins) while the old @wt_state holds arrangement X (no pins):
+// holds arrangement Y (A's pins) while the old @ttg_state holds arrangement X (no pins):
 //   • settings.set('profile.create', 'Work 2') in E reloads E onto desktop-work-2 showing Y, not X;
-//     @wt_state_desktop-work-2 exists; F (same browser) follows by itself;
+//     @ttg_state_desktop-work-2 exists; F (same browser) follows by itself;
 //   • a pin added in E is not in desktop-default; the registry lists default and work-2;
 //   • picking `default` in the gear menu's <select> (a real change event) returns E and F to Y
 //     without the new pin;
@@ -65,21 +65,21 @@ function check(name, ok, detail = '') {
 // The stub native host: records what the page posts, as verify-host-bridge.js does.
 const fakeHost = () => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
 };
 // "A new profile starts as a copy of the one it was created from": the seed the picker leaves.
 const seedFromDefault = () => {
-  try { localStorage.setItem('webtmux-view-profile-seed', 'desktop-default'); } catch (e) { /* none */ }
+  try { localStorage.setItem('tmuxtogo-view-profile-seed', 'desktop-default'); } catch (e) { /* none */ }
 };
 
 // A browser that picked a look before view profiles: values in its own localStorage.
 const localLook = () => {
   try {
-    localStorage.setItem('webtmux-theme', 'light');       // the old single value: migrates to the light pick
-    localStorage.setItem('webtmux-appearance', 'light');  // so the page is light under the dark OS
-    localStorage.setItem('webtmux-font-size', '16');
+    localStorage.setItem('tmuxtogo-theme', 'light');       // the old single value: migrates to the light pick
+    localStorage.setItem('tmuxtogo-appearance', 'light');  // so the page is light under the dark OS
+    localStorage.setItem('tmuxtogo-font-size', '16');
   } catch (e) { /* none */ }
 };
 
@@ -159,7 +159,7 @@ const lookOf = (page) => page.evaluate(() => {
   const u = window.splitManager.focusedUnit;
   const t = u && u.terminal;
   const o = (t && t.options) || {};
-  const bar = document.querySelector('webtmux-mobile-controls');
+  const bar = document.querySelector('tmuxtogo-mobile-controls');
   return {
     size: o.fontSize, bg: (o.theme && o.theme.background) || '', theme: document.documentElement.dataset.termTheme || '',
     grid: t ? `${t.cols}x${t.rows}` : '', bar: !!bar && !bar.hidden, reloaded: !window.__lookMark,
@@ -178,9 +178,9 @@ const stillFor = async (page, before, ms = 3500) => {
   try {
     // The old shared option, holding something recognisable: A's first load seeds from it, and
     // nothing may rewrite it afterwards.
-    try { tmux('set-option', '-gu', '@wt_common_state'); } catch (e) { /* unset already */ }
-    tmux('set-option', '-g', '@wt_state', JSON.stringify({ v: 1, rev: 1, toolbar: { recentMax: 5, saveDir: '/seeded-dir' }, legacyMarker: 'old-shared-state', sessionOrder: ['scratch', 'dev', 'ops'] }));
-    const oldBlob = option('@wt_state');
+    try { tmux('set-option', '-gu', '@ttg_common_state'); } catch (e) { /* unset already */ }
+    tmux('set-option', '-g', '@ttg_state', JSON.stringify({ v: 1, rev: 1, toolbar: { recentMax: 5, saveDir: '/seeded-dir' }, legacyMarker: 'old-shared-state', sessionOrder: ['scratch', 'dev', 'ops'] }));
+    const oldBlob = option('@ttg_state');
     const wins = tmux('list-windows', '-t', 'dev', '-F', '#{window_id}').trim().split('\n');
     const [W0, W1, W2, W3] = wins;
 
@@ -188,7 +188,7 @@ const stillFor = async (page, before, ms = 3500) => {
     const A = await open(browser, { look: true }); pages.push(A);
     const B = await open(browser); pages.push(B);
     await sleep(4500);
-    check('the old @wt_state seeds the first use of desktop-default',
+    check('the old @ttg_state seeds the first use of desktop-default',
       await A.page.evaluate(async () => (await import('/js/state-store.js')).stateStore.get('legacyMarker') === 'old-shared-state'));
     check('A and B are desktop-default', (await held(A.page)).key === 'desktop-default' && (await held(B.page)).key === 'desktop-default');
 
@@ -221,15 +221,15 @@ const stillFor = async (page, before, ms = 3500) => {
     const optA = stateOption();
     const optC = stateOption({ hosted: true });
     const optD = stateOption({ name: 'work' });
-    check('tmux holds @wt_state_desktop-default, @wt_state_iphone-default and @wt_state_desktop-work',
-      optA === '@wt_state_desktop-default' && optC === '@wt_state_iphone-default' && optD === '@wt_state_desktop-work'
+    check('tmux holds @ttg_state_desktop-default, @ttg_state_iphone-default and @ttg_state_desktop-work',
+      optA === '@ttg_state_desktop-default' && optC === '@ttg_state_iphone-default' && optD === '@ttg_state_desktop-work'
         && [optA, optC, optD].every((o) => { try { return !!JSON.parse(option(o)); } catch (e) { return false; } }),
       [optA, optC, optD].map((o) => `${o}=${option(o).length}B`).join(' '));
 
     // Part "common": the carried-over values and the profile list.
-    const commonOpt = () => { try { return JSON.parse(option('@wt_common_state')); } catch (e) { return null; } };
+    const commonOpt = () => { try { return JSON.parse(option('@ttg_common_state')); } catch (e) { return null; } };
     let cm = (await until(async () => { const c = commonOpt(); return { ok: !!(c && c.profiles && c.profiles.keys && c.profiles.keys['iphone-default'] && c.migrated === 1), c }; }, 8000)).c;
-    check('@wt_common_state holds the values @wt_state had before the first load, and migrated: 1',
+    check('@ttg_common_state holds the values @ttg_state had before the first load, and migrated: 1',
       !!cm && JSON.stringify(cm.sessionOrder) === JSON.stringify(['scratch', 'dev', 'ops']) && cm.save && cm.save.dir === '/seeded-dir' && cm.migrated === 1,
       JSON.stringify(cm));
     cm = commonOpt() || {};
@@ -268,8 +268,8 @@ const stillFor = async (page, before, ms = 3500) => {
     await C.page.evaluate(() => window.splitManager.setSaveDir('/from-c'));
     r = await until(async () => { const d = await A.page.evaluate(() => window.splitManager.saveDir()); return { ok: d === '/from-c', d }; }, 8000);
     check('a save directory set in C shows in A', r.ok, r.d);
-    check('…and in @wt_common_state save.dir', ((commonOpt() || {}).save || {}).dir === '/from-c', JSON.stringify((commonOpt() || {}).save));
-    check('the profile blobs do not hold the new values', ['@wt_state_desktop-default', '@wt_state_iphone-default'].every((o) => {
+    check('…and in @ttg_common_state save.dir', ((commonOpt() || {}).save || {}).dir === '/from-c', JSON.stringify((commonOpt() || {}).save));
+    check('the profile blobs do not hold the new values', ['@ttg_state_desktop-default', '@ttg_state_iphone-default'].every((o) => {
       try { const j = JSON.parse(option(o)); return !(j.toolbar && j.toolbar.saveDir === '/from-c') && JSON.stringify(j.sessionOrder || []) !== JSON.stringify(['ops', 'scratch', 'dev']); } catch (e) { return false; }
     }));
 
@@ -278,24 +278,24 @@ const stillFor = async (page, before, ms = 3500) => {
     check('tmux: desktop-default has A\'s three pins, iphone-default has C\'s, desktop-work has the first two',
       pinsOf(optA) === a1.a.pins && pinsOf(optC) === c1.c.pins && pinsOf(optD) === d0.pins,
       JSON.stringify({ a: pinsOf(optA), c: pinsOf(optC), d: pinsOf(optD) }));
-    check('@wt_state is byte-identical before and after', option('@wt_state') === oldBlob, `${oldBlob.length} -> ${option('@wt_state').length} bytes`);
+    check('@ttg_state is byte-identical before and after', option('@ttg_state') === oldBlob, `${oldBlob.length} -> ${option('@ttg_state').length} bytes`);
     // ---- part "look" ----------------------------------------------------------------
     const la = await lookOf(A.page);
     check('look: A keeps the theme and text size its browser had before its first load',
       la.theme === 'light' && la.size === 16 && la.bg === '#f9f9f7',
-      JSON.stringify({ ...la, local: await A.page.evaluate(() => [localStorage.getItem('webtmux-theme'), localStorage.getItem('webtmux-font-size')]) }));
+      JSON.stringify({ ...la, local: await A.page.evaluate(() => [localStorage.getItem('tmuxtogo-theme'), localStorage.getItem('tmuxtogo-font-size')]) }));
     const lo = lookOption(optA);
-    check('look: they are in @wt_state_desktop-default under look (migrated)',
-      lo['webtmux-theme'] === 'light' && lo['webtmux-font-size'] === '16' && lo.migrated === 1,
+    check('look: they are in @ttg_state_desktop-default under look (migrated)',
+      lo['tmuxtogo-theme'] === 'light' && lo['tmuxtogo-font-size'] === '16' && lo.migrated === 1,
       JSON.stringify({ tmux: lo, a: await A.page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')) }));
     r = await until(async () => { const b = await lookOf(B.page); return { ok: b.theme === 'light' && b.size === 16, b }; }, 3000);
     check('look: B, with no look of its own, takes the profile\'s', r.ok, JSON.stringify(r.b));
     const lc0 = await lookOf(C.page);
     for (const p of [A, B, C]) await p.page.evaluate(() => { window.__lookMark = 1; });
 
-    await mgr(A.page, (m) => { m.setAppearance('dark'); m.setTermTheme('webtmux'); m.setFontSize(18); });
+    await mgr(A.page, (m) => { m.setAppearance('dark'); m.setTermTheme('tmuxtogo'); m.setFontSize(18); });
     const t0 = Date.now();
-    r = await until(async () => { const b = await lookOf(B.page); return { ok: b.theme === 'webtmux' && b.bg === '#000000' && b.size === 18, b }; }, 3000);
+    r = await until(async () => { const b = await lookOf(B.page); return { ok: b.theme === 'tmuxtogo' && b.bg === '#000000' && b.size === 18, b }; }, 3000);
     check('look: a theme and a size set in A apply in B within 3 s, without a reload',
       r.ok && !r.b.reloaded, `${Date.now() - t0} ms ${JSON.stringify(r.b)}`);
     // Settles: the same sizes for 3 s (no resize bouncing between the two pages).
@@ -332,7 +332,7 @@ const stillFor = async (page, before, ms = 3500) => {
     const optionNames = (page) => page.evaluate(async () => (await import('/js/settings-registry.js')).settings.entry('profile.name').options.map((o) => o.value));
     r = await until(async () => { const e = await held(E.page); return { ok: e.key === 'desktop-default' && e.pins === Y, e }; });
     check('picker setup: E shows desktop-default with arrangement Y (pins), not the old X', r.ok && Y.split(',').length >= 3, JSON.stringify({ Y, e: r.e }));
-    check('picker setup: the old @wt_state holds a different arrangement', !/"wins"/.test(oldBlob));
+    check('picker setup: the old @ttg_state holds a different arrangement', !/"wins"/.test(oldBlob));
     await E.page.evaluate(async () => {
       const { settings } = await import('/js/settings-registry.js');
       setTimeout(() => settings.set('profile.create', 'Work 2'), 0);
@@ -341,7 +341,7 @@ const stillFor = async (page, before, ms = 3500) => {
     check("settings.set('profile.create', 'Work 2') reloads E onto desktop-work-2 showing Y (not X)", r.ok, JSON.stringify(r.e));
     const optW2 = stateOption({ name: 'work-2' });
     r = await until(async () => { const o = option(optW2); return { ok: o !== '' && o !== '{}', o }; }, 8000);
-    check('@wt_state_desktop-work-2 exists', optW2 === '@wt_state_desktop-work-2' && r.ok, `${optW2}=${(r.o || '').length}B`);
+    check('@ttg_state_desktop-work-2 exists', optW2 === '@ttg_state_desktop-work-2' && r.ok, `${optW2}=${(r.o || '').length}B`);
     r = await until(async () => { try { const f = await held(F.page); return { ok: f.key === 'desktop-work-2', f }; } catch (err) { return { ok: false, f: String(err) }; } }, 15000);
     check('F (a second page of the same browser) reloads onto desktop-work-2 by itself', r.ok, JSON.stringify(r.f));
     await mgr(E.page, (m, id) => m.pip.addWindow(id, {}), W0);

@@ -96,14 +96,14 @@ test('storage that throws or is absent is treated as empty', () => {
 });
 
 test('stateOptionFor', () => {
-  assert.equal(stateOptionFor('iphone-default'), '@wt_state_iphone-default');
+  assert.equal(stateOptionFor('iphone-default'), '@ttg_state_iphone-default');
 });
 
 test('hostedWindow agrees with host-bridge findHandler on five fake windows', () => {
   const wins = [
     {},
-    { webkit: { messageHandlers: { webtmuxHost: {} } } },
-    { webkit: { messageHandlers: { webtmuxHost: { postMessage() {} } } } },
+    { webkit: { messageHandlers: { tmuxToGoHost: {} } } },
+    { webkit: { messageHandlers: { tmuxToGoHost: { postMessage() {} } } } },
     { webkit: { messageHandlers: { other: { postMessage() {} } } } },
     { get webkit() { throw new Error('boom'); } },
     null,

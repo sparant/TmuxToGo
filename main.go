@@ -16,10 +16,10 @@ import (
 
 	cli "github.com/urfave/cli/v3"
 
-	"webtmux/backend/localcommand"
-	"webtmux/pkg/launchauth"
-	"webtmux/server"
-	"webtmux/utils"
+	"tmuxtogo/backend/localcommand"
+	"tmuxtogo/pkg/launchauth"
+	"tmuxtogo/server"
+	"tmuxtogo/utils"
 )
 
 // stopAfterCommandName is cli.Command.StopOnNthArg's value: 1, meaning flag
@@ -53,22 +53,22 @@ func newRootCommand(appOptions *server.Options, backendOptions *localcommand.Opt
 	// sanitized_anchor_name purely to render man pages from --help.
 	cli.VersionPrinter = printVersion
 	cmd := &cli.Command{
-		Name:    "webtmux",
+		Name:    "tmuxtogo",
 		Version: Version,
 		Usage:   "Web terminal for tmux with visual pane layout",
 		// v2 derived the usage line's trailing "[arguments...]" on its own; v3
 		// prints exactly what ArgsUsage says. Without this the usage line would
 		// stop mentioning the command argument, which is not optional here —
-		// webtmux has nothing to serve without one.
+		// tmuxtogo has nothing to serve without one.
 		ArgsUsage: "<command> [<arguments...>]",
 		// THE load-bearing line of the v2 -> v3 migration. v2 stopped parsing
 		// flags at the first positional argument; v3 by default keeps parsing
 		// them anywhere on the command line. That silently breaks the primary
 		// invocation of this program:
 		//
-		//     webtmux -w -p 8080 tmux new-session -A -s main
+		//     tmuxtogo -w -p 8080 tmux new-session -A -s main
 		//
-		// because tmux's own -A is then read as a webtmux flag and rejected
+		// because tmux's own -A is then read as a tmuxtogo flag and rejected
 		// with "flag provided but not defined: -A". Every wrapped command's
 		// flags would collide with ours.
 		//
@@ -110,7 +110,7 @@ func main() {
 
 		// Handle authentication
 		if appOptions.LauncherAuth {
-			// webtmux-launch's mode: the key comes from the environment the
+			// tmuxtogo-launch's mode: the key comes from the environment the
 			// launcher's remote command set from its stdin. It is unset here so
 			// nothing this process spawns — the attach script, tmux, the panes'
 			// shells — inherits it.
@@ -156,10 +156,10 @@ func main() {
 		// Reserve low pts numbers BEFORE any pane pty exists, so our panes'
 		// "/dev/pts/N" names can never collide with host-side tmux clients (tmux
 		// targets clients by tty STRING; a cross-namespace collision lets
-		// switch-client act on the wrong client). WEBTMUX_PTS_FLOOR overrides
+		// switch-client act on the wrong client). TMUXTOGO_PTS_FLOOR overrides
 		// the default of 256; 0 disables.
 		floor := 256
-		if v := os.Getenv("WEBTMUX_PTS_FLOOR"); v != "" {
+		if v := os.Getenv("TMUXTOGO_PTS_FLOOR"); v != "" {
 			if n, perr := strconv.Atoi(v); perr == nil {
 				floor = n
 			}
@@ -189,7 +189,7 @@ func main() {
 		ctx, cancel := context.WithCancel(context.Background())
 		gCtx, gCancel := context.WithCancel(context.Background())
 
-		log.Printf("WebTmux is starting with command: %s", strings.Join(args.Slice(), " "))
+		log.Printf("TmuxToGo is starting with command: %s", strings.Join(args.Slice(), " "))
 
 		errs := make(chan error, 1)
 		go func() {

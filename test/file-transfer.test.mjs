@@ -43,11 +43,11 @@ test('every heading names BOTH machines, in the direction the bytes travel', () 
   assert.ok(DOWNLOAD_TITLE.indexOf(THERE) < DOWNLOAD_TITLE.indexOf(HERE), DOWNLOAD_TITLE);
 });
 
-test('webtmux is never named as an endpoint in a heading', () => {
+test('tmuxtogo is never named as an endpoint in a heading', () => {
   // It is in the middle of every byte and it is still not one of the two ends.
   // Naming it puts a third machine in a sentence already asking for two.
   for (const s of [UPLOAD_TITLE, DOWNLOAD_TITLE]) {
-    assert.doesNotMatch(s, /webtmux/i, s);
+    assert.doesNotMatch(s, /tmuxtogo/i, s);
   }
 });
 
@@ -105,8 +105,8 @@ test('transferUrl hangs off the page path, so it inherits the page auth', () => 
   assert.match(transferUrl('/tmux/', 'upload', {}), /^\/tmux\/transfer\/upload$/);
 });
 
-test('the prefill is the directory webtmux can reach, not the one tmux reports', () => {
-  // They differ exactly when webtmux is containerized and reaching the host
+test('the prefill is the directory tmuxtogo can reach, not the one tmux reports', () => {
+  // They differ exactly when tmuxtogo is containerized and reaching the host
   // through a mapping — and there paneDir is the path that looks right, matches
   // the user's shell, and fails.
   const info = { paneDir: '/home/you/Projects', baseDir: '/data', paneVisible: false, container: true };
@@ -119,7 +119,7 @@ test('with nothing shared, the hint points at the question already on screen', (
   const hint = transferHint({ blocked: true, container: true, baseDir: '' });
   assert.equal(hint.level, 'warn');
   assert.match(hint.text, /above/);          // the save section's directory row
-  assert.doesNotMatch(hint.text, /WEBTMUX_SAVE_DIR/); // that answer belongs to the section above
+  assert.doesNotMatch(hint.text, /TMUXTOGO_SAVE_DIR/); // that answer belongs to the section above
 });
 
 test('the container hint names both directories, like the save hint does', () => {
@@ -138,7 +138,7 @@ test('a folder download says what it will leave out BEFORE it starts', () => {
 });
 
 test('a refused probe becomes an error banner carrying the server reason', () => {
-  const b = probeBanner({ ok: false, error: '/etc/shadow is outside the folders webtmux may read' });
+  const b = probeBanner({ ok: false, error: '/etc/shadow is outside the folders tmuxtogo may read' });
   assert.equal(b.state, 'err');
   assert.match(b.text, /outside the folders/);
 });

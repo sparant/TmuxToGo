@@ -32,8 +32,8 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 60
 const Z = { top: 0, right: 0, bottom: 0, left: 0 };
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
 const BREAKS = {
   drag: ['/js/components/pip-overlay.js', [['if (dragTile) dragTile.draggable = false;', '']]],
@@ -133,7 +133,7 @@ async function holdScrub(page, ctx, label, inRegion) {
 async function gripDrag(page, ctx, ids) {
   const cdp = await ctx.newCDPSession(page);
   const [A, , C] = ids;
-  const g = await tileAt(page, A, '.wt-grip');
+  const g = await tileAt(page, A, '.ttg-grip');
   const pc = await tileAt(page, C);
   check('bar: the tile shows a grip', !!g && g.x > 0, JSON.stringify(g));
   if (!g) return;
@@ -158,7 +158,7 @@ async function exposePart(browser, errors) {
     panelRegion: { x: 0, y: 496, width: 585, height: 421 }, hinge: { x: 0, y: 455, width: 669, height: 40 } };
   const { ctx, page } = await newPage(browser, { viewport: { width: 669, height: 951 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, profile, errors);
   const cdp = await ctx.newCDPSession(page);
-  await page.evaluate(() => window.webtmuxHost?.command('showPanel', 'expose'));
+  await page.evaluate(() => window.tmuxToGoHost?.command('showPanel', 'expose'));
   await sleep(2500);
   const read = () => page.evaluate(() => {
     const m = window.splitManager, ex = m.expose, host = ex.shadowRoot.querySelector('.grid .tg-host');
@@ -218,7 +218,7 @@ async function main() {
   {
     const profile = { toolbar: 'full', hostControls: [], insets: Z, panelRegion: { x: 0, y: 560, width: 669, height: 540 }, hinge: { x: 0, y: 550, width: 669, height: 10 } };
     const { ctx, page } = await newPage(browser, { viewport: { width: 669, height: 1100 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true }, profile, errors);
-    await page.evaluate(() => window.webtmuxHost?.command('showPanel', 'preview'));
+    await page.evaluate(() => window.tmuxToGoHost?.command('showPanel', 'preview'));
     await sleep(800);
     await holdScrub(page, ctx, 'region', true);
     await ctx.close();

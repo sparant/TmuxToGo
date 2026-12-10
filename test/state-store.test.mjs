@@ -14,10 +14,10 @@ import { ClientStore } from '../resources/js/client-store.js';
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// The first layout push, carrying no @wt_state (a tmux server nobody has written to
+// The first layout push, carrying no @ttg_state (a tmux server nobody has written to
 // yet). Every test that expects a WRITE has to do this first: nothing may be flushed
 // before the authoritative server blob — or its absence — is known (decision 1 of
-// plan-webtmux-harden-state.md). In the browser this happens within 500ms of boot,
+// plan-tmuxtogo-harden-state.md). In the browser this happens within 500ms of boot,
 // because load() runs on every layout push whether or not it carries a blob.
 const firstPush = (store, state) => store.load(state);
 
@@ -150,7 +150,7 @@ test('onFirstLoad fires once after the first push, and immediately once already 
   assert.deepEqual(order, ['early', 'late'], 'and never again on later pushes');
 });
 
-test('a push with no @wt_state still counts as loaded (a fresh tmux server)', async () => {
+test('a push with no @ttg_state still counts as loaded (a fresh tmux server)', async () => {
   const store = new StateStore();
   const sends = [];
   store.setSender((json) => sends.push(JSON.parse(json)));
@@ -332,8 +332,8 @@ test('a server with no identity keeps using the legacy shared cache key', () => 
   withFakeStorage(() => {
     const a = new StateStore();
     a.load(JSON.stringify({ v: 1, rev: 3, sidebar: { pinned: true } }));
-    assert.ok(Object.keys(globalThis.localStorage._data).includes('webtmux-state'),
-      'no identity -> today\'s key, so an older webtmux server keeps its cache');
+    assert.ok(Object.keys(globalThis.localStorage._data).includes('tmuxtogo-state'),
+      'no identity -> today\'s key, so an older tmuxtogo server keeps its cache');
   });
 });
 
@@ -341,11 +341,11 @@ test('a server with no identity keeps using the legacy shared cache key', () => 
 
 test('view profile: default options leave the cache key and migration as before', () => {
   withFakeStorage(() => {
-    localStorage.setItem('webtmux-pinned', 'true');
+    localStorage.setItem('tmuxtogo-pinned', 'true');
     const a = new StateStore();
     a.load(JSON.stringify({ v: 1, rev: 3, sidebar: { pinned: true } }), 'srv');
-    assert.deepEqual(Object.keys(globalThis.localStorage._data).filter((k) => k.startsWith('webtmux-state')).sort(),
-      ['webtmux-state', 'webtmux-state-server', 'webtmux-state:srv']);
+    assert.deepEqual(Object.keys(globalThis.localStorage._data).filter((k) => k.startsWith('tmuxtogo-state')).sort(),
+      ['tmuxtogo-state', 'tmuxtogo-state-server', 'tmuxtogo-state:srv']);
   });
 });
 
@@ -356,8 +356,8 @@ test('view profile: the cache key carries @<profileKey>, one cache per profile',
     const b = new StateStore({ profileKey: 'iphone-default' });
     b.load(JSON.stringify({ v: 1, rev: 9, sidebar: { pinned: false } }), 'srv');
     const keys = Object.keys(globalThis.localStorage._data);
-    assert.ok(keys.includes('webtmux-state:srv@desktop-default'), String(keys));
-    assert.ok(keys.includes('webtmux-state:srv@iphone-default'), String(keys));
+    assert.ok(keys.includes('tmuxtogo-state:srv@desktop-default'), String(keys));
+    assert.ok(keys.includes('tmuxtogo-state:srv@iphone-default'), String(keys));
     const again = new StateStore({ profileKey: 'desktop-default' });
     assert.equal(again.section('sidebar').pinned, true, 'reboots from its own cache');
     assert.equal(again.appliedRev, 3);
@@ -366,31 +366,31 @@ test('view profile: the cache key carries @<profileKey>, one cache per profile',
 
 test('view profile: an empty keyed cache boots from the pre-profile cache and copies it', () => {
   withFakeStorage(() => {
-    localStorage.setItem('webtmux-state', JSON.stringify({ v: 1, rev: 5, pip: { wins: ['@1'] } }));
+    localStorage.setItem('tmuxtogo-state', JSON.stringify({ v: 1, rev: 5, pip: { wins: ['@1'] } }));
     const s = new StateStore({ profileKey: 'iphone-default' });
     assert.deepEqual(s.section('pip').wins, ['@1']);
     assert.equal(s.appliedRev, 5);
-    assert.ok('webtmux-state@iphone-default' in globalThis.localStorage._data, 'written under the new key');
+    assert.ok('tmuxtogo-state@iphone-default' in globalThis.localStorage._data, 'written under the new key');
     // The new key now wins over later changes to the plain cache.
-    localStorage.setItem('webtmux-state', JSON.stringify({ v: 1, rev: 99, pip: { wins: ['@9'] } }));
+    localStorage.setItem('tmuxtogo-state', JSON.stringify({ v: 1, rev: 99, pip: { wins: ['@9'] } }));
     assert.deepEqual(new StateStore({ profileKey: 'iphone-default' }).section('pip').wins, ['@1']);
   });
 });
 
 test('view profile: without a profile key the plain cache is the cache, no fallback loop', () => {
   withFakeStorage(() => {
-    localStorage.setItem('webtmux-state', JSON.stringify({ v: 1, rev: 5, pip: { wins: ['@1'] } }));
+    localStorage.setItem('tmuxtogo-state', JSON.stringify({ v: 1, rev: 5, pip: { wins: ['@1'] } }));
     const s = new StateStore();
     assert.deepEqual(s.section('pip').wins, ['@1']);
-    assert.ok(!('webtmux-state@' in globalThis.localStorage._data));
+    assert.ok(!('tmuxtogo-state@' in globalThis.localStorage._data));
   });
 });
 
 test('view profile: legacy:false skips the old-key migration', () => {
   withFakeStorage(() => {
-    localStorage.setItem('webtmux-pinned', 'true');
+    localStorage.setItem('tmuxtogo-pinned', 'true');
     const keep = new StateStore();
-    const skip = new StateStore({ cacheKey: 'webtmux-common', legacy: false });
+    const skip = new StateStore({ cacheKey: 'tmuxtogo-common', legacy: false });
     assert.ok(Object.keys(keep.state).length > 0, 'the default store migrates it');
     assert.deepEqual(skip.state, {});
   });
@@ -400,13 +400,13 @@ test('claim: a blob loaded with `from` is written once to the own option', async
   const store = new StateStore({ profileKey: 'iphone-default' });
   const sends = [];
   store.setSender((json) => sends.push(JSON.parse(json)));
-  store.load(JSON.stringify({ v: 1, rev: 4, pip: { wins: ['@1'] } }), undefined, { from: '@wt_state' });
+  store.load(JSON.stringify({ v: 1, rev: 4, pip: { wins: ['@1'] } }), undefined, { from: '@ttg_state' });
   await delay(500);
   assert.equal(sends.length, 1, 'claimed');
   assert.equal(sends[0].rev, 5);
   assert.deepEqual(sends[0].pip.wins, ['@1']);
   // A later push with `from` still set (the write has not been seen back yet) claims no more.
-  store.load(JSON.stringify({ v: 1, rev: 4, pip: { wins: ['@1'] } }), undefined, { from: '@wt_state' });
+  store.load(JSON.stringify({ v: 1, rev: 4, pip: { wins: ['@1'] } }), undefined, { from: '@ttg_state' });
   await delay(500);
   assert.equal(sends.length, 1, 'once per boot');
 });
@@ -427,7 +427,7 @@ test('claim: a read-only store never claims', async () => {
   const sends = [];
   store.setSender((json) => sends.push(JSON.parse(json)));
   store.setReadOnly(true);
-  store.load(JSON.stringify({ v: 1, rev: 4, pip: { wins: ['@1'] } }), undefined, { from: '@wt_state' });
+  store.load(JSON.stringify({ v: 1, rev: 4, pip: { wins: ['@1'] } }), undefined, { from: '@ttg_state' });
   await delay(500);
   assert.equal(sends.length, 0);
   assert.deepEqual(store.section('pip').wins, ['@1'], 'it still reads the seed');

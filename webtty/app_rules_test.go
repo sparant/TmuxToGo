@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"webtmux/pkg/tmux"
+	"tmuxtogo/pkg/tmux"
 )
 
 type rulesCtrl struct {

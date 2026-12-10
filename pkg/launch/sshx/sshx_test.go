@@ -18,8 +18,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"webtmux/pkg/launch"
-	"webtmux/pkg/launch/sshx/sshtest"
+	"tmuxtogo/pkg/launch"
+	"tmuxtogo/pkg/launch/sshx/sshtest"
 )
 
 // fixture is a server and a Transport for it, the host key pinned.

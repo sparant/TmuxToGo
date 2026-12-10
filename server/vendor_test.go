@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"webtmux/bindata"
+	"tmuxtogo/bindata"
 )
 
 // The libraries the interface loads are bundled in static/vendor. A file there

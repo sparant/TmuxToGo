@@ -8,7 +8,7 @@ import (
 // The per-session listings used to be comma-separated with the WINDOW NAME second
 // of five and the pane's COMMAND and TITLE last of ten, split with strings.Split.
 // A window called "build, test" therefore shifted window_index, window_active and
-// @wt_working one field each — the sidebar highlighted the wrong current window,
+// @ttg_working one field each — the sidebar highlighted the wrong current window,
 // painted the wrong stoplight, and MoveWindow bubbled by the wrong index. These
 // tests pin the shape that makes that impossible.
 

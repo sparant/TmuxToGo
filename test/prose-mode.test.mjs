@@ -65,7 +65,7 @@ test('Terminal > Prose text: one switch through the manager, off with WebGL with
   const entry = s.snapshot().entries.find((e) => e.id === 'terminal.text');
   assert.equal(entry.kind, 'toggle');
   assert.notEqual(entry.applies, false);
-  const gl = createSettings({ groups: [group({ webtmux_webgl: true })], deps: { stateStore: fakeStore(), manager } });
+  const gl = createSettings({ groups: [group({ tmuxtogo_webgl: true })], deps: { stateStore: fakeStore(), manager } });
   const glEntry = gl.snapshot().entries.find((e) => e.id === 'terminal.text');
   assert.equal(glEntry.applies, false);
   assert.equal(glEntry.reason, WEBGL_REASON);
@@ -143,7 +143,7 @@ test('Terminal > Markdown marks: a toggle; applies only with Smart (and not with
   assert.equal(s.set('terminal.proseMarks', false), true);
   assert.equal(pm.md(), false);
   assert.equal(pm.get(), 'smart', 'turning it off leaves Smart on');
-  const gl = createSettings({ groups: [group({ webtmux_webgl: true })], deps: { stateStore: fakeStore() } });
+  const gl = createSettings({ groups: [group({ tmuxtogo_webgl: true })], deps: { stateStore: fakeStore() } });
   assert.equal(gl.snapshot().entries.find((e) => e.id === 'terminal.proseMarks').applies, false);
 });
 

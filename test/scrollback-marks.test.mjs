@@ -140,12 +140,12 @@ test('screenRowOf: the screen row showing a buffer row; context breaks ties; -1 
 });
 
 test('a mark of a capture kept in tmux belongs to that capture in every page', () => {
-  const cap = 'webtmux-cap-w3-1731942000123-build';
+  const cap = 'tmuxtogo-cap-w3-1731942000123-build';
   const m = newMark({ windowId: '@3', lines: ['a', 'b'], cap });
   assert.equal(inPageCapture(m, 'tabA'), true);
   assert.equal(inPageCapture(m, 'tabB'), true);
   assert.equal(seesMark(m, cap, 'tabB'), true);
-  assert.equal(seesMark(m, 'webtmux-cap-w3-1731942009999-other', 'tabB'), false);
+  assert.equal(seesMark(m, 'tmuxtogo-cap-w3-1731942009999-other', 'tabB'), false);
   assert.equal(seesMark(m, capKey(1, 'tabB'), 'tabB'), false);
 });
 
@@ -161,6 +161,6 @@ test('diff names what changed since what tmux holds, as a patch', () => {
   const d = s.diff(sent);
   assert.deepEqual(d.put.map((m) => m.id), [c.id]);
   assert.deepEqual(d.remove, [b.id]);
-  s.marks[0] = { ...a, cap: 'webtmux-cap-w1-1731942000123-x' };
+  s.marks[0] = { ...a, cap: 'tmuxtogo-cap-w1-1731942000123-x' };
   assert.deepEqual(s.diff(sent).put.map((m) => m.id), [a.id, c.id]);
 });

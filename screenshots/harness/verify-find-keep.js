@@ -1,5 +1,5 @@
 // Verification driver: find keeps the terminal's size (profile findKeepsSize, feature
-// findKeepsSize; resources/js/find-keep.js, panel-host.js; webtmux-ios worklist item 245).
+// findKeepsSize; resources/js/find-keep.js, panel-host.js; tmuxtogo-ios worklist item 245).
 // A fake host with the closed phone's profile (recents, every control hosted, hostInput,
 // hostFind) at 402×874 with touch:
 //
@@ -40,15 +40,15 @@ const PROFILE = { toolbar: 'recents', hostControls: ALL, hostInput: true, hostFi
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 const msgs = (page) => page.evaluate(() => window.__hostMsgs || []);
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
-const setProfile = (page, p) => page.evaluate((p) => window.webtmuxHost?.setProfile(p), p);
-const stateNow = (page) => page.evaluate(() => window.webtmuxHost?.getState() || null);
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
+const setProfile = (page, p) => page.evaluate((p) => window.tmuxToGoHost?.setProfile(p), p);
+const stateNow = (page) => page.evaluate(() => window.tmuxToGoHost?.getState() || null);
 async function until(page, pred, ms = 6000) {
   const t0 = Date.now();
   let s = null;

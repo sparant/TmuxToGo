@@ -1,4 +1,4 @@
-// Verification driver: the Services form's fields stay above the app's keyboard (webtmux-ios
+// Verification driver: the Services form's fields stay above the app's keyboard (tmuxtogo-ios
 // item 285; resources/js/field-lift.js).
 //
 // The app draws its keyboard over the web view without resizing it and tells the page the
@@ -52,10 +52,10 @@ const SERVICES = ['grafana', 'notebook', 'docs', 'metrics'].map((name, i) => ({
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
-const setProfile = (page, p) => page.evaluate((p) => window.webtmuxHost?.setProfile(p), p);
+const setProfile = (page, p) => page.evaluate((p) => window.tmuxToGoHost?.setProfile(p), p);
 async function until(fn, pred, ms = 6000) {
   const t0 = Date.now();
   let v;
@@ -71,12 +71,12 @@ const BOX_FN = `(function boxOf(el) {
     const oy = getComputedStyle(n).overflowY;
     if (oy === 'auto' || oy === 'scroll') return n;
   }
-  return document.querySelector('webtmux-sidebar');
+  return document.querySelector('tmuxtogo-sidebar');
 })`;
 
 // The form's fields, the list's box and its sticky head, as the page lays them out now.
 const measure = (page) => page.evaluate((BOX_FN) => {
-  const sr = document.querySelector('webtmux-sidebar').shadowRoot;
+  const sr = document.querySelector('tmuxtogo-sidebar').shadowRoot;
   const sb = eval(BOX_FN)(sr.querySelector('.svc-in-path'));
   const r = (el) => { if (!el) return null; const q = el.getBoundingClientRect(); return { top: Math.round(q.top), bottom: Math.round(q.bottom) }; };
   const head = sr.querySelector('.full-head');
@@ -88,7 +88,7 @@ const measure = (page) => page.evaluate((BOX_FN) => {
   };
 }, BOX_FN);
 const focus = (page, sel) => page.evaluate(async (sel) => {
-  const sb = document.querySelector('webtmux-sidebar');
+  const sb = document.querySelector('tmuxtogo-sidebar');
   await sb.updateComplete;
   sb.shadowRoot.querySelector(sel).focus({ preventScroll: false });
 }, sel);
@@ -110,7 +110,7 @@ const inView = (m, k, kbTop) => !!m[k] && m[k].top >= m.headBottom - 1 && m[k].b
     }
     await ctx.route('**/config.js', async (route) => {
       const res = await route.fetch();
-      await route.fulfill({ response: res, body: (await res.text()).replace(/var webtmux_launch_token = '[^']*';/, `var webtmux_launch_token = '${TOKEN}';`) });
+      await route.fulfill({ response: res, body: (await res.text()).replace(/var tmuxtogo_launch_token = '[^']*';/, `var tmuxtogo_launch_token = '${TOKEN}';`) });
     });
     await ctx.route(/\/_launcher\/services(\/detect)?(\?|$)/, (route) => {
       if (route.request().url().includes('/detect')) return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
@@ -120,24 +120,24 @@ const inView = (m, k, kbTop) => !!m[k] && m[k].top >= m.headBottom - 1 && m[k].b
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errors.push(String(e)));
     await page.goto(URL, { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => window.webtmux?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
+    await page.waitForFunction(() => window.tmuxtogo?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
     if (profile) {
       await until(() => page.evaluate(() => (window.__hostMsgs || []).some((m) => m.type === 'hello')), (v) => v, 8000);
-      await page.evaluate(() => window.webtmuxHost.command('toggleSidebar'));
-      await until(() => page.evaluate(() => document.querySelector('webtmux-sidebar').getBoundingClientRect().width), (w) => w > 100);
+      await page.evaluate(() => window.tmuxToGoHost.command('toggleSidebar'));
+      await until(() => page.evaluate(() => document.querySelector('tmuxtogo-sidebar').getBoundingClientRect().width), (w) => w > 100);
     } else {
       await page.evaluate(async () => {
-        const sb = document.querySelector('webtmux-sidebar');
+        const sb = document.querySelector('tmuxtogo-sidebar');
         if (typeof sb.show === 'function') sb.show(); else if ('open' in sb) sb.open = true;
         sb.requestUpdate();
         await sb.updateComplete;
       });
     }
-    await page.evaluate(() => window.webtmux.manager.services.model.refresh());
-    const n = await until(() => page.evaluate(() => document.querySelector('webtmux-sidebar').shadowRoot.querySelectorAll('.services-group .svc-row[data-service]').length), (v) => v === SERVICES.length);
+    await page.evaluate(() => window.tmuxtogo.manager.services.model.refresh());
+    const n = await until(() => page.evaluate(() => document.querySelector('tmuxtogo-sidebar').shadowRoot.querySelectorAll('.services-group .svc-row[data-service]').length), (v) => v === SERVICES.length);
     // The Add form, its Path field low in the list.
     await page.evaluate(async (BOX_FN) => {
-      const sb = document.querySelector('webtmux-sidebar');
+      const sb = document.querySelector('tmuxtogo-sidebar');
       sb.shadowRoot.querySelector('.svc-add').click();
       await sb.updateComplete;
       const box = eval(BOX_FN)(sb.shadowRoot.querySelector('.svc-in-path'));
@@ -172,7 +172,7 @@ const inView = (m, k, kbTop) => !!m[k] && m[k].top >= m.headBottom - 1 && m[k].b
     await focus(page, '.svc-in-path');
     m = await measure(page);
     check('A: back to Path: in view above the keyboard', m.active === 'svc-in-path' && inView(m, 'path', KB_TOP), JSON.stringify(m));
-    await page.evaluate(() => document.querySelector('webtmux-sidebar').shadowRoot.activeElement?.blur());
+    await page.evaluate(() => document.querySelector('tmuxtogo-sidebar').shadowRoot.activeElement?.blur());
     m = await measure(page);
     check('A: focus leaving the form takes the added room away', m.pad === '', JSON.stringify(m));
     await ctx.close();
@@ -206,7 +206,7 @@ const inView = (m, k, kbTop) => !!m[k] && m[k].top >= m.headBottom - 1 && m[k].b
   {
     const { ctx, page } = await open({ ...FULL, fieldKeyboard: KB, insets: { ...Z, bottom: KB } });
     const fill = (name, port) => page.evaluate(async ({ name, port }) => {
-      const sb = document.querySelector('webtmux-sidebar');
+      const sb = document.querySelector('tmuxtogo-sidebar');
       for (const [sel, v] of [['.svc-in-name', name], ['.svc-in-port', port]]) {
         const el = sb.shadowRoot.querySelector(sel);
         el.value = v;
@@ -214,7 +214,7 @@ const inView = (m, k, kbTop) => !!m[k] && m[k].top >= m.headBottom - 1 && m[k].b
       }
     }, { name, port });
     const form = () => page.evaluate(() => {
-      const sr = document.querySelector('webtmux-sidebar').shadowRoot;
+      const sr = document.querySelector('tmuxtogo-sidebar').shadowRoot;
       return { open: !!sr.querySelector('.svc-form'), err: sr.querySelector('.svc-err')?.textContent || '' };
     });
     await fill('grafana', '18799');
@@ -225,7 +225,7 @@ const inView = (m, k, kbTop) => !!m[k] && m[k].top >= m.headBottom - 1 && m[k].b
     // Item 312: the reason is above the keyboard, not under it.
     await sleep(200);
     const seen = await page.evaluate(() => {
-      const e = document.querySelector('webtmux-sidebar').shadowRoot.querySelector('.svc-err');
+      const e = document.querySelector('tmuxtogo-sidebar').shadowRoot.querySelector('.svc-err');
       const q = e.getBoundingClientRect();
       return { top: q.top, bottom: q.bottom };
     });
@@ -247,7 +247,7 @@ const inView = (m, k, kbTop) => !!m[k] && m[k].top >= m.headBottom - 1 && m[k].b
     // Placed before the space is known, so that nothing has lifted the field yet.
     await setProfile(page, profile);
     await page.evaluate(async (BOX_FN) => {
-      const sb = document.querySelector('webtmux-sidebar');
+      const sb = document.querySelector('tmuxtogo-sidebar');
       await sb.updateComplete;
       const path = sb.shadowRoot.querySelector('.svc-in-path');
       const box = eval(BOX_FN)(path);
@@ -256,12 +256,12 @@ const inView = (m, k, kbTop) => !!m[k] && m[k].top >= m.headBottom - 1 && m[k].b
     }, BOX_FN);
     const before = await measure(page);
     const at = await page.evaluate(() => {
-      const q = document.querySelector('webtmux-sidebar').shadowRoot.querySelector('.svc-in-path').getBoundingClientRect();
+      const q = document.querySelector('tmuxtogo-sidebar').shadowRoot.querySelector('.svc-in-path').getBoundingClientRect();
       return { x: q.left + 40, y: q.top + q.height / 2 };
     });
     await page.touchscreen.tap(at.x, at.y);
     const state = () => page.evaluate(() => {
-      const sb = document.querySelector('webtmux-sidebar');
+      const sb = document.querySelector('tmuxtogo-sidebar');
       return { collapsed: sb.collapsed, active: sb.shadowRoot.activeElement?.className || null };
     });
     await sleep(500);

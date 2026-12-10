@@ -1,8 +1,8 @@
 // StateStore — the SHARED, durable UI visual-state store. One blob of JSON that
-// lives in the tmux SERVER-global user option @wt_state (written via TmuxSetState,
+// lives in the tmux SERVER-global user option @ttg_state (written via TmuxSetState,
 // read back on every TmuxLayoutUpdate as layout.state). Because it lives in the
 // tmux server it is shared by every client/browser and survives reconnects and
-// webtmux server/client restarts — it dies only with the tmux server (kill-server
+// tmuxtogo server/client restarts — it dies only with the tmux server (kill-server
 // / reboot), which is correct: the sessions it describes are gone then too.
 //
 // Two stores, split by lifetime (see client-store.js for the other half):
@@ -91,11 +91,11 @@
 import { viewProfile } from './view-profile.js';
 import { mergeState } from './section-merge.js';
 
-const CACHE_KEY = 'webtmux-state';        // single offline-cache localStorage key
+const CACHE_KEY = 'tmuxtogo-state';        // single offline-cache localStorage key
 // Which tmux server the cache above was written under, so the next boot reads the
 // right one. Absent for caches written by builds before per-server keying, and for
 // servers too old to report an identity — both fall back to the bare CACHE_KEY.
-const SERVER_KEY = 'webtmux-state-server';
+const SERVER_KEY = 'tmuxtogo-state-server';
 const WRITE_DEBOUNCE_MS = 400;
 const ANSWER_TIMEOUT_MS = 8000;   // a write never answered counts as unsent
 const RETRY_NOW = 5;              // refusals in a row retried almost at once…
@@ -122,18 +122,18 @@ function cacheKeyFor(serverId, cacheKey = CACHE_KEY, profileKey = '') {
 // Legacy per-feature localStorage keys, migrated ONCE into the blob (task 14).
 // Each maps an old key to a (section, field, decode) target in the blob schema.
 const LEGACY = [
-  { key: 'webtmux-session-order', apply: (s, v) => { try { s.sessionOrder = JSON.parse(v); } catch (e) {} } },
-  { key: 'webtmux-overlay',       apply: (s, v) => sect(s, 'sidebar').overlay = v !== 'false' },
-  { key: 'webtmux-pinned',        apply: (s, v) => sect(s, 'sidebar').pinned = v === 'true' },
-  { key: 'webtmux-webgl',         apply: (s, v) => sect(s, 'renderer').webgl = v === '1' },
-  { key: 'webtmux-scroll-mode',   apply: (s, v) => sect(s, 'renderer').scrollMode = v },
-  { key: 'webtmux-expose-sort',   apply: (s, v) => sect(s, 'expose').sort = v === 'recent' ? 'recent' : 'session' },
-  { key: 'webtmux-expose-search-buffers', apply: (s, v) => sect(s, 'expose').searchBuffers = v === '1' },
-  { key: 'webtmux-show-build',    apply: (s, v) => sect(s, 'toolbar').showBuild = v === 'true' },
-  { key: 'webtmux-pip-corner',    apply: (s, v) => sect(s, 'pip').corner = v },
-  { key: 'webtmux-preview-edge',  apply: (s, v) => sect(s, 'pip').previewEdge = v },
+  { key: 'tmuxtogo-session-order', apply: (s, v) => { try { s.sessionOrder = JSON.parse(v); } catch (e) {} } },
+  { key: 'tmuxtogo-overlay',       apply: (s, v) => sect(s, 'sidebar').overlay = v !== 'false' },
+  { key: 'tmuxtogo-pinned',        apply: (s, v) => sect(s, 'sidebar').pinned = v === 'true' },
+  { key: 'tmuxtogo-webgl',         apply: (s, v) => sect(s, 'renderer').webgl = v === '1' },
+  { key: 'tmuxtogo-scroll-mode',   apply: (s, v) => sect(s, 'renderer').scrollMode = v },
+  { key: 'tmuxtogo-expose-sort',   apply: (s, v) => sect(s, 'expose').sort = v === 'recent' ? 'recent' : 'session' },
+  { key: 'tmuxtogo-expose-search-buffers', apply: (s, v) => sect(s, 'expose').searchBuffers = v === '1' },
+  { key: 'tmuxtogo-show-build',    apply: (s, v) => sect(s, 'toolbar').showBuild = v === 'true' },
+  { key: 'tmuxtogo-pip-corner',    apply: (s, v) => sect(s, 'pip').corner = v },
+  { key: 'tmuxtogo-preview-edge',  apply: (s, v) => sect(s, 'pip').previewEdge = v },
   {
-    key: 'webtmux-expose-accessed',
+    key: 'tmuxtogo-expose-accessed',
     apply: (s, v) => {
       try {
         const o = JSON.parse(v);
@@ -237,7 +237,7 @@ export class StateStore {
     // Boot from the offline cache (synchronous, so component constructors read real
     // values immediately). If the cache is empty, migrate the legacy scattered keys
     // one time. Either way `_dirtySeed` marks whether we hold state worth pushing to
-    // a fresh tmux server that has no @wt_state yet.
+    // a fresh tmux server that has no @ttg_state yet.
     let cached = this._readCache();
     // A profile's first boot in this browser: its own cache is empty, so start from the
     // pre-profile cache and write it under the profile's key.
@@ -262,8 +262,8 @@ export class StateStore {
     }
   }
 
-  // Read-only mode: this webtmux server was started without `-w`, so TmuxSetState
-  // is refused (webtty/authority.go) and @wt_state is not ours to write.
+  // Read-only mode: this tmuxtogo server was started without `-w`, so TmuxSetState
+  // is refused (webtty/authority.go) and @ttg_state is not ours to write.
   //
   // The store does NOT simply keep failing to send. Rule 4 would then hold every
   // change dirty forever, and every reconnect would re-attempt a write that can
@@ -429,7 +429,7 @@ export class StateStore {
   // omit it for callers that have none — the cache then keeps its legacy key.
   //
   // `from` (optional, from layout.stateFrom): the blob came from another profile's
-  // option (or @wt_state) because this profile's own option is still unset. The store
+  // option (or @ttg_state) because this profile's own option is still unset. The store
   // then claims it once per boot: marks it dirty so it is written to the profile's own
   // option and the profile stops depending on the seed. Never in read-only mode.
   // `seq` (layout.stateSeq): this server owns the sequence number. Omitted: as it was.
@@ -468,7 +468,7 @@ export class StateStore {
       return;
     }
 
-    // Server has no @wt_state yet. On the very first push, seed it from our cache /
+    // Server has no @ttg_state yet. On the very first push, seed it from our cache /
     // migrated legacy state so the shared store is initialized from this client.
     if (!blob || typeof blob !== 'object') {
       // The server holds nothing, which is a base too (rule 5): what we write next
@@ -573,7 +573,7 @@ export class StateStore {
   }
 
   // Bind the offline cache to a tmux server identity (decision 6). Called from every
-  // load(); a push without an identity (an older webtmux server) leaves today's key
+  // load(); a push without an identity (an older tmuxtogo server) leaves today's key
   // in place, so nothing regresses for them.
   //
   // A DIFFERENT identity means the same browser is now talking to a different tmux
@@ -884,7 +884,7 @@ function writeServerId(id) {
 // The single shared instance every component imports.
 export const stateStore = new StateStore({ profileKey: viewProfile.key });
 
-// The blob every view profile shares (option @wt_common_state, message TmuxSetCommonState):
+// The blob every view profile shares (option @ttg_common_state, message TmuxSetCommonState):
 // the save directory, the session order and the list of profiles. Its own offline cache, no
 // profile suffix, and no old scattered keys to migrate.
-export const commonStore = new StateStore({ cacheKey: 'webtmux-common', legacy: false });
+export const commonStore = new StateStore({ cacheKey: 'tmuxtogo-common', legacy: false });

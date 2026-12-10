@@ -1,9 +1,9 @@
-// Verification driver for the @wt_state sync protocol (plan-webtmux-harden-state.md).
+// Verification driver for the @ttg_state sync protocol (plan-tmuxtogo-harden-state.md).
 //
 // TWO REAL BROWSERS, ONE TMUX SERVER. Everything this plan fixed is invisible to a
 // single client: the store converges with itself trivially. The failures only exist
 // when a SECOND browser — with its own localStorage, its own rev counter and its own
-// idea of what the UI looks like — writes to the same @wt_state. So this driver
+// idea of what the UI looks like — writes to the same @ttg_state. So this driver
 // opens two isolated Playwright contexts (separate localStorage, which is what makes
 // browser B's cache genuinely COLD) and drives them against each other:
 //

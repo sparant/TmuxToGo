@@ -47,8 +47,8 @@ const Z = { top: 0, right: 0, bottom: 0, left: 0 };
 const base = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], hostInput: true, insets: Z, sidebar: 'floating' };
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 async function newPage(browser, opts, profile) {
@@ -89,7 +89,7 @@ async function drag(cdp, from, to, steps = 10) {
 const look = (page, sel = '') => page.evaluate((sel) => {
   const m = window.splitManager, sb = m.sidebar, sr = sb.shadowRoot;
   const el = sel ? sr.querySelector(sel) : null;
-  const tip = sr.querySelector('.wt-tip.show');
+  const tip = sr.querySelector('.ttg-tip.show');
   const layer = sb._itemMenu?.layer;
   return {
     cur: m.focusedUnit?.layout?.activeWindowId || null,
@@ -110,7 +110,7 @@ const centre = (page, sel) => page.evaluate((sel) => {
   el.scrollIntoView({ block: 'center' });
   const r = el.getBoundingClientRect();
   // An armed item carries a grip at its start (touch-drag.js): aim past it, at the name.
-  const g = el.querySelector(':scope > .wt-grip')?.getBoundingClientRect();
+  const g = el.querySelector(':scope > .ttg-grip')?.getBoundingClientRect();
   return { x: Math.round(g ? g.right + 12 : r.left + Math.min(40, r.width / 3)), y: Math.round(r.top + r.height / 2) };
 }, sel);
 async function until(page, sel, ok, ms = 1500) {
@@ -127,7 +127,7 @@ async function openSidebar(page) {
   await page.evaluate(() => {
     const m = window.splitManager;
     if (!m.sidebar.collapsed) return;
-    if (window.webtmuxHost) window.webtmuxHost.command('toggleSidebar');
+    if (window.tmuxToGoHost) window.tmuxToGoHost.command('toggleSidebar');
     else m.sidebar.collapsed = false;
   });
   await sleep(800);
@@ -271,7 +271,7 @@ async function touchPart(browser, label, opts, profile, full = false) {
   await sleep(1200);
   await openSidebar(page);
   // 10.
-  tmux('set-buffer', '-b', 'wt-clip-01', '--', 'tap-arm-buffer-row');
+  tmux('set-buffer', '-b', 'ttg-clip-01', '--', 'tap-arm-buffer-row');
   await sleep(1200);
   const bufId = await page.evaluate(() => [...window.splitManager.sidebar.shadowRoot.querySelectorAll('.buf[data-buf]')].find((b) => b.textContent.includes('tap-arm-buffer-row'))?.dataset.buf);
   if (bufId) {
@@ -286,7 +286,7 @@ async function touchPart(browser, label, opts, profile, full = false) {
   // 11.
   await page.evaluate(() => {
     const m = window.splitManager;
-    if (!m.sidebar.collapsed) { if (window.webtmuxHost) window.webtmuxHost.command('toggleSidebar'); else m.sidebar.collapsed = true; }
+    if (!m.sidebar.collapsed) { if (window.tmuxToGoHost) window.tmuxToGoHost.command('toggleSidebar'); else m.sidebar.collapsed = true; }
   });
   await sleep(600);
   const sm = await page.evaluate(() => {

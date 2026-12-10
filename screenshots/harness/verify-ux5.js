@@ -25,13 +25,13 @@ function check(name, ok, detail = '') {
 // Shadow-root reach-ins. Every component here is a Lit element, so its controls
 // live one shadow root down and querySelector from the document never sees them.
 const toolbar = (fn, arg) => page.evaluate(([f, a]) => {
-  const el = document.querySelector('webtmux-toolbar');
+  const el = document.querySelector('tmuxtogo-toolbar');
   const rr = el.shadowRoot;
   return eval(f)(el, rr, a);
 }, [fn.toString(), arg]);
 
 const sidebar = (fn, arg) => page.evaluate(([f, a]) => {
-  const el = document.querySelector('webtmux-sidebar');
+  const el = document.querySelector('tmuxtogo-sidebar');
   const rr = el.shadowRoot;
   return eval(f)(el, rr, a);
 }, [fn.toString(), arg]);
@@ -123,11 +123,11 @@ async function main() {
   // The cap must ride the SHARED tmux blob, not this browser only.
   const persisted = await page.evaluate(async () => {
     const r = await fetch('/', { method: 'HEAD' }); // keep the auth cookie warm
-    // The offline cache is keyed PER TMUX SERVER ('webtmux-state:<id>'), falling back
+    // The offline cache is keyed PER TMUX SERVER ('tmuxtogo-state:<id>'), falling back
     // to the bare key for servers that report no identity — so find the one that is
     // actually there rather than assuming either shape.
     const key = Object.keys(window.localStorage)
-      .find((k) => k === 'webtmux-state' || k.startsWith('webtmux-state:'));
+      .find((k) => k === 'tmuxtogo-state' || k.startsWith('tmuxtogo-state:'));
     return key ? window.localStorage.getItem(key) : null;
   });
   check('the cap is written to the shared state blob',
@@ -239,7 +239,7 @@ async function main() {
   // exactly onto itself, so "activity" was a transform that rendered identically
   // forever. Compare consecutive notches as images, not as a transform string.
   const spinBox0 = await page.evaluate(() => {
-    const r = document.querySelector('webtmux-toolbar').shadowRoot
+    const r = document.querySelector('tmuxtogo-toolbar').shadowRoot
       .querySelector('.spin').getBoundingClientRect();
     return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) };
   });
@@ -252,7 +252,7 @@ async function main() {
   check('one activity notch is a visible rotation', rotBefore !== rotAfter,
     `${rotBefore} -> ${rotAfter}`);
   const okBox = await page.evaluate(() => {
-    const r = document.querySelector('webtmux-toolbar').shadowRoot
+    const r = document.querySelector('tmuxtogo-toolbar').shadowRoot
       .querySelector('.spin').getBoundingClientRect();
     return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) };
   });
@@ -265,7 +265,7 @@ async function main() {
   // withholding what comes back — the socket object is untouched and still reports
   // OPEN throughout, exactly as it did in the real incident.
   await page.evaluate(() => {
-    for (const u of window.webtmux.manager.units) {
+    for (const u of window.tmuxtogo.manager.units) {
       u.ws.send = () => {};                       // our pings go nowhere
       u.ws.onmessage = () => {};                  // and nothing comes back
     }
@@ -279,15 +279,15 @@ async function main() {
   // only for an offline browser). What is checked instead: the socket was OPEN and mute,
   // link-health judged it, and the page opened a fresh one without being asked.
   const muteOpen = await toolbar(() => {
-    window.__muteWss = window.webtmux.manager.units.map((u) => u.ws);
-    return window.webtmux.manager.units.every((u) => u.ws.readyState === WebSocket.OPEN);
+    window.__muteWss = window.tmuxtogo.manager.units.map((u) => u.ws);
+    return window.tmuxtogo.manager.units.every((u) => u.ws.readyState === WebSocket.OPEN);
   });
   check('the swallowed connection really is an OPEN socket (what readyState alone misses)',
     muteOpen === true, `open=${muteOpen}`);
   let reopened = null;
   for (let i = 0; i < 100 && reopened === null; i++) {
     await sleep(500);
-    if (await toolbar(() => window.webtmux.manager.units.every((u, k) => u.ws !== window.__muteWss[k] && u.isConnected()))) reopened = i * 500;
+    if (await toolbar(() => window.tmuxtogo.manager.units.every((u, k) => u.ws !== window.__muteWss[k] && u.isConnected()))) reopened = i * 500;
   }
   check('a mute-but-open connection is judged mute and reopened by the page itself',
     reopened !== null, reopened === null ? 'never reopened' : `${reopened} ms`);
@@ -306,7 +306,7 @@ async function main() {
   // dropped socket at once, so without the gate the drop is over before it is read.
   await page.evaluate(() => {
     window.__tunnelDown = true;
-    const mgr = window.webtmux?.manager;
+    const mgr = window.tmuxtogo?.manager;
     for (const u of mgr.units) u.ws.close();
   });
   await sleep(1200);
@@ -338,7 +338,7 @@ async function main() {
   // reported the colour perfectly. Crop the spinner itself out of a real screenshot;
   // the run script compares the ink against the connected shot afterwards.
   const spinBox = await page.evaluate(() => {
-    const r = document.querySelector('webtmux-toolbar').shadowRoot
+    const r = document.querySelector('tmuxtogo-toolbar').shadowRoot
       .querySelector('.spin').getBoundingClientRect();
     return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) };
   });

@@ -4,9 +4,9 @@ package launch
 //
 // Everything the launcher tells or asks a person goes through a UI: progress
 // lines to Out and warnings to Err, the rare question (which of several
-// running webtmux instances, whether to trust a republished release), and
+// running tmuxtogo instances, whether to trust a republished release), and
 // handing the browser its page. The command-line launcher's UI is its console
-// (webtmux-launch/consoleui.go); another front-end brings its own.
+// (tmuxtogo-launch/consoleui.go); another front-end brings its own.
 
 import (
 	"bufio"
@@ -24,10 +24,10 @@ type UI interface {
 	Err() io.Writer
 	// Chooser asks the questions the launcher cannot answer itself.
 	Chooser
-	// SignIn signs a browser in to webtmux with a one-time login (see
+	// SignIn signs a browser in to tmuxtogo with a one-time login (see
 	// SignInRequest), or says where the login is.
 	SignIn(req SignInRequest) error
-	// Open shows url, a page that needs no sign-in (an adopted webtmux).
+	// Open shows url, a page that needs no sign-in (an adopted tmuxtogo).
 	Open(url string) error
 }
 
@@ -43,7 +43,7 @@ type Chooser interface {
 }
 
 // SignInRequest is one sign-in: everything a front-end needs to get a browser
-// a session on the launcher's webtmux, without the key itself.
+// a session on the launcher's tmuxtogo, without the key itself.
 type SignInRequest struct {
 	// URL is the page the browser ends up on.
 	URL string

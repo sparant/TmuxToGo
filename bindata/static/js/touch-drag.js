@@ -104,9 +104,9 @@ export function startTouchDrag(source, down, { onEnd = () => {} } = {}) {
     position: 'fixed', zIndex: '2147483001', pointerEvents: 'none',
     left: '0px', top: '0px', width: `${Math.min(r.width, 260)}px`, minHeight: `${Math.min(r.height, 44)}px`,
     boxSizing: 'border-box', padding: '8px 12px', borderRadius: '10px',
-    background: 'var(--wt-c-16213e, #16213e)', color: 'var(--wt-c-eaf0ff, #eaf0ff)',
-    border: '2px solid var(--wt-c-4fd6ff, #4fd6ff)', boxShadow: '0 10px 28px rgba(0,0,0,0.5)',
-    font: '15px/1.3 var(--wt-ui-font)',
+    background: 'var(--ttg-c-16213e, #16213e)', color: 'var(--ttg-c-eaf0ff, #eaf0ff)',
+    border: '2px solid var(--ttg-c-4fd6ff, #4fd6ff)', boxShadow: '0 10px 28px rgba(0,0,0,0.5)',
+    font: '15px/1.3 var(--ttg-ui-font)',
     opacity: '0.92', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
   });
   document.body.appendChild(ghost);
@@ -301,6 +301,6 @@ export function bindGrip(grip, source, opts = {}) {
 // fonts lack draws nothing at all (2026-11-17: on the iPhone the braille "⠿" left an
 // empty box no one could see). Each component writes the same rule (css`` takes no
 // values), shown here for reference:
-//   .wt-grip::after { content: ''; width: 10px; height: 16px;
+//   .ttg-grip::after { content: ''; width: 10px; height: 16px;
 //     background: radial-gradient(circle, currentColor 1.7px, transparent 2px) 0 0 / 5px 5.33px; }
 export const GRIP_DOTS_CSS = `content: ''; display: block; width: 10px; height: 16px; background-image: radial-gradient(circle, currentColor 1.7px, transparent 2.1px); background-size: 5px 5.334px; background-repeat: repeat;`;

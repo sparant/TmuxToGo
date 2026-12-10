@@ -60,17 +60,17 @@ const TOUCH = (w, h) => ({ viewport: { width: w, height: h }, deviceScaleFactor:
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
 const RECORDER = `
-import { stateStore as __wtStore } from './state-store.js';
-window.__wtStore = __wtStore;
-window.__wtSettingsCalls = [];
+import { stateStore as __ttgStore } from './state-store.js';
+window.__ttgStore = __ttgStore;
+window.__ttgSettingsCalls = [];
 { const __set = settings.set.bind(settings);
-  settings.set = (id, value, o) => { window.__wtSettingsCalls.push({ id, value, strict: !!(o && o.strict) }); return __set(id, value, o); }; }
+  settings.set = (id, value, o) => { window.__ttgSettingsCalls.push({ id, value, strict: !!(o && o.strict) }); return __set(id, value, o); }; }
 `;
 
 async function newPage(browser, opts, profile, errors, { host = true } = {}) {
@@ -90,9 +90,9 @@ async function newPage(browser, opts, profile, errors, { host = true } = {}) {
 const msgs = (page) => page.evaluate(() => window.__hostMsgs || []);
 const lastSettings = async (page) => (await msgs(page)).filter((m) => m.type === 'settings').at(-1)?.settings || null;
 const valueIn = (snap, id) => snap?.entries?.find((e) => e.id === id)?.value;
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
-const calls = (page) => page.evaluate(() => window.__wtSettingsCalls || []);
-const pipStore = (page) => page.evaluate(() => JSON.parse(JSON.stringify(window.__wtStore?.section('pip') || {})));
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
+const calls = (page) => page.evaluate(() => window.__ttgSettingsCalls || []);
+const pipStore = (page) => page.evaluate(() => JSON.parse(JSON.stringify(window.__ttgStore?.section('pip') || {})));
 async function until(fn, ms = 3000) {
   const t0 = Date.now();
   let v;
@@ -105,7 +105,7 @@ const toolIn = (snap) => snap?.entries?.find((e) => e.id === 'tools.pinnedBar') 
 const pushedTool = (page, pred) => until(async () => { const t = toolIn(await lastSettings(page)); return pred(t) ? (t || true) : null; }, 4000);
 
 const view = (page) => page.evaluate(() => {
-  const pip = document.querySelector('webtmux-pip');
+  const pip = document.querySelector('tmuxtogo-pip');
   const sr = pip?.shadowRoot;
   const vis = (el) => !!el && el.getBoundingClientRect().width > 0 && getComputedStyle(el).display !== 'none';
   const R = (el) => { const r = el.getBoundingClientRect(); return { l: Math.round(r.left), t: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; };
@@ -148,7 +148,7 @@ async function flatPart(browser, errors, label, w, h) {
     !!(await pushedCurrent(page, 'terminal')) && !toolIn(await lastSettings(page)), JSON.stringify((await lastSettings(page))?.current));
   await pinOne(page);
   await sleep(1200);
-  const got = await page.evaluate(() => window.webtmuxHost?.getSettings?.());
+  const got = await page.evaluate(() => window.tmuxToGoHost?.getSettings?.());
   const e = got?.entries?.find((x) => x.id === 'preview.edge');
   check(`${label}: the setting preview.edge "Pinned bar position" stays: Top / Bottom / Left / Right, value bottom`,
     e && e.label === 'Pinned bar position' && e.value === 'bottom'
@@ -162,7 +162,7 @@ async function flatPart(browser, errors, label, w, h) {
   check(`${label}: … pushed too, and current is 'preview'`, !!(await pushedTool(page, (x) => !!x)) && !!(await pushedCurrent(page, 'preview')), JSON.stringify((await lastSettings(page))?.current));
 
   const v0 = await view(page);
-  const tile0 = await page.evaluate(() => { const t = document.querySelector('webtmux-pip').shadowRoot.querySelector('.bar.on .ptile'); const r = t?.getBoundingClientRect(); return r ? Math.round(r.left) : null; });
+  const tile0 = await page.evaluate(() => { const t = document.querySelector('tmuxtogo-pip').shadowRoot.querySelector('.bar.on .ptile'); const r = t?.getBoundingClientRect(); return r ? Math.round(r.left) : null; });
   check(`${label}: the bar at the bottom draws no "⋯" and no dock or hide buttons; its first tile starts at its edge (x ${tile0})`,
     atEdge(v0, 'bottom') && v0.dock === 0 && !v0.more && tile0 !== null && tile0 <= 12, JSON.stringify({ v0, tile0 }));
 
@@ -308,7 +308,7 @@ async function deskPart(browser, errors) {
   await sleep(400);
   check(`${label}: a mouse: no "Pinned bar position" in the tray (the bar's own buttons do it)`, !(await trayTool(page)));
   await page.evaluate(() => window.splitManager.toolbar._toggleTools());
-  await page.evaluate(() => document.querySelector('webtmux-pip').shadowRoot.querySelector('.barctl .bbtn[aria-label="Dock pinned bar to right"]').click());
+  await page.evaluate(() => document.querySelector('tmuxtogo-pip').shadowRoot.querySelector('.barctl .bbtn[aria-label="Dock pinned bar to right"]').click());
   const pr = await pushed(page, 'preview.edge', 'right');
   const vr = await view(page);
   check(`${label}: the dock-right button → preview.edge 'right' pushed`, !!pr && atEdge(vr, 'right'), JSON.stringify(vr.bar));

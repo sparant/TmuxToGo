@@ -23,7 +23,7 @@
 //      self-preview hint; moving away restores it.
 //  10. A corner box at the bar's edge clears the space the bar reserved, rather than
 //      floating over the one surface built to cover nothing.
-//  11. Placements survive a reload (they ride the shared @wt_state blob).
+//  11. Placements survive a reload (they ride the shared @ttg_state blob).
 //
 // Run exactly like run.sh does, with DRIVER=verify-preview-slots.js.
 const { chromium } = require('playwright');
@@ -40,7 +40,7 @@ function check(name, ok, detail = '') {
 
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
 const pip = (fn, arg) => page.evaluate(([f, a]) => {
-  const el = document.querySelector('webtmux-pip');
+  const el = document.querySelector('tmuxtogo-pip');
   return eval(f)(el, el.shadowRoot, a);
 }, [fn.toString(), arg]);
 
@@ -73,10 +73,10 @@ const state = () => pip((el, rr) => {
     mini: [...rr.querySelectorAll('.pipbox.mini.on')].map((b) => b.getAttribute('corner')),
     tiles,
     reserved: {
-      top: css.getPropertyValue('--wt-preview-top').trim(),
-      bottom: css.getPropertyValue('--wt-preview-bottom').trim(),
-      left: css.getPropertyValue('--wt-preview-left').trim(),
-      right: css.getPropertyValue('--wt-preview-right').trim(),
+      top: css.getPropertyValue('--ttg-preview-top').trim(),
+      bottom: css.getPropertyValue('--ttg-preview-bottom').trim(),
+      left: css.getPropertyValue('--ttg-preview-left').trim(),
+      right: css.getPropertyValue('--ttg-preview-right').trim(),
     },
     viewportH: window.innerHeight,
   };
@@ -103,7 +103,7 @@ const shot = async (name, clip) => {
 // cluster the shot exists to show.
 async function shotTileHovered(name, id) {
   if (!process.env.SHOTS) return;
-  const sel = `webtmux-pip .ptile[data-window="${id}"]`;
+  const sel = `tmuxtogo-pip .ptile[data-window="${id}"]`;
   const at = await page.locator(sel).boundingBox();
   if (!at) return;
   await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
@@ -156,14 +156,14 @@ async function main() {
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await sleep(4000);
 
-  // A previous run's preview rides the shared @wt_state blob, so start from a known
+  // A previous run's preview rides the shared @ttg_state blob, so start from a known
   // one. The sidebar defaults to a right-edge hover overlay and would sit on top of a
   // right-docked bar; park it out of the way and dock the bar at the bottom.
   await mgr((m) => {
     for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id);
     m.pip.setHidden(false);
     m.pip.setEdge('bottom');
-    for (const sb of document.querySelectorAll('webtmux-sidebar')) { sb.collapsed = true; sb.overlay = true; }
+    for (const sb of document.querySelectorAll('tmuxtogo-sidebar')) { sb.collapsed = true; sb.overlay = true; }
   });
   await sleep(800);
 

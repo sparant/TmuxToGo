@@ -25,7 +25,7 @@ import { toRef, tmuxIdOf } from './item-ref.js';
 
 export const OTHER_ARRANGES = Object.freeze(['replace', 'stacked', 'sideBySide', 'panel']);
 export const VIEWS_TWO = 'two';
-// The shared-store section (in the view profile's blob, @wt_state_<profile>) that keeps
+// The shared-store section (in the view profile's blob, @ttg_state_<profile>) that keeps
 // the other terminal's window across reloads and reconnects.
 export const OTHER_SECTION = 'otherTerminal';
 

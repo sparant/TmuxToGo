@@ -2,7 +2,7 @@
 // host bridge (resources/js/host-bridge.js), the way the iPhone app's one multipurpose
 // toggle button drives them.
 //
-// A fake native host (window.webkit.messageHandlers.webtmuxHost, recording every
+// A fake native host (window.webkit.messageHandlers.tmuxToGoHost, recording every
 // message) and the closed phone's profile (recents only, all four controls hosted,
 // no region), 382×678 with touch.
 //
@@ -19,7 +19,7 @@
 //     (previewHidden true, nothing drawn) and setPreviewShown(true) shows it again.
 // BREAK=overlay serves host-bridge.js with exposeOpen not read from Exposé (always
 // false): part A's state checks must then fail. (The push itself has two routes on the
-// real page — the bridge's listener for webtmux-expose-open and the toolbar re-render
+// real page — the bridge's listener for tmuxtogo-expose-open and the toolbar re-render
 // every settings-capable page schedules a check on — so cutting one fails nothing.)
 //
 // Part B — "Last used" as an overlay outside a panel region (feature lastUsedOverlay),
@@ -68,10 +68,10 @@ const HOSTED = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', '
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push({ at: performance.now(), m: JSON.parse(JSON.stringify(m)) }),
   } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 const msgs = (page) => page.evaluate(() => window.__hostMsgs || []);
@@ -90,8 +90,8 @@ async function stateUntil(page, pred, ms = 4000) {
   }
   return s;
 }
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
-const setProfile = (page, p) => page.evaluate((p) => window.webtmuxHost?.setProfile(p), p);
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
+const setProfile = (page, p) => page.evaluate((p) => window.tmuxToGoHost?.setProfile(p), p);
 
 async function newPage(browser, opts, profile, errors) {
   const ctx = await browser.newContext({ httpCredentials: { username: 'wt', password: 'wt' }, ...opts });
@@ -378,7 +378,7 @@ async function partB(browser, label, vp, insets, visit, errors) {
   check(`${label}: a bad argument answers false`, (await cmd(page, 'setLastUsed', 'yes')) === false && (await cmd(page, 'setLastUsed')) === false);
   if (label === 'flat') {
     await open();
-    await page.evaluate((p) => window.webtmuxHost.setProfile(p), { ...profile, panelRegion: { x: 438, y: 0, width: 429, height: 669 }, hinge: { x: 428, y: 0, width: 10, height: 669 } });
+    await page.evaluate((p) => window.tmuxToGoHost.setProfile(p), { ...profile, panelRegion: { x: 438, y: 0, width: 429, height: 669 }, hinge: { x: 428, y: 0, width: 10, height: 669 } });
     st = await stateUntil(page, (s) => s.lastUsedOpen === false && s.panel === 'none');
     check(`${label}: a panel region coming closes it; in the region setLastUsed answers false`,
       st?.lastUsedOpen === false && st?.panel === 'none' && !(await luLook(page)).on && (await cmd(page, 'setLastUsed', true)) === false,
@@ -403,7 +403,7 @@ async function partC(browser, errors) {
   await page.evaluate(() => window.splitManager.toggleFocusedInPreview());
   await stateUntil(page, (st) => st.previewCount === 1);
   const tray = () => page.evaluate(() => {
-    const sr = document.querySelector('webtmux-toolbar').shadowRoot;
+    const sr = document.querySelector('tmuxtogo-toolbar').shadowRoot;
     const vis = (sel) => { const el = sr.querySelector(sel); if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
     return {
       expose: vis('button[aria-label="Exposé — all windows"]'),

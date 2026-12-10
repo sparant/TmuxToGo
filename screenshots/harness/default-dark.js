@@ -5,8 +5,8 @@
 // a scheme itself (the appearance driver does).
 const pw = require('playwright');
 for (const type of [pw.chromium, pw.firefox, pw.webkit]) {
-  if (!type || type.__wtDark) continue;
-  type.__wtDark = true;
+  if (!type || type.__ttgDark) continue;
+  type.__ttgDark = true;
   const launch = type.launch.bind(type);
   type.launch = async (...a) => {
     const browser = await launch(...a);

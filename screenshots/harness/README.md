@@ -1,7 +1,7 @@
 # Screenshot & gif harness
 
 Regenerates every screenshot and animated gif in `screenshots/` by launching
-the real webtmux binary against a staged tmux server and driving the UI with
+the real tmuxtogo binary against a staged tmux server and driving the UI with
 Playwright in a throwaway container. No host setup beyond Docker.
 
 ```sh
@@ -10,8 +10,8 @@ docker run --rm -v "$PWD":/src -w /src -e CGO_ENABLED=0 -e HOME=/tmp golang:1.23
   bash -c 'git config --global --add safe.directory "*" >/dev/null; \
     C=$(git rev-parse --short HEAD); T=$(date -u "+%Y-%m-%d_%H:%M:%S"); \
     go build -buildvcs=false -ldflags "-s -w -X main.Version=dev \
-      -X webtmux/server.BuildCommit=$C -X webtmux/server.BuildTime=$T" \
-      -o webtmux-test .'
+      -X tmuxtogo/server.BuildCommit=$C -X tmuxtogo/server.BuildTime=$T" \
+      -o tmuxtogo-test .'
 
 # 2. Stills (installs tmux/htop/pygments + playwright npm pkg on first run)
 docker run --rm -v "$PWD":/src mcr.microsoft.com/playwright:v1.48.0-jammy \
@@ -39,13 +39,13 @@ Pieces:
 - `boot-tmux.sh` — stages 3 tmux sessions / 9 windows of realistic content
   (pygmentized source, a rolling build, request logs, htop, a pane grid, …) on a
   private socket.
-- `attach.sh` — the command webtmux spawns per connection. Like the real
+- `attach.sh` — the command tmuxtogo spawns per connection. Like the real
   `attach-web.sh`, it puts each added split view on its own grouped session; attaching
   them to the base made a split a mirror of the primary whenever both were on it.
 - `driver.js` — Playwright script that poses each feature (split, sidebar,
   Exposé, pinned windows, stoplights, copy mode, save dropdown, …) and writes one jpg
   per README feature section into `screenshots/`.
-- `run.sh` — container entry: deps → tmux → webtmux on :8090 → driver. `DRIVER=<file>.js`
+- `run.sh` — container entry: deps → tmux → tmuxtogo on :8090 → driver. `DRIVER=<file>.js`
   runs an ASSERTION driver instead of the screenshot one; those print PASS/FAIL lines and
   exit non-zero on a failure (the pinned windows, shown to users as "Pinned", are still preview /
   pip in the code and in driver names such as `verify-pip-*`, `verify-preview-slots.js` and
@@ -111,7 +111,7 @@ Pieces:
   across (oldest line + colours), a window tmux launched with a command offers to
   start it again and does, saving for next time writes the tmux config and a SEPARATE
   tmux server started afterwards comes up at that size, clear empties every pane —
-  and with `WT_PERMIT_WRITE=0` the sizes are still shown but nothing can change them),
+  and with `TTG_PERMIT_WRITE=0` the sizes are still shown but nothing can change them),
   `verify-content-zoom.js` (the content crop: a window drawing a dozen rows into a
   54-row grid is zoomed ~3.4× in its PiP tile and its Exposé thumbnail while a window
   that fills its grid keeps the plain letterbox scale it always had, the crop never
@@ -122,7 +122,7 @@ Pieces:
   grid. `SHOTS=1` also writes a before/after pair of the pinned bar to
   `/src/.zoomshots` — worth looking at, since "the numbers say it zoomed" and "you
   can read it now" are different claims),
-  `verify-stoplight-bg.js` (the background green, `@wt_working 3`: a value the server
+  `verify-stoplight-bg.js` (the background green, `@ttg_working 3`: a value the server
   had never heard of before reaches the strip as a dot with a rule behind it — asserted
   from `getComputedStyle`, since a class nobody styled looks fine in the DOM — the ring
   is the SAME green as a working window but hollow, an agent parking on its own work
@@ -225,7 +225,7 @@ Pieces:
   its space while invisible and comes out on hover, it asks before acting and No changes
   nothing, and Clear empties the tabs, the off-strip QUEUE and the entries that are
   pinned — nothing slides into the freed slots, unpinning does not bring a
-  cleared window back, and a reload does not resurrect the list from `@wt_state`. Also
+  cleared window back, and a reload does not resurrect the list from `@ttg_state`. Also
   that the windows all keep running and no split region is torn down, that the label
   survives an empty strip so the menu is still reachable, and that the menu's own clear
   row does the same thing. The queue is what the feature is about: × on a tab frees a
@@ -238,7 +238,7 @@ Pieces:
   at the front of the order),
   `verify-session-wrap.js` (hovering a session tab at the sidebar's wrap boundary does
   not flicker it between two lines: the kill × keeps its space reserved),
-  `verify-newcmd.js` (the per-session new-window menu, `@wt_newcmds`: one "+" per entry,
+  `verify-newcmd.js` (the per-session new-window menu, `@ttg_newcmds`: one "+" per entry,
   each starting the right command, and editing in place without the sidebar's
   type-ahead filter eating the keystrokes),
   `verify-rename-hook.js` (the link menu's `after-rename-window` row: inert and saying
@@ -374,8 +374,8 @@ Pieces:
   is still named, lit and navigated to correctly: the tmux format parse against a real
   server),
   `verify-guards.js` (write authority and save confinement against the real stack, in
-  two boots: `DRIVER=verify-guards.js WT_MODE=rw`, and `WT_PERMIT_WRITE=0` with
-  `WT_MODE=ro` to prove a server without `-w` still works as a viewer and refuses
+  two boots: `DRIVER=verify-guards.js TTG_MODE=rw`, and `TTG_PERMIT_WRITE=0` with
+  `TTG_MODE=ro` to prove a server without `-w` still works as a viewer and refuses
   everything else).
 - `diag-osc52.js` — a DIAGNOSTIC rather than a gate, for when a copy from a pane does
   not arrive. It emits all three channels a real program uses (raw OSC 52, the
@@ -395,7 +395,7 @@ Pieces:
   chooser (centred, Tab / arrows / digits, Esc and a click outside cancel, keys never
   reach the terminal, Enter splits the way chosen).
 - `verify-host-bridge.js` — the host bridge (README "Host bridge") with a fake
-  `window.webkit.messageHandlers.webtmuxHost`, at 402×874 touch and 1400×860: one `hello`
+  `window.webkit.messageHandlers.tmuxToGoHost`, at 402×874 touch and 1400×860: one `hello`
   soon after load, the recents profile hiding exactly the hosted controls, each command
   changing the page (copy mode asked of tmux) and answered in a state message, the tools
   tray and status menu opening on screen with their buttons hidden, state following the
@@ -405,8 +405,8 @@ Pieces:
   the driver must then fail.
 - `unfold-tools.js` — an init script for a driver's browser context that puts the ⋯
   tools out on every load: `await ctx.addInitScript(require('./unfold-tools.js'))`.
-- `run-transfer.sh` — the container entry for `verify-transfer-ui.js`: boots webtmux
-  with a declared shared directory (`WEBTMUX_SAVE_DIR`) instead of the staged sessions.
+- `run-transfer.sh` — the container entry for `verify-transfer-ui.js`: boots tmuxtogo
+  with a declared shared directory (`TMUXTOGO_SAVE_DIR`) instead of the staged sessions.
   Run it as the command in place of `run.sh`.
 - `annotate.js` — the magenta ring / arrow / label call-outs that point at the toolbar
   control a README screenshot is about (`annotate`, `clearAnnotations`, `rectOf`).

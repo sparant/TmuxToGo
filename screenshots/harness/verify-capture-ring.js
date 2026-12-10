@@ -1,13 +1,13 @@
 // Verification driver for worklist item 231: captures get a bounded ring like the clipboard.
 //
 //   1. The server sends the captures' ring on the layout (ring.capSize, default 10) and
-//      the Captures kept setting changes the tmux option @wt_cap_size.
+//      the Captures kept setting changes the tmux option @ttg_cap_size.
 //   2. With the limit at 2, three captures of three windows viewed in turn (A, B, C):
 //      the capture of the least recently used window (A) is dropped by the server, the
 //      page's list follows; the two others stay.
 //   3. The order is the windows' last use, not capture time: view A again and capture it —
 //      B's capture (B now least recent) goes; a preview of a window is no use of it.
-//   4. A pin (the row's Pin control) is kept in @wt_cap_pins, the row shows Pinned, and a
+//   4. A pin (the row's Pin control) is kept in @ttg_cap_pins, the row shows Pinned, and a
 //      pinned capture neither drops nor counts.
 //   5. Lowering the limit prunes at once (to 1 unpinned + the pinned one).
 //
@@ -40,13 +40,13 @@ async function until(fn, ms = 12000) {
 setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 240000).unref();
 
 const mgr = (page, fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
-const capBuffers = () => tmux('list-buffers', '-F', '#{buffer_name}').split('\n').filter((l) => l.startsWith('webtmux-cap-'));
-const capsOf = (winId) => capBuffers().filter((n) => n.startsWith(`webtmux-cap-w${winId.slice(1)}-`));
+const capBuffers = () => tmux('list-buffers', '-F', '#{buffer_name}').split('\n').filter((l) => l.startsWith('tmuxtogo-cap-'));
+const capsOf = (winId) => capBuffers().filter((n) => n.startsWith(`tmuxtogo-cap-w${winId.slice(1)}-`));
 
 async function main() {
   // Start clean: no captures, no ring options left by another driver.
   for (const n of capBuffers()) tmux('delete-buffer', '-b', n);
-  for (const o of ['@wt_cap_size', '@wt_cap_pins']) { try { tmux('set-option', '-su', o); } catch (e) { /* unset */ } }
+  for (const o of ['@ttg_cap_size', '@ttg_cap_pins']) { try { tmux('set-option', '-su', o); } catch (e) { /* unset */ } }
   // Three plain shell windows in the scratch session.
   const wins = [];
   for (const name of ['ringa', 'ringb', 'ringc']) {
@@ -68,8 +68,8 @@ async function main() {
   const ready = await until(() => mgr(page, (m) => !!m.capRing));
   check('the page holds the ring state', !!ready);
   await mgr(page, (m) => m.setCaptureLimit(2));
-  const sized = await until(() => opt('@wt_cap_size') === '2');
-  check('Captures kept = 2 is the tmux option @wt_cap_size', !!sized, opt('@wt_cap_size'));
+  const sized = await until(() => opt('@ttg_cap_size') === '2');
+  check('Captures kept = 2 is the tmux option @ttg_cap_size', !!sized, opt('@ttg_cap_size'));
   await until(() => mgr(page, (m) => m.capRing?.size === 2));
 
   const view = async (id) => {
@@ -120,8 +120,8 @@ async function main() {
     return true;
   }, pinKey);
   check('each capture row has a Pin control', clicked, pinKey);
-  const pinned = await until(() => opt('@wt_cap_pins') === oldest);
-  check('…a pin is the tmux option @wt_cap_pins', !!pinned, opt('@wt_cap_pins'));
+  const pinned = await until(() => opt('@ttg_cap_pins') === oldest);
+  check('…a pin is the tmux option @ttg_cap_pins', !!pinned, opt('@ttg_cap_pins'));
   const shown = await until(() => page.evaluate((key) => {
     const el = window.splitManager.sidebar.shadowRoot.querySelector(`.cpin[data-cap-pin="${key}"]`);
     return el && el.classList.contains('on') && el.textContent.trim() === 'Pinned';
@@ -142,7 +142,7 @@ async function main() {
 
   // Leave the server as other drivers expect it.
   for (const n of capBuffers()) tmux('delete-buffer', '-b', n);
-  for (const o of ['@wt_cap_size', '@wt_cap_pins']) { try { tmux('set-option', '-su', o); } catch (e) { /* unset */ } }
+  for (const o of ['@ttg_cap_size', '@ttg_cap_pins']) { try { tmux('set-option', '-su', o); } catch (e) { /* unset */ } }
   for (const w of wins) { try { tmux('kill-window', '-t', w); } catch (e) { /* gone */ } }
   await browser.close();
   const failed = results.filter((r) => !r.ok).length;

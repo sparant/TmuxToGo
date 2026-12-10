@@ -1,4 +1,4 @@
-// Terminal font — which monospace face xterm draws in, and how webtmux finds out
+// Terminal font — which monospace face xterm draws in, and how tmuxtogo finds out
 // whether a face is any good on THIS machine before offering it.
 //
 // The chosen face is only ever put IN FRONT of the default stack, never in place
@@ -22,9 +22,9 @@
 
 import { lookStorage } from './look-storage.js';
 
-export const FONT_FAMILY_KEY = 'webtmux-font-family';
+export const FONT_FAMILY_KEY = 'tmuxtogo-font-family';
 
-// The face webtmux ships inside its own binary (resources/fonts, @font-face in
+// The face tmuxtogo ships inside its own binary (resources/fonts, @font-face in
 // index.html), so every client — an iPhone included, which has only Menlo and SF
 // Mono installed — draws the same letters. It carries Latin only: box drawing,
 // blocks, shapes, ⎿, braille spinners all come from the faces behind it, per

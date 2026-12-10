@@ -50,8 +50,8 @@ const BOOK = {
 };
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 // Page-side: the shadow root of a component, and facts about an element in it.
@@ -59,9 +59,9 @@ const helpers = () => {
   const rootOf = (name) => {
     const m = window.splitManager;
     if (name === 'pip') return m.pip?.shadowRoot;
-    if (name === 'toolbar') return document.querySelector('webtmux-toolbar')?.shadowRoot;
-    if (name === 'sidebar') return document.querySelector('webtmux-sidebar')?.shadowRoot;
-    if (name.startsWith('head')) return document.querySelectorAll('webtmux-region-head')[Number(name.slice(4) || 0)]?.shadowRoot;
+    if (name === 'toolbar') return document.querySelector('tmuxtogo-toolbar')?.shadowRoot;
+    if (name === 'sidebar') return document.querySelector('tmuxtogo-sidebar')?.shadowRoot;
+    if (name.startsWith('head')) return document.querySelectorAll('tmuxtogo-region-head')[Number(name.slice(4) || 0)]?.shadowRoot;
     return null;
   };
   const facts = (el) => {
@@ -115,7 +115,7 @@ const helpers = () => {
       const out = [];
       const roots = [document];
       for (let i = 0; i < roots.length; i++) for (const el of roots[i].querySelectorAll('*')) if (el.shadowRoot) roots.push(el.shadowRoot);
-      for (const r of roots) for (const el of r.querySelectorAll('.wt-more')) if (getComputedStyle(el).display !== 'none') out.push(el.className);
+      for (const r of roots) for (const el of r.querySelectorAll('.ttg-more')) if (getComputedStyle(el).display !== 'none') out.push(el.className);
       return out;
     },
   };
@@ -126,7 +126,7 @@ async function newPage(browser, opts, profile) {
   if (process.env.BREAK === 'css') {
     await ctx.route('**/js/item-menu.js', async (route) => {
       const res = await route.fetch();
-      const body = (await res.text()).replace('.wt-more { display: inline-flex; }', '.wt-more { display: none; }');
+      const body = (await res.text()).replace('.ttg-more { display: inline-flex; }', '.ttg-more { display: none; }');
       await route.fulfill({ response: res, body });
     });
   }
@@ -183,7 +183,7 @@ async function touchPart(browser) {
   // -- recents strip --
   const more = await t.q('toolbar', '.strip-more');
   check('touch strip: a "⋯" after the tabs, at least 44×44', big(more) && more.display !== 'none', JSON.stringify(more));
-  const recent0 = await page.evaluate(() => document.querySelector('webtmux-toolbar').recent.map((w) => w.id));
+  const recent0 = await page.evaluate(() => document.querySelector('tmuxtogo-toolbar').recent.map((w) => w.id));
   await tap(cdp, more);
   await sleep(400);
   let menu = await t.menu('toolbar');
@@ -196,7 +196,7 @@ async function touchPart(browser) {
   // A tab out of Recent: hold it (its × shows on it), tap the ×.
   const victim = recent0[1];
   const vt = await page.evaluate((id) => {
-    const tb = document.querySelector('webtmux-toolbar'), i = tb.recent.findIndex((w) => w.id === id);
+    const tb = document.querySelector('tmuxtogo-toolbar'), i = tb.recent.findIndex((w) => w.id === id);
     const el = tb.shadowRoot.querySelectorAll('.rtab:not(.spare) .tab')[i];
     el.scrollIntoView({ inline: 'center', block: 'nearest' });
     return window.__ta.facts(el);
@@ -206,7 +206,7 @@ async function touchPart(browser) {
   const vx = await t.q('toolbar', '.rtab .tap-close');
   if (vx) await tap(cdp, vx);
   await sleep(800);
-  const recent1 = await page.evaluate(() => document.querySelector('webtmux-toolbar').recent.map((w) => w.id));
+  const recent1 = await page.evaluate(() => document.querySelector('tmuxtogo-toolbar').recent.map((w) => w.id));
   check('touch strip: a held tab\'s × takes it out of Recent',
     !!vx && !recent1.includes(victim), JSON.stringify({ victim, recent1, vx }));
   // A tap outside closes the menu and does nothing else.
@@ -221,7 +221,7 @@ async function touchPart(browser) {
     opened && !(await t.menu('toolbar')) && (await t.win()) === before, JSON.stringify({ opened, before, now: await t.win() }));
   // Select still works, and the tapped tab shows no ×.
   const tabs = await page.evaluate(() => {
-    const tb = document.querySelector('webtmux-toolbar');
+    const tb = document.querySelector('tmuxtogo-toolbar');
     return [...tb.shadowRoot.querySelectorAll('.rtab:not(.spare) .tab')].map((el, i) => ({ ...window.__ta.facts(el), id: tb.recent[i]?.id }));
   });
   const pick = tabs.find((x) => x.id !== before);
@@ -229,7 +229,7 @@ async function touchPart(browser) {
   const picked = await until(t.win, (w) => w === pick?.id, 1500);
   check('touch strip: a single tap on a tab selects its window at once', picked === pick?.id, JSON.stringify({ picked, want: pick?.id }));
   const closeShown = await page.evaluate((id) => {
-    const tb = document.querySelector('webtmux-toolbar');
+    const tb = document.querySelector('tmuxtogo-toolbar');
     const i = tb.recent.findIndex((w) => w.id === id);
     const el = tb.shadowRoot.querySelectorAll('.rtab:not(.spare) .tab')[i]?.querySelector('.close');
     return el ? getComputedStyle(el).display : 'missing';
@@ -243,7 +243,7 @@ async function touchPart(browser) {
   const rowSel = `.window-tab[data-win="${target.id}"]`;
   const rowMore = await t.q('sidebar', `${rowSel} .row-more`);
   const hidden = await page.evaluate((sel) => {
-    const r = document.querySelector('webtmux-sidebar').shadowRoot.querySelector(sel);
+    const r = document.querySelector('tmuxtogo-sidebar').shadowRoot.querySelector(sel);
     return { kill: getComputedStyle(r.querySelector('.kill')).display, pin: getComputedStyle(r.querySelector('.pin')).display };
   }, rowSel);
   check('touch windows list: a row\'s "⋯" is at least 44×44, its pin and × hidden',
@@ -263,9 +263,9 @@ async function touchPart(browser) {
   check('touch windows list: the menu then offers Unpin', !!menu && menu[1] === 'Unpin', JSON.stringify(menu));
   await tap(cdp, (await t.item('sidebar', 'Kill window')) || (await t.item('sidebar', 'Remove from this session')));
   await sleep(500);
-  const ask = await t.q('sidebar', '.wt-confirm.show');
+  const ask = await t.q('sidebar', '.ttg-confirm.show');
   check('touch windows list: Kill asks first', !!ask, JSON.stringify(ask));
-  if (ask) await tap(cdp, await t.q('sidebar', '.wt-confirm.show button.no'));
+  if (ask) await tap(cdp, await t.q('sidebar', '.ttg-confirm.show button.no'));
   await sleep(1200);
   const still = tmux('list-windows', '-a', '-F', '#{window_id}').split('\n').includes(target.id);
   check('touch windows list: No keeps the window', still);
@@ -287,10 +287,10 @@ async function touchPart(browser) {
   check('touch windows list: a tap outside closes it, selecting nothing', !(await t.menu('sidebar')) && (await t.win()) === target.id);
 
   // -- clipboard --
-  tmux('set-buffer', '-b', 'wt-clip-01', '--', 'touch-actions-alpha');
-  tmux('set-buffer', '-b', 'wt-clip-02', '--', 'touch-actions-bravo');
+  tmux('set-buffer', '-b', 'ttg-clip-01', '--', 'touch-actions-alpha');
+  tmux('set-buffer', '-b', 'ttg-clip-02', '--', 'touch-actions-bravo');
   const bufRow = (text) => page.evaluate((txt) => {
-    const r = document.querySelector('webtmux-sidebar').shadowRoot;
+    const r = document.querySelector('tmuxtogo-sidebar').shadowRoot;
     const b = [...r.querySelectorAll('.clipboard .buf')].find((x) => x.textContent.includes(txt));
     if (!b) return null;
     b.scrollIntoView({ block: 'center' });
@@ -314,7 +314,7 @@ async function touchPart(browser) {
   const focusedB = await until(() => bufRow('touch-actions-bravo'), (v) => v?.focused, 3000);
   check('touch clipboard: two taps on a row\'s body focus it (the first arms it)', !!focusedB?.focused, JSON.stringify(focusedB));
   await page.evaluate(() => { window.splitManager.sidebar.collapsed = true; });
-  try { tmux('delete-buffer', '-b', 'wttb'); } catch (_) {}
+  try { tmux('delete-buffer', '-b', 'ttgtb'); } catch (_) {}
 
   // -- Pinned bar tile --
   const pins = await page.evaluate((cur) => {
@@ -327,8 +327,8 @@ async function touchPart(browser) {
   }, await t.win());
   await sleep(1800);
   const tsel = (id) => `.ptile[data-window="${id}"]`;
-  const tm = await t.q('pip', `${tsel(pins[0])} .plabel .wt-more`);
-  const reach = tm ? await t.hits('pip', `${tsel(pins[0])} .plabel .wt-more`, tm.x, tm.top + tm.h - 40) : false;
+  const tm = await t.q('pip', `${tsel(pins[0])} .plabel .ttg-more`);
+  const reach = tm ? await t.hits('pip', `${tsel(pins[0])} .plabel .ttg-more`, tm.x, tm.top + tm.h - 40) : false;
   check('touch tile: a "⋯" in the label, 44 wide, its target reaching 44 px up', !!tm && tm.w >= 44 && reach, JSON.stringify({ tm, reach }));
   await tap(cdp, tm);
   await sleep(400);
@@ -341,7 +341,7 @@ async function touchPart(browser) {
   const slot = await until(() => page.evaluate((id) => window.splitManager.pip.slotOf(id), pins[0]), (v) => v === 'tr', 3000);
   check('touch tile: Float in the top-right corner moves it there', slot === 'tr', slot);
   await sleep(1200);
-  await tap(cdp, await t.q('pip', `${tsel(pins[0])} .plabel .wt-more`));
+  await tap(cdp, await t.q('pip', `${tsel(pins[0])} .plabel .ttg-more`));
   await sleep(400);
   menu = await t.menu('pip');
   check('touch tile: from the corner box, its own corner checked and Move back to the pinned bar offered',
@@ -355,7 +355,7 @@ async function touchPart(browser) {
   const chose = await until(t.win, (w) => w === pins[1], 4000);
   check('touch tile: a tap on a tile still selects its window', chose === pins[1], JSON.stringify({ chose, want: pins[1] }));
   await sleep(1200);
-  await tap(cdp, await t.q('pip', `${tsel(pins[0])} .plabel .wt-more`));
+  await tap(cdp, await t.q('pip', `${tsel(pins[0])} .plabel .ttg-more`));
   await sleep(400);
   await tap(cdp, await t.item('pip', 'Unpin'));
   const unpinned = await until(() => page.evaluate((id) => !window.splitManager.pip.windowIds().includes(id), pins[0]), (v) => v, 3000);
@@ -366,7 +366,7 @@ async function touchPart(browser) {
   // -- split view header --
   await page.evaluate(() => window.splitManager.splitAdd('row'));
   await sleep(1500);
-  const head = await page.evaluate(() => window.__ta.facts(document.querySelectorAll('webtmux-region-head')[0]));
+  const head = await page.evaluate(() => window.__ta.facts(document.querySelectorAll('tmuxtogo-region-head')[0]));
   const hm = await t.q('head0', '.more');
   const hb = await t.all('head0', '.tbtn');
   check('touch split header: 44 px tall, its buttons give way to a 44×44 "⋯"',
@@ -376,7 +376,7 @@ async function touchPart(browser) {
   menu = await t.menu('head0');
   check('touch split header: menu moves the view, and closes it last',
     !!menu && menu.some((x) => /^Move this view (right|left)$/.test(x)) && menu.at(-1) === '!Close this view', JSON.stringify(menu));
-  const views0 = await page.evaluate(() => document.querySelectorAll('webtmux-region-head').length);
+  const views0 = await page.evaluate(() => document.querySelectorAll('tmuxtogo-region-head').length);
   await tap(cdp, await t.item('head0', 'Close this view'));
   await sleep(1200);
   const split = await page.evaluate(() => document.getElementById('app')?.classList.contains('split-active'));
@@ -408,13 +408,13 @@ async function hostedPart(browser) {
   }
   await sleep(800);
   const sm = await page.evaluate(() => {
-    const r = document.querySelector('webtmux-toolbar').shadowRoot;
+    const r = document.querySelector('tmuxtogo-toolbar').shadowRoot;
     const tabs = r.querySelector('.tabs');
     const more = r.querySelector('.strip-more');
     if (!tabs || !more) return null;
     tabs.scrollLeft = tabs.scrollWidth;
     const a = tabs.getBoundingClientRect(), b = more.getBoundingClientRect();
-    return { inside: tabs.contains(more), pans: document.querySelector('webtmux-toolbar').stripPans, w: Math.round(b.width), h: Math.round(b.height),
+    return { inside: tabs.contains(more), pans: document.querySelector('tmuxtogo-toolbar').stripPans, w: Math.round(b.width), h: Math.round(b.height),
       whole: b.left >= a.left - 1 && b.right <= a.right + 1, x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) };
   });
   await sleep(300);
@@ -425,9 +425,9 @@ async function hostedPart(browser) {
     !!sm && sm.pans && sm.inside && sm.whole && sm.w >= 44 && sm.h >= 44 && !!sMenu && sMenu.at(-1) === '!Clear the recents strip…', JSON.stringify({ sm, sMenu }));
   await page.keyboard.press('Escape');
   await sleep(300);
-  const ok = await page.evaluate(() => window.webtmuxHost?.command('showPanel', 'preview'));
+  const ok = await page.evaluate(() => window.tmuxToGoHost?.command('showPanel', 'preview'));
   await sleep(1800);
-  const tm = await t.q('pip', `.ptile[data-window="${id}"] .plabel .wt-more`);
+  const tm = await t.q('pip', `.ptile[data-window="${id}"] .plabel .ttg-more`);
   if (tm) await tap(cdp, tm);
   await sleep(400);
   const menu = await t.menu('pip');
@@ -457,14 +457,14 @@ async function desktopPart(browser) {
   const shown = await page.evaluate(() => window.__ta.moresShown());
   check('desktop: no "⋯" drawn anywhere', shown.length === 0, JSON.stringify(shown));
   const tabs = await page.evaluate(() => {
-    const tb = document.querySelector('webtmux-toolbar');
+    const tb = document.querySelector('tmuxtogo-toolbar');
     return [...tb.shadowRoot.querySelectorAll('.rtab:not(.spare) .tab')].map((el, i) => ({ ...window.__ta.facts(el), id: tb.recent[i]?.id, active: el.classList.contains('active') }));
   });
   const other = tabs.find((x) => !x.active);
   await page.mouse.move(other.x, other.y);
   await sleep(300);
   const cl = await page.evaluate((i) => {
-    const el = document.querySelector('webtmux-toolbar').shadowRoot.querySelectorAll('.rtab:not(.spare) .tab')[i]?.querySelector('.close');
+    const el = document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelectorAll('.rtab:not(.spare) .tab')[i]?.querySelector('.close');
     return el ? getComputedStyle(el).display : 'missing';
   }, tabs.indexOf(other));
   check('desktop: hovering a recents tab shows its ×', cl !== 'none' && cl !== 'missing', cl);
@@ -475,7 +475,7 @@ async function desktopPart(browser) {
   await page.mouse.move(row.x, row.y);
   await sleep(300);
   const rc = await page.evaluate((id) => {
-    const r = document.querySelector('webtmux-sidebar').shadowRoot.querySelector(`.window-tab[data-win="${id}"]`);
+    const r = document.querySelector('tmuxtogo-sidebar').shadowRoot.querySelector(`.window-tab[data-win="${id}"]`);
     return { kill: getComputedStyle(r.querySelector('.kill')).display, pin: getComputedStyle(r.querySelector('.pin')).display, h: Math.round(r.getBoundingClientRect().height) };
   }, home.wins[2]);
   check('desktop: hovering a windows row shows its pin and ×, row height unchanged', rc.kill === 'block' && rc.pin === 'flex' && rc.h < 44, JSON.stringify(rc));
@@ -499,7 +499,7 @@ async function desktopPart(browser) {
   await sleep(600);
   await page.evaluate(() => window.splitManager.splitAdd('row'));
   await sleep(1500);
-  const head = await page.evaluate(() => window.__ta.facts(document.querySelectorAll('webtmux-region-head')[0]));
+  const head = await page.evaluate(() => window.__ta.facts(document.querySelectorAll('tmuxtogo-region-head')[0]));
   await page.mouse.move(head.x, head.y + 20);
   await page.mouse.move(head.x + 2, head.y + 20);
   await sleep(400);

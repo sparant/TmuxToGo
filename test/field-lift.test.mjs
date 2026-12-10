@@ -1,5 +1,5 @@
 // field-lift.js: a focused text field of a scrolling panel is kept above the keyboard the host
-// reports (webtmux-ios item 285: the Services form's fields sat under the app's keyboard).
+// reports (tmuxtogo-ios item 285: the Services form's fields sat under the app's keyboard).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hostKeyboardSpace, fieldLift, scrollBoxOf, liftable, installFieldLift, FIELD_LIFT_MARGIN } from '../resources/js/field-lift.js';
@@ -63,7 +63,7 @@ function el(tag, { type = '', cls = [], overflowY = 'visible', parent = null, ow
 const styleOf = (n) => ({ overflowY: n._overflowY, paddingBottom: n.style.paddingBottom || '0px' });
 
 test('scrollBoxOf: the nearest scrolling ancestor, across a shadow root; null when none', () => {
-  const sb = el('webtmux-sidebar', { overflowY: 'auto' });
+  const sb = el('tmuxtogo-sidebar', { overflowY: 'auto' });
   const shadow = { nodeType: 11, parentNode: null, host: sb };
   const form = el('div', { parent: shadow });
   const input = el('input', { parent: form });
@@ -92,7 +92,7 @@ function harness(profile) {
 }
 // A sidebar box (0..700, scrolls) with fields whose rects follow its scrollTop.
 function sidebar({ scrollHeight = 1500, scrollTop = 0 } = {}) {
-  const sb = el('webtmux-sidebar', { overflowY: 'auto', rect: { top: 0, bottom: 700 } });
+  const sb = el('tmuxtogo-sidebar', { overflowY: 'auto', rect: { top: 0, bottom: 700 } });
   sb.scrollHeight = scrollHeight; sb.clientHeight = 700; sb.scrollTop = scrollTop;
   const field = (y) => {
     const f = el('input', { parent: sb });
@@ -134,7 +134,7 @@ test('installFieldLift: the keyboard space arriving later (a new profile) lifts 
   h.fire('focusin', { target: f });
   assert.equal(f.getBoundingClientRect().top, 600, 'no keyboard reported: nothing moves');
   h.p.current = { insets: { bottom: 300 } };
-  h.fire('webtmux-full-layout');
+  h.fire('tmuxtogo-full-layout');
   assert.ok(f.getBoundingClientRect().bottom <= 400);
   h.stop();
 });
@@ -167,7 +167,7 @@ test('installFieldLift: an answer shown under the focused field is brought above
   h.fire('focusin', { target: f });
   assert.equal(sb.scrollTop, 0, 'the field is above the keyboard: nothing moves');
   noteOn = true;
-  h.fire('webtmux-lift-note');
+  h.fire('tmuxtogo-lift-note');
   assert.ok(note.getBoundingClientRect().bottom <= 400, JSON.stringify(note.getBoundingClientRect()));
   assert.ok(f.getBoundingClientRect().top >= 0, 'the field stays in view');
   h.stop();
@@ -178,7 +178,7 @@ test('installFieldLift: no host (no profile) changes nothing', () => {
   const f = field(600);
   const h = harness(null);
   h.fire('focusin', { target: f });
-  h.fire('webtmux-full-layout');
+  h.fire('tmuxtogo-full-layout');
   assert.equal(sb.scrollTop, 0);
   assert.equal(sb.style.paddingBottom, '');
   h.stop();

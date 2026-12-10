@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"webtmux/utils"
+	"tmuxtogo/utils"
 )
 
 // Plain HTTP is refused on any address other machines can reach, unless the

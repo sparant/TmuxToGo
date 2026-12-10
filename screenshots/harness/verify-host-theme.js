@@ -2,7 +2,7 @@
 // `theme` message of resources/js/host-bridge.js, from term-theme.js themeEcho.
 // Contract: README.md § Host bridge, *Theme*.
 //
-// A fake native host (window.webkit.messageHandlers.webtmuxHost, recording every
+// A fake native host (window.webkit.messageHandlers.tmuxToGoHost, recording every
 // message), 466×678 touch with the closed-Duo profile, the OS emulated as light (Follow OS,
 // the default, so the light group's default, cream, is the theme at load):
 //   • hello lists `theme` and carries themeEcho('cream'), dark false; no theme message yet;
@@ -40,10 +40,10 @@ const TOUCH = { viewport: { width: 466, height: 678 }, deviceScaleFactor: 2, isM
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 const BREAKS = {
@@ -78,11 +78,11 @@ async function openPage(ctx, errors, { host, seed = null }) {
 const storedTheme = (page) => page.evaluate(async () => {
   const { stateStore } = await import('/js/state-store.js');
   const look = stateStore.section('look');
-  return look['webtmux-theme-light'] ?? look['webtmux-theme-dark'] ?? null;
+  return look['tmuxtogo-theme-light'] ?? look['tmuxtogo-theme-dark'] ?? null;
 });
 const msgs = (page) => page.evaluate(() => window.__hostMsgs || []);
 const themeMsgs = async (page) => (await msgs(page)).filter((m) => m.type === 'theme');
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
 async function until(fn, ms = 3000) {
   const t0 = Date.now();
   let v;
@@ -191,7 +191,7 @@ async function menuTheme(page, name) {
   await plain.evaluate(() => { window.__hostMsgs = []; });
   const clicked3 = await menuTheme(plain, 'light');   // OS light: the light group's pick
   await sleep(600);
-  const p = await plain.evaluate(() => ({ global: 'webtmuxHost' in window, hosted: document.documentElement.hasAttribute('data-wt-hosted'), msgs: window.__hostMsgs.length }));
+  const p = await plain.evaluate(() => ({ global: 'tmuxToGoHost' in window, hosted: document.documentElement.hasAttribute('data-wt-hosted'), msgs: window.__hostMsgs.length }));
   p.stored = await storedTheme(plain);
   check('no host: no global, not hosted, nothing posted; the menu still sets the theme',
     clicked3 && !p.global && !p.hosted && p.msgs === 0 && p.stored === 'light', JSON.stringify(p));

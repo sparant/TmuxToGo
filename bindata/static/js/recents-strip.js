@@ -1,18 +1,18 @@
 // Recents-strip helpers — the pure, testable half of the toolbar's recent-window
 // tabs: which entries actually render (see "preview suppression" below), how the tab
-// cap is spent, and keeping the strip in the shared @wt_state blob.
+// cap is spent, and keeping the strip in the shared @ttg_state blob.
 //
 // The strip lives in tmux server state, which means two things this module exists
 // to handle:
 //
-//   IT IS UNTRUSTED INPUT. @wt_state is a plain tmux user option: another client
-//   (or a person with a tmux socket and `set -g @wt_state ...`) can put anything
+//   IT IS UNTRUSTED INPUT. @ttg_state is a plain tmux user option: another client
+//   (or a person with a tmux socket and `set -g @ttg_state ...`) can put anything
 //   in it. A malformed entry must degrade to "no tab", never to a render crash in
 //   _refreshToolbar, so sanitizeRecents is total — it always returns a well-formed
 //   array, dropping what it can't repair.
 //
 //   IT IS WRITTEN FROM A HOT PATH. _refreshToolbar runs on every 500ms layout
-//   push, and a naive persist there would bump @wt_state's rev twice a second
+//   push, and a naive persist there would bump @ttg_state's rev twice a second
 //   forever, spamming every other client with remote-apply work for no change.
 //   recentsSignature is the cheap equality test that gates the write down to
 //   actual edits.
@@ -182,7 +182,7 @@ export function armedShift({ left, width, viewLeft, viewRight }) {
 //                  history (RECENTS_HISTORY_MAX).
 // `toolbar.recentMax` stays the stored field of "tabs kept", so a profile that had one
 // keeps it; `toolbar.recentPerPage` is new. Both live in the view profile's blob
-// (@wt_state_<key>), so a phone's values are not the desktop's. A fitted strip (desktop)
+// (@ttg_state_<key>), so a phone's values are not the desktop's. A fitted strip (desktop)
 // has the single "tabs kept" (its default is MAX_RECENTS) and ignores per page.
 export const PER_PAGE_DEFAULT = 3;
 export const PER_PAGE_MIN = 1;
@@ -612,7 +612,7 @@ export class RecentsPersistence {
 // selection) would otherwise light every region up as a target. And a payload the
 // browser considers plain text is one some other drop handler may decide to paste;
 // a type nobody else claims can only ever be read by the code that wrote it.
-export const RECENT_DRAG_TYPE = 'application/x-webtmux-recent';
+export const RECENT_DRAG_TYPE = 'application/x-tmuxtogo-recent';
 
 // (session, window) is the pair a tab stands for — a window linked into two sessions
 // earns a tab per session, and dropping one of them must land in the session it was

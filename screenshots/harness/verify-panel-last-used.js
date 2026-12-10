@@ -26,7 +26,7 @@
 //   • with toolbarPlace 'panel' the panel sits under the toolbar row in the region;
 //   • a tap on a tile selects that window in the terminal; the panel stays, the tapped
 //     window is first in the order at once (no hold);
-//   • showing the panel writes nothing to @wt_state (the blob before and after);
+//   • showing the panel writes nothing to @ttg_state (the blob before and after);
 //   • showPanel('expose') replaces it (its element leaves the page); without a region
 //     showPanel('lastUsed') answers false.
 //   • CAPTURES (item 181): opening a capture view (the scrollback reader) puts it first
@@ -89,10 +89,10 @@ const profileOf = (pose, extra = {}) => ({
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push({ m: JSON.parse(JSON.stringify(m)) }),
   } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
 const msgs = (page) => page.evaluate(() => window.__hostMsgs || []);
 const lastState = async (page) => {
@@ -110,8 +110,8 @@ async function stateUntil(page, pred, ms = 4000) {
   }
   return s;
 }
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
-const setProfile = (page, p) => page.evaluate((p) => window.webtmuxHost?.setProfile(p), p);
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
+const setProfile = (page, p) => page.evaluate((p) => window.tmuxToGoHost?.setProfile(p), p);
 const blob = () => { try { return tmux('show-options', '-gqv', stateOption({ hosted: true })).trim(); } catch (e) { return ''; } };
 
 // What the panel shows.
@@ -499,7 +499,7 @@ async function run(browser, label, pose, visit, errors) {
   await sleep(700);
   check(`${label}: toolbarPlace 'panel': showPanel('lastUsed') answers true`, (await cmd(page, 'showPanel', 'lastUsed')) === true);
   l = await lookUntil(page, (x) => x.on && x.tiles.length >= 6, 4000);
-  const lay = await page.evaluate(() => window.webtmuxHost.getLayout());
+  const lay = await page.evaluate(() => window.tmuxToGoHost.getLayout());
   const bar = lay?.toolbar;
   check(`${label}: …the toolbar row is the top of the region`, !!bar && bar.y === region.y && bar.height > 0, JSON.stringify(bar));
   check(`${label}: …the panel fills the box under it`, !!l.bar && !!lay?.panel && Math.abs(l.bar.y - lay.panel.y) <= 1 && Math.abs(l.bar.height - lay.panel.height) <= 1

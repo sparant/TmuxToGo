@@ -119,7 +119,7 @@ test('UTF-8 survives the round trip', () => {
 });
 
 test('a clipboard QUERY is stripped but copies nothing', () => {
-  // "?" asks what the clipboard holds. webtmux does not answer; it must also not
+  // "?" asks what the clipboard holds. tmuxtogo does not answer; it must also not
   // draw the question.
   const { text, copies } = once('a\x1b]52;c;?\x07b');
   assert.deepEqual(copies, []);

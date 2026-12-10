@@ -53,8 +53,8 @@ const CONFIGS = [
   { tag: 'phone', name: 'phone browser 390×664', vp: [390, 664], profile: null },
 ];
 const fakeHost = (profile) => {
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: () => {} } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: () => {} } } };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 const helpers = () => {
   window.__deepTop = (x, y) => {
@@ -120,7 +120,7 @@ const parts = (page) => page.evaluate((cam) => {
   const rtab = rr.querySelector('.tab.tapped')?.closest('.rtab');
   if (!rtab) return null;
   const R = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return { left: Math.round(b.left), right: Math.round(b.right), top: Math.round(b.top), bottom: Math.round(b.bottom), w: Math.round(b.width), h: Math.round(b.height), x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; };
-  const x = rtab.querySelector('.tap-close'), g = rtab.querySelector('.wt-grip'), t = rtab.querySelector('.tab');
+  const x = rtab.querySelector('.tap-close'), g = rtab.querySelector('.ttg-grip'), t = rtab.querySelector('.tab');
   const xr = R(x), gr = R(g), tr = R(t);
   const tabs = R(rr.querySelector('.tabs'));
   const onTop = xr ? window.__within(x, window.__deepTop(xr.x, xr.y)) : false;
@@ -234,10 +234,10 @@ async function sidebarPart(browser) {
   const kill2 = await ctl(`${row}.armed .kill`);
   if (kill2) await tap(cdp, kill2);
   await sleep(600);
-  const ask = await page.evaluate(() => !!window.splitManager.sidebar.shadowRoot.querySelector('.wt-confirm.show'));
+  const ask = await page.evaluate(() => !!window.splitManager.sidebar.shadowRoot.querySelector('.ttg-confirm.show'));
   check(`${L}: the armed row's × asks before killing`, ask);
   if (ask) {
-    const no = await page.evaluate(() => { const b = window.splitManager.sidebar.shadowRoot.querySelector('.wt-confirm.show button.no').getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; });
+    const no = await page.evaluate(() => { const b = window.splitManager.sidebar.shadowRoot.querySelector('.ttg-confirm.show button.no').getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; });
     await tap(cdp, no);
     await sleep(800);
   }
@@ -255,7 +255,7 @@ async function sidebarPart(browser) {
   check(`${L}: an armed session tab shows its ×`, ok44(sk), JSON.stringify(sk));
   await page.keyboard.press('Escape');
   await page.evaluate(() => { window.splitManager.sidebar.collapsed = false; });
-  tmux('set-buffer', '-b', 'wt-clip-01', '--', 'recents-close-buffer');
+  tmux('set-buffer', '-b', 'ttg-clip-01', '--', 'recents-close-buffer');
   await sleep(1200);
   const bid = await page.evaluate(() => [...window.splitManager.sidebar.shadowRoot.querySelectorAll('.buf[data-buf]')].find((b) => b.textContent.includes('recents-close-buffer'))?.dataset.buf);
   if (bid) {

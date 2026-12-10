@@ -201,9 +201,9 @@ func (server *Server) wrapLogger(handler http.Handler, pathPrefix string) http.H
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rw := &logResponseWriter{w, 200}
 		handler.ServeHTTP(rw, r)
-		// webtmux-launch checks its tunnel every few seconds; logging each
+		// tmuxtogo-launch checks its tunnel every few seconds; logging each
 		// check would make them most of this log.
-		if r.Header.Get("X-Webtmux-Probe") != "" {
+		if r.Header.Get("X-TmuxToGo-Probe") != "" {
 			return
 		}
 		log.Printf("%s %d %s %s", r.RemoteAddr, rw.status, r.Method, redactPath(r.URL.Path, pathPrefix))
@@ -212,7 +212,7 @@ func (server *Server) wrapLogger(handler http.Handler, pathPrefix string) http.H
 
 func (server *Server) wrapHeaders(handler http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Server", "WebTmux")
+		w.Header().Set("Server", "TmuxToGo")
 		handler.ServeHTTP(w, r)
 	})
 }
@@ -262,7 +262,7 @@ func (server *Server) wrapBasicAuth(handler http.Handler, credential string) htt
 		token := strings.SplitN(r.Header.Get("Authorization"), " ", 2)
 
 		if len(token) != 2 || strings.ToLower(token[0]) != "basic" {
-			w.Header().Set("WWW-Authenticate", `Basic realm="WebTmux"`)
+			w.Header().Set("WWW-Authenticate", `Basic realm="TmuxToGo"`)
 			http.Error(w, "Bad Request", http.StatusUnauthorized)
 			return
 		}
@@ -275,7 +275,7 @@ func (server *Server) wrapBasicAuth(handler http.Handler, credential string) htt
 
 		if subtle.ConstantTimeCompare([]byte(credential), payload) != 1 {
 			authRateLimiter.recordFailure(ip)
-			w.Header().Set("WWW-Authenticate", `Basic realm="WebTmux"`)
+			w.Header().Set("WWW-Authenticate", `Basic realm="TmuxToGo"`)
 			http.Error(w, "Authorization failed", http.StatusUnauthorized)
 			return
 		}

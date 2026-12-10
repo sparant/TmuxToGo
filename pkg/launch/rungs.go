@@ -1,7 +1,7 @@
 package launch
 
 // The launcher's rungs 1–3 of the connection ladder (pkg/launch/ladder;
-// plan-connection-ladder.md in webtmux-ios, item 98): each rung has one check
+// plan-connection-ladder.md in tmuxtogo-ios, item 98): each rung has one check
 // with a deadline and one rebuild, and the ladder alone decides when to run
 // them. Nothing here retries on its own schedule or watches anything; what
 // used to be the supervisor loop's policy (when to check, when to restart,
@@ -18,13 +18,13 @@ package launch
 //     mode has no front and no services, so the rung is always alive there.
 //  2. ssh: the attempt is alive and its forward opens a connection. Rebuild:
 //     start a new attempt (or adopt one still coming up), and wait until its
-//     forward opens. Local mode: the attempt is the webtmux process.
-//  3. remote: webtmux answers an HTTP request through the forward. Rebuild:
-//     wait for the attempt's webtmux to answer, starting a new attempt when
+//     forward opens. Local mode: the attempt is the tmuxtogo process.
+//  3. remote: tmuxtogo answers an HTTP request through the forward. Rebuild:
+//     wait for the attempt's tmuxtogo to answer, starting a new attempt when
 //     the current one cannot be the answer (it answered before, or it is too
 //     old to still be coming up).
 //
-// One SSH invocation carries both the forward and webtmux (see supervise.go),
+// One SSH invocation carries both the forward and tmuxtogo (see supervise.go),
 // so rebuilding rung 3 alone may mean restarting the attempt; rebuilding 2
 // then 3 in one run adopts the attempt 2 started.
 
@@ -40,7 +40,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"webtmux/pkg/launch/ladder"
+	"tmuxtogo/pkg/launch/ladder"
 )
 
 // attemptRec is one attempt as the rungs see it.
@@ -211,7 +211,7 @@ func (s *supervisor) checkSSH(ctx context.Context) error {
 	return nil
 }
 
-// checkRemote is rung 3's check: webtmux answers through the forward.
+// checkRemote is rung 3's check: tmuxtogo answers through the forward.
 func (s *supervisor) checkRemote(ctx context.Context) error {
 	a := s.current()
 	if a == nil {
@@ -250,7 +250,7 @@ func (s *supervisor) rebuildSSH(ctx context.Context, g Grant, run ladder.RunID) 
 	}
 }
 
-// rebuildRemote is rung 3's rebuild: wait for the attempt's webtmux to answer.
+// rebuildRemote is rung 3's rebuild: wait for the attempt's tmuxtogo to answer.
 // The attempt this run's rung 2 started, or one still coming up and young
 // enough, is waited for; any other is replaced first.
 func (s *supervisor) rebuildRemote(ctx context.Context, g Grant, run ladder.RunID) error {
@@ -431,7 +431,7 @@ func (s *supervisor) watchEnd(a *attemptRec) {
 		err = errors.New("ended")
 	}
 	if s.ssh.Local() {
-		fmt.Fprintf(s.out, "\rwebtmux ended: %v\n", a.err)
+		fmt.Fprintf(s.out, "\rtmuxtogo ended: %v\n", a.err)
 	} else {
 		fmt.Fprintf(s.out, "\rconnection ended: %v\n", a.err)
 	}
@@ -450,11 +450,11 @@ func (s *supervisor) postMortem(a *attemptRec) error {
 func (s *supervisor) readPostMortem(a *attemptRec) error {
 	alive := time.Now().Round(0).Sub(a.started)
 	tail := a.tail.String()
-	// A webtmux from before launcher sign-in rejects the flag, and would fail
+	// A tmuxtogo from before launcher sign-in rejects the flag, and would fail
 	// identically on every retry.
 	if strings.Contains(tail, "flag provided but not defined") && strings.Contains(tail, "launcher-auth") {
-		err := errors.New(withAdvice(fmt.Sprintf("the webtmux on %s predates launcher sign-in (it has no --launcher-auth);\n"+
-			"this launcher needs a webtmux from its own release", s.ssh.Where()), " — ", s.advise.say(AdviceOldWebtmux, ""), ""))
+		err := errors.New(withAdvice(fmt.Sprintf("the tmuxtogo on %s predates launcher sign-in (it has no --launcher-auth);\n"+
+			"this launcher needs a tmuxtogo from its own release", s.ssh.Where()), " — ", s.advise.say(AdviceOldTmuxToGo, ""), ""))
 		s.fail(err)
 		return err
 	}
@@ -507,7 +507,7 @@ func (s *supervisor) awaitForward(ctx context.Context, a *attemptRec) error {
 	}
 }
 
-// awaitAnswer waits until webtmux answers through a, a ends, or ctx ends.
+// awaitAnswer waits until tmuxtogo answers through a, a ends, or ctx ends.
 // The first answer of all opens the browser (or the sign-in); a later one is a
 // reconnect. An attempt still alive and silent when the rebuild's deadline
 // expires is asked about (onNoAnswer: a changed setup may be worth a retry)
@@ -534,7 +534,7 @@ func (s *supervisor) awaitAnswer(ctx context.Context, a *attemptRec) error {
 	}
 }
 
-// noAnswer handles an attempt whose ssh stayed up but whose webtmux never
+// noAnswer handles an attempt whose ssh stayed up but whose tmuxtogo never
 // answered within the rebuild's deadline.
 func (s *supervisor) noAnswer(a *attemptRec) {
 	if s.onNoAnswer == nil || !s.onNoAnswer() {

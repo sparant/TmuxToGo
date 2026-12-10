@@ -1,9 +1,9 @@
-# webtmux/Dockerfile — how the webtmux ARTIFACT is built. Owned by THIS repo.
+# tmuxtogo/Dockerfile — how the tmuxtogo ARTIFACT is built. Owned by THIS repo.
 # Deployment concerns (host tmux version pin, tmux socket, uid/gid, stoplight
-# wiring) live in the consuming infra repo — see scripts/webtmux-docker/.
+# wiring) live in the consuming infra repo — see scripts/tmuxtogo-docker/.
 #
-#   make docker-artifact                    -> builds/webtmux-linux-amd64
-#   make docker-cross-compile               -> builds/webtmux-* + SHA256SUMS
+#   make docker-artifact                    -> builds/tmuxtogo-linux-amd64
+#   make docker-cross-compile               -> builds/tmuxtogo-* + SHA256SUMS
 #   make release-from-commit REF=<tag>      -> the same, built FROM a commit
 #
 # The binary is CGO_ENABLED=0 static with go:embed assets, so the artifact is
@@ -66,12 +66,12 @@ ARG TARGETOS=linux
 ARG TARGETARCH=amd64
 RUN GOOS=$TARGETOS GOARCH=$TARGETARCH \
       make build VERSION="$VERSION" GIT_COMMIT="$GIT_COMMIT" BUILD_TIME="$BUILD_TIME" \
- && mkdir -p /out && mv webtmux "/out/webtmux-$TARGETOS-$TARGETARCH"
+ && mkdir -p /out && mv tmuxtogo "/out/tmuxtogo-$TARGETOS-$TARGETARCH"
 
 # Export-only stage: the build product is a file, so emit a file, not an image.
 # The product moves to a dedicated /out first because a glob over /src would
-# also match SOURCE paths that happen to start with "webtmux-" — the
-# webtmux-launch/ directory being exactly that. Exporting from a directory that
+# also match SOURCE paths that happen to start with "tmuxtogo-" — the
+# tmuxtogo-launch/ directory being exactly that. Exporting from a directory that
 # contains nothing but build products cannot develop that problem again.
 FROM scratch AS artifact
 COPY --from=build /out/ /

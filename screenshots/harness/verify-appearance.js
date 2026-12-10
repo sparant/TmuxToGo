@@ -6,7 +6,7 @@
 //      light group's pick (Light theme) are each kept and used by their group.
 //   C  The green Classic theme (dark group): applied to the terminal (#33ff66 on #000000) and
 //      the page variables.
-//   D  The menu shows Appearance, Dark theme (soft, webtmux, classic only) and Light theme
+//   D  The menu shows Appearance, Dark theme (soft, tmuxtogo, classic only) and Light theme
 //      (light, cream, linen, parchment only).
 //   E  Hosted: the profile field `appearance` ('dark' | 'light') picks the group over the OS
 //      and over the page's own pick; a live setProfile moves the theme (one theme message);
@@ -28,8 +28,8 @@ const ALL = ['status', 'tools', 'mode', 'sidebar'];
 const CLOSED = { toolbar: 'recents', hostControls: ALL, hostInput: true, sidebar: 'floating' };
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 async function open(ctx, errors, profile = null) {
@@ -57,7 +57,7 @@ async function until(fn, ms = 4000) {
   return v;
 }
 const T = {
-  soft: ['#1f1e1d', '#e3e0d8'], webtmux: ['#000000', '#eaeaea'], classic: ['#000000', '#33ff66'],
+  soft: ['#1f1e1d', '#e3e0d8'], tmuxtogo: ['#000000', '#eaeaea'], classic: ['#000000', '#33ff66'],
   light: ['#f9f9f7', '#1f1e1d'], cream: ['#faf7f0', '#2f2b25'], linen: ['#f5efe3', '#352c22'], parchment: ['#efe6d4', '#3b2f21'],
 };
 const is = (l, n) => l.name === n && l.bg === T[n][0] && l.fg === T[n][1] && l.cssBg === T[n][0] && l.cssFg === T[n][1];
@@ -102,9 +102,9 @@ const is = (l, n) => l.name === n && l.bg === T[n][0] && l.fg === T[n][1] && l.c
   check('C: dark theme Classic: green #33ff66 on black in xterm and the page variables', is(l, 'classic'), JSON.stringify(l));
   const px = await page.evaluate(() => { const t = window.splitManager.focusedUnit.terminal.options.theme; return [t.cursor, t.green, t.selectionBackground]; });
   check('C: green cursor and green ANSI green', px[0] === '#33ff66' && px[1] === '#33ff66', JSON.stringify(px));
-  await via(page, 'terminal.darkTheme', 'webtmux');
+  await via(page, 'terminal.darkTheme', 'tmuxtogo');
   l = await look(page);
-  check('C: dark theme WebTmux is the former Classic: #eaeaea on black', is(l, 'webtmux'), JSON.stringify(l));
+  check('C: dark theme TmuxToGo is the former Classic: #eaeaea on black', is(l, 'tmuxtogo'), JSON.stringify(l));
 
   // ---- D: the menu ----
   await page.evaluate(() => { const tb = window.splitManager.toolbar; if (!tb.toolsOpen) tb._toggleTools(); });
@@ -119,7 +119,7 @@ const is = (l, n) => l.name === n && l.bg === T[n][0] && l.fg === T[n][1] && l.c
       light: q('.mouse-menu [data-theme-group="light"]').map((b) => b.dataset.theme + (b.querySelector('.mark').textContent ? '*' : '')) };
   });
   check('D: Appearance rows system* dark light', JSON.stringify(rows.ap) === '["system*","dark","light"]', JSON.stringify(rows.ap));
-  check('D: Dark theme rows: soft webtmux* classic powershell', JSON.stringify(rows.dark) === '["soft","webtmux*","classic","powershell"]', JSON.stringify(rows.dark));
+  check('D: Dark theme rows: soft tmuxtogo* classic powershell', JSON.stringify(rows.dark) === '["soft","tmuxtogo*","classic","powershell"]', JSON.stringify(rows.dark));
   check('D: Light theme rows: light cream linen* parchment only', JSON.stringify(rows.light) === '["light","cream","linen*","parchment"]', JSON.stringify(rows.light));
   await page.evaluate(() => { const tb = window.splitManager.toolbar; tb.mouseMenuOpen = false; if (tb.toolsOpen) tb._toggleTools(); });
   await via(page, 'terminal.darkTheme', 'soft');
@@ -139,17 +139,17 @@ const is = (l, n) => l.name === n && l.bg === T[n][0] && l.fg === T[n][1] && l.c
   await sleep(500);
   l = await look(hp);
   check('E: the page\'s own Always dark does not beat the host\'s appearance', is(l, 'cream') && (await themes()).length === 0, JSON.stringify(l));
-  await hp.evaluate((p) => window.webtmuxHost.setProfile(p), { ...CLOSED, appearance: 'dark' });
+  await hp.evaluate((p) => window.tmuxToGoHost.setProfile(p), { ...CLOSED, appearance: 'dark' });
   await until(async () => (await themes()).length >= 1);
   await sleep(400);
   const tm = await themes();
   l = await look(hp);
   check('E: setProfile appearance dark: one theme message, soft, dark', tm.length === 1 && tm[0].theme.name === 'soft' && tm[0].theme.dark === true && is(l, 'soft'), JSON.stringify({ n: tm.length, l }));
-  const echo = await hp.evaluate(() => window.webtmuxHost.getProfile().appearance);
+  const echo = await hp.evaluate(() => window.tmuxToGoHost.getProfile().appearance);
   check('E: getProfile echoes appearance dark', echo === 'dark', String(echo));
-  await hp.evaluate((p) => window.webtmuxHost.setProfile(p), { ...CLOSED });
+  await hp.evaluate((p) => window.tmuxToGoHost.setProfile(p), { ...CLOSED });
   await sleep(500);
-  const echo2 = await hp.evaluate(() => window.webtmuxHost.getProfile().appearance);
+  const echo2 = await hp.evaluate(() => window.tmuxToGoHost.getProfile().appearance);
   l = await look(hp);
   check('E: no appearance: null echoed, the page decides again (its Always dark: soft)', echo2 === null && is(l, 'soft'), JSON.stringify({ echo2, l }));
   await via(hp, 'terminal.appearance', 'system');

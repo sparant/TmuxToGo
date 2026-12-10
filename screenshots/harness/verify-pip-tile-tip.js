@@ -33,7 +33,7 @@ function check(name, ok, detail = '') {
 
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
 const pip = (fn, arg) => page.evaluate(([f, a]) => {
-  const el = document.querySelector('webtmux-pip');
+  const el = document.querySelector('tmuxtogo-pip');
   return eval(f)(el, el.shadowRoot, a);
 }, [fn.toString(), arg]);
 
@@ -47,7 +47,7 @@ const boxIn = (id, sel) => pip((el, rr, [wid, s]) => {
 }, [id, sel]);
 
 const tipState = () => pip((el, rr) => {
-  const tip = rr.querySelector('.wt-tip');
+  const tip = rr.querySelector('.ttg-tip');
   const r = tip.getBoundingClientRect();
   return { shown: tip.classList.contains('show'), text: tip.textContent, top: r.top, bottom: r.bottom };
 });

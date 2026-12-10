@@ -36,7 +36,7 @@ function stage() {
   try { tmux('kill-session', '-t', 'claude-editors'); } catch { /* none yet */ }
   tmux('new-session', '-d', '-s', 'claude-editors', '-n', 'editor-00', '-x', '200', '-y', '50');
   for (let i = 1; i < 26; i++) tmux('new-window', '-d', '-t', 'claude-editors:', '-n', `editor-${String(i).padStart(2, '0')}`);
-  for (const [i, t] of ['clip-one alpha', 'clip-two bravo', 'clip-three charlie'].entries()) tmux('set-buffer', '-b', `wt-clip-0${i + 1}`, '--', t);
+  for (const [i, t] of ['clip-one alpha', 'clip-two bravo', 'clip-three charlie'].entries()) tmux('set-buffer', '-b', `ttg-clip-0${i + 1}`, '--', t);
 }
 
 // Every section's box in the sidebar's content coordinates (scrollTop added), built from the

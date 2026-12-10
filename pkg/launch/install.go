@@ -45,18 +45,18 @@ const installTail = 20
 
 // installDetectScript prints what the install command depends on.
 const installDetectScript = `
-p() { printf 'WTL_%s=%s\n' "$1" "$2"; }
+p() { printf 'TTGL_%s=%s\n' "$1" "$2"; }
 p OS "$(uname -s)"
 p DISTRO "$(. /etc/os-release 2>/dev/null; echo "${ID:-}")"
 p UID "$(id -u 2>/dev/null)"
 p SUDO "$(command -v sudo 2>/dev/null || true)"
-wtl_b="$(command -v brew 2>/dev/null || true)"
-if [ -z "$wtl_b" ]; then
-  for wtl_c in /opt/homebrew/bin/brew /usr/local/bin/brew /home/linuxbrew/.linuxbrew/bin/brew; do
-    if [ -x "$wtl_c" ]; then wtl_b="$wtl_c"; break; fi
+ttgl_b="$(command -v brew 2>/dev/null || true)"
+if [ -z "$ttgl_b" ]; then
+  for ttgl_c in /opt/homebrew/bin/brew /usr/local/bin/brew /home/linuxbrew/.linuxbrew/bin/brew; do
+    if [ -x "$ttgl_c" ]; then ttgl_b="$ttgl_c"; break; fi
   done
 fi
-p BREW "$wtl_b"
+p BREW "$ttgl_b"
 `
 
 // installTmuxVerify answers `tmux -V` the way the probe looks for tmux.
@@ -127,7 +127,7 @@ func InstallTmux(ctx context.Context, t Transport, password string) InstallResul
 	}
 	kv := map[string]string{}
 	for _, l := range strings.Split(out, "\n") {
-		if strings.HasPrefix(l, "WTL_") {
+		if strings.HasPrefix(l, "TTGL_") {
 			if k, v, ok := strings.Cut(strings.TrimSpace(l[4:]), "="); ok {
 				kv[k] = v
 			}

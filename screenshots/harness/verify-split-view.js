@@ -42,7 +42,7 @@ function check(name, ok, detail = '') {
 }
 
 const toolbar = (fn, arg) => page.evaluate(([f, a]) => {
-  const el = document.querySelector('webtmux-toolbar');
+  const el = document.querySelector('tmuxtogo-toolbar');
   return eval(f)(el, el.shadowRoot, a);
 }, [fn.toString(), arg]);
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
@@ -266,7 +266,7 @@ async function main() {
   });
   await page.mouse.move(lbl.x, lbl.y);
   await sleep(1100);
-  const tipText = await mgr((m) => m.units[2].head.shadowRoot.querySelector('.wt-tip')?.textContent || '');
+  const tipText = await mgr((m) => m.units[2].head.shadowRoot.querySelector('.ttg-tip')?.textContent || '');
   check('hovering a view\'s name shows the whole name', !!lbl.text && tipText.includes(lbl.text), JSON.stringify([lbl.text, tipText]));
   const hA = await head(0);
   check('the left view offers → and ✕ only', JSON.stringify([...hA.buttons].sort()) === JSON.stringify(['close', 'move right']), JSON.stringify(hA.buttons));
@@ -383,7 +383,7 @@ async function main() {
   const tabs = await mgr((m) => (m.toolbar.recent || []).map((e) => e.id));
   const target = tabs.find((id) => !p5c.includes(id));
   const drop = await page.evaluate(([wid]) => {
-    const rr = document.querySelector('webtmux-toolbar').shadowRoot;
+    const rr = document.querySelector('tmuxtogo-toolbar').shadowRoot;
     const m = window.splitManager;
     const i = (m.toolbar.recent || []).findIndex((e) => e.id === wid);
     if (i < 0) return { ok: false };

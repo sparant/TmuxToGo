@@ -34,8 +34,8 @@ function check(name, ok, detail = '') {
 const Z = { top: 0, right: 0, bottom: 0, left: 0 };
 const CLOSED = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], sidebar: 'floating', hostInput: true, insets: Z, panelRegion: null, hinge: null };
 const fakeHost = (profile) => {
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: () => {} } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: () => {} } } };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 const touch = (cdp, type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: Math.round(p.x), y: Math.round(p.y) }] : [] });
 const state = (page, id) => page.evaluate((id) => {
@@ -45,7 +45,7 @@ const state = (page, id) => page.evaluate((id) => {
   const R = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width, h: b.height }; };
   return {
     ids: tb.recent.map((w) => w.id), idx: i, armed: tb._tapKey || '',
-    grip: R(rtab?.querySelector('.wt-grip')), x: R(rtab?.querySelector('.tap-close')), tab: R(rtab?.querySelector('.tab')),
+    grip: R(rtab?.querySelector('.ttg-grip')), x: R(rtab?.querySelector('.tap-close')), tab: R(rtab?.querySelector('.tab')),
     stored: m.recentItems.some((e) => e.id === id),
     inst: id.startsWith('svcinst:') ? !!m.services?.instances?.has(id.slice(8)) : null,
   };
@@ -87,8 +87,8 @@ async function until(fn, ms = 2500) {
     let wins = tmux('list-windows', '-t', 'dev', '-F', '#{window_id}').trim().split('\n');
     while (wins.length < 3) { tmux('new-window', '-d', '-t', 'dev', '-n', `w${wins.length}`); wins = tmux('list-windows', '-t', 'dev', '-F', '#{window_id}').trim().split('\n'); }
     await page.evaluate(() => { const m = window.splitManager; m.clearRecents?.(); m.setRecentsMax(8); });
-    await page.evaluate(() => window.webtmuxHost?.command('setSetting', { id: 'toolbar.recentMax', value: 8 }));
-    await page.evaluate(() => window.webtmuxHost?.command('setSetting', { id: 'toolbar.recentPerPage', value: 4 }));
+    await page.evaluate(() => window.tmuxToGoHost?.command('setSetting', { id: 'toolbar.recentMax', value: 8 }));
+    await page.evaluate(() => window.tmuxToGoHost?.command('setSetting', { id: 'toolbar.recentPerPage', value: 4 }));
     await sleep(600);
     for (const id of wins.slice(0, 3).reverse()) { await page.evaluate((id) => window.splitManager.goToWindow(id, 'dev'), id); await sleep(350); }
     // A service instance: a real record when the store takes one, a recents entry either way.

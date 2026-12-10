@@ -1,4 +1,4 @@
-// Keep a focused text field of a panel above the host's keyboard (webtmux-ios item 285).
+// Keep a focused text field of a panel above the host's keyboard (tmuxtogo-ios item 285).
 //
 // In the app the keyboard is drawn over the web view without resizing it, so the browser's own
 // "scroll the focused field into view" sees the field as visible inside its panel's scroll box
@@ -9,10 +9,10 @@
 // contenteditable: host-input.js isTextField) inside a scrolling box has focus and the profile
 // reports such a space, the box is scrolled so the field sits above the keyboard's top
 // (rename-lift.js keyboardTop), with room added at the box's end when it cannot scroll so far.
-// Again on every new profile ('webtmux-full-layout') while the field has focus, and for each
+// Again on every new profile ('tmuxtogo-full-layout') while the field has focus, and for each
 // field focus moves to. A form may mark an answer under its fields (an error the save was refused
 // with): the form carries data-wt-lift-form, the answer data-wt-lift-note, and when the answer
-// appears the form dispatches 'webtmux-lift-note' on the window: the box is then scrolled so
+// appears the form dispatches 'tmuxtogo-lift-note' on the window: the box is then scrolled so
 // the focused field down to the answer sits above the keyboard (item 312: Return seemed to do
 // nothing, the reason sat under the keyboard). The room goes when focus leaves the box's fields. No timers.
 //
@@ -150,8 +150,8 @@ export function installFieldLift(profile, { win = globalThis.window, doc = globa
 
   doc.addEventListener('focusin', onFocusIn, true);
   doc.addEventListener('focusout', onFocusOut, true);
-  win.addEventListener('webtmux-full-layout', lift);
-  win.addEventListener('webtmux-lift-note', lift);
+  win.addEventListener('tmuxtogo-full-layout', lift);
+  win.addEventListener('tmuxtogo-lift-note', lift);
   // On the window, capturing: before anything that stops the event on its way (the form does).
   win.addEventListener('mousedown', onMouseDown, true);
   win.addEventListener('click', onPressEnd, true);
@@ -159,8 +159,8 @@ export function installFieldLift(profile, { win = globalThis.window, doc = globa
   return () => {
     doc.removeEventListener('focusin', onFocusIn, true);
     doc.removeEventListener('focusout', onFocusOut, true);
-    win.removeEventListener('webtmux-full-layout', lift);
-    win.removeEventListener('webtmux-lift-note', lift);
+    win.removeEventListener('tmuxtogo-full-layout', lift);
+    win.removeEventListener('tmuxtogo-lift-note', lift);
     win.removeEventListener('mousedown', onMouseDown, true);
     win.removeEventListener('click', onPressEnd, true);
     win.removeEventListener('pointercancel', onPressEnd, true);

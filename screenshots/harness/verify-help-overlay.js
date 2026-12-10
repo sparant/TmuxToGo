@@ -2,7 +2,7 @@
 //
 //   1. A tab's first connection shows it unasked ('sticky'), with the intro.
 //   2. Tapping the chord dismisses it, and a reload does not bring it back; a new
-//      tab shows it again — but in a native host (a fake webtmuxHost handler) a
+//      tab shows it again — but in a native host (a fake tmuxToGoHost handler) a
 //      new web view of the same server does not (help-seen.js). BREAK=hostseen
 //      keeps the flag per tab in the host too, and those checks must fail.
 //   3. Holding the chord alone for 0.75 s shows it ('hold'); letting go hides it.
@@ -17,8 +17,8 @@
 // Screenshots land in screenshots/help-*.png for a human look.
 const { chromium } = require('playwright');
 
-// '#wt-help': automation skips the first-run overlay unless asked (help-overlay.js).
-const URL = 'http://localhost:8090/#wt-help';
+// '#ttg-help': automation skips the first-run overlay unless asked (help-overlay.js).
+const URL = 'http://localhost:8090/#ttg-help';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 function check(name, ok, detail = '') {
@@ -28,7 +28,7 @@ function check(name, ok, detail = '') {
 
 let page;
 const help = () => page.evaluate(() => {
-  const el = document.querySelector('webtmux-help');
+  const el = document.querySelector('tmuxtogo-help');
   const notes = [...el.shadowRoot.querySelectorAll('.note')].map((n) => {
     const r = n.getBoundingClientRect();
     return { key: n.dataset.key, unplaced: n.classList.contains('unplaced'), l: r.left, t: r.top, r: r.right, b: r.bottom };
@@ -110,11 +110,11 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 48
   // …but a NEW tab is a first connection of its own.
   const tab2 = await ctx.newPage();
   await tab2.goto(URL.replace('http://', 'http://wt:wt@')); await sleep(3500);
-  const m2 = await tab2.evaluate(() => document.querySelector('webtmux-help').mode);
+  const m2 = await tab2.evaluate(() => document.querySelector('tmuxtogo-help').mode);
   check('a new tab shows it again', m2 === 'sticky', `mode=${m2}`);
   await tab2.close();
 
-  // In a native host (a fake webtmuxHost handler, as the iPhone app's web view) the
+  // In a native host (a fake tmuxToGoHost handler, as the iPhone app's web view) the
   // "seen" flag is per origin (help-seen.js): each connect there is a new web view,
   // and a new tab must not mean the help again. BREAK=hostseen puts it back per tab.
   {
@@ -130,13 +130,13 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 48
       });
     }
     await hctx.addInitScript(() => {
-      window.webkit = { messageHandlers: { webtmuxHost: { postMessage: () => {} } } };
+      window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: () => {} } } };
     });
-    const hmode = (p) => p.evaluate(() => document.querySelector('webtmux-help').mode);
+    const hmode = (p) => p.evaluate(() => document.querySelector('tmuxtogo-help').mode);
     const hp = await hctx.newPage();
     hp.on('pageerror', (e) => errors.push('hosted: ' + String(e)));
     await hp.goto(URL.replace('http://', 'http://wt:wt@')); await sleep(3500);
-    const hosted = await hp.evaluate(() => !!window.webkit?.messageHandlers?.webtmuxHost);
+    const hosted = await hp.evaluate(() => !!window.webkit?.messageHandlers?.tmuxToGoHost);
     check('hosted: the fake host handler is there', hosted);
     let hm = await hmode(hp);
     check('hosted: first load shows the help', hm === 'sticky', `mode=${hm}`);
@@ -144,7 +144,7 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 48
     await hp.keyboard.up('Alt'); await hp.keyboard.up('Control'); await sleep(300);
     hm = await hmode(hp);
     check('hosted: tapping the chord dismisses it', hm === null, `mode=${hm}`);
-    const where = await hp.evaluate(() => ({ local: localStorage.getItem('webtmux-help-seen'), session: sessionStorage.getItem('webtmux-help-seen') }));
+    const where = await hp.evaluate(() => ({ local: localStorage.getItem('tmuxtogo-help-seen'), session: sessionStorage.getItem('tmuxtogo-help-seen') }));
     check('hosted: the flag is in localStorage', where.local === '1', JSON.stringify(where));
     await hp.reload(); await sleep(3500);
     hm = await hmode(hp);
@@ -186,7 +186,7 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 48
 
   // Point near the recents strip.
   const tabBox = await page.evaluate(() => {
-    const r = document.querySelector('webtmux-toolbar').shadowRoot.querySelector('.tabs').getBoundingClientRect();
+    const r = document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelector('.tabs').getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.bottom };
   });
   await page.mouse.move(tabBox.x, tabBox.y + 40, { steps: 5 }); await sleep(500);
@@ -199,13 +199,13 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 48
   await page.screenshot({ path: '/src/screenshots/help-recents.png' });
   // The README's picture of the overlay in action (kept: screenshots/help-overlay.jpg).
   // …with the toolbar as a page loads: the tools folded behind ⋯.
-  await page.evaluate(() => { document.querySelector('webtmux-toolbar').toolsOpen = false; }); await sleep(900);
+  await page.evaluate(() => { document.querySelector('tmuxtogo-toolbar').toolsOpen = false; }); await sleep(900);
   await page.screenshot({ path: '/src/screenshots/help-overlay.jpg', type: 'jpeg', quality: 90 });
-  await page.evaluate(() => { document.querySelector('webtmux-toolbar').toolsOpen = true; }); await sleep(900);
+  await page.evaluate(() => { document.querySelector('tmuxtogo-toolbar').toolsOpen = true; }); await sleep(900);
 
   // Near the right-hand tools.
   const toolBox = await page.evaluate(() => {
-    const r = document.querySelector('webtmux-toolbar').shadowRoot.querySelector('.mode').getBoundingClientRect();
+    const r = document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelector('.mode').getBoundingClientRect();
     return { x: r.left + 4, y: r.top + 4 };
   });
   await page.mouse.move(toolBox.x, toolBox.y, { steps: 5 }); await sleep(500);
@@ -234,7 +234,7 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 48
   h = await help();
   check('Exposé header invites a look while the pointer is on the tiles', ids(h).includes('ex.head') && !ids(h).some((x) => ['ex.show', 'ex.sort'].includes(x)), ids(h).join(','));
   const gridNote = await page.evaluate(() => {
-    const el = document.querySelector('webtmux-help');
+    const el = document.querySelector('tmuxtogo-help');
     const it = el._items.find((i) => i.id === 'ex.grid');
     return it && { kind: it.kind, arrow: !!el._placed.get('ex.grid')?.arrow, w: it.rect.right - it.rect.left };
   });
@@ -249,7 +249,7 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 48
   // Click while up: toggle the sidebar.
   const before = await page.evaluate(() => window.splitManager.sidebar.collapsed);
   const sbt = await page.evaluate(() => {
-    const r = document.querySelector('webtmux-toolbar').shadowRoot.querySelector('.sidebar-toggle').getBoundingClientRect();
+    const r = document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelector('.sidebar-toggle').getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   });
   await page.mouse.click(sbt.x, sbt.y); await sleep(600);
@@ -296,7 +296,7 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 48
   await releaseChord(); await sleep(300);
 
   // A menu open (transparent click-away backdrop) must not blank the overlay.
-  const save = await page.evaluate(() => { const r = document.querySelector('webtmux-toolbar').shadowRoot.querySelector('.tbtn[aria-label^="Save pane"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  const save = await page.evaluate(() => { const r = document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelector('.tbtn[aria-label^="Save pane"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
   await page.mouse.click(save.x, save.y); await sleep(500);
   await page.mouse.move(300, 600);
   await holdChord(); await sleep(1900);
@@ -350,7 +350,7 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 48
   // "Got it" holds still while the pointer travels to it, and the click lands.
   await page.keyboard.press('Control+Alt+Shift+Slash'); await sleep(800);
   const btnAt = () => page.evaluate(() => {
-    const b = document.querySelector('webtmux-help').shadowRoot.querySelector('.intro button');
+    const b = document.querySelector('tmuxtogo-help').shadowRoot.querySelector('.intro button');
     if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   });
   const b0 = await btnAt();

@@ -14,7 +14,7 @@ import (
 //
 //	{"appRules":[...], "sequences":[...], "groups":[...]}
 //
-// Sequences and groups are the connected app's own JSON, kept as written (webtmux only checks
+// Sequences and groups are the connected app's own JSON, kept as written (tmuxtogo only checks
 // that they are arrays of objects, within size caps). Every other key is preserved on a write.
 // The layout push carries the layer as layout.serverSequences, so every connected client
 // sees an edit on its next push.

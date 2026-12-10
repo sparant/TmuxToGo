@@ -10,10 +10,10 @@ import (
 	"time"
 )
 
-// Item 279: recognition when the process table cannot see the pane (webtmux in a
+// Item 279: recognition when the process table cannot see the pane (tmuxtogo in a
 // container, programs in other containers).
 
-// noTable is a probe with no /proc and no ps: what webtmux has in its container.
+// noTable is a probe with no /proc and no ps: what tmuxtogo has in its container.
 func noTable() *AppProbe {
 	return &AppProbe{probe: fgProbe{procRoot: ""}, now: time.Now, recheck: time.Hour}
 }
@@ -54,7 +54,7 @@ func TestTitleKey(t *testing.T) {
 		{"main.go (~/src/x) - VIM1", "vim"},
 		{"main.go (~/src/x) - Nvim", "nvim"},
 		{"main.go (~/src/x) - NVIM", "nvim"},
-		{"Gemini - webtmux", "gemini"},
+		{"Gemini - tmuxtogo", "gemini"},
 		{"host.local", ""},      // tmux's default title: the host name
 		{"user@box: ~/src", ""}, // a shell prompt's title
 		{"> do something", ""},  // an ASCII mark alone says nothing
@@ -87,7 +87,7 @@ func TestTitleRulesFitTmuxFormats(t *testing.T) {
 	}
 	subs := strings.Join(newControllerWithRunner("services", false, "", oneSessionServer().run).subscriptions(), "\n")
 	if !strings.Contains(subs, f) {
-		t.Errorf("the wt-panes subscription does not carry the title key format:\n%s", subs)
+		t.Errorf("the ttg-panes subscription does not carry the title key format:\n%s", subs)
 	}
 }
 
@@ -115,7 +115,7 @@ func TestArgvIsPanes(t *testing.T) {
 		{[]string{"-zsh"}, "zsh", true},
 		{[]string{"claude daemon"}, "claude", true},                         // a title with a space: tmux cuts at it
 		{[]string{"tmux", "-u", "attach"}, "docker", false},                 // the container's own pts/N
-		{[]string{"webtmux"}, "vim", false},                                 // a pid that is another process here
+		{[]string{"tmuxtogo"}, "vim", false},                                 // a pid that is another process here
 		{[]string{"averyveryverylongprogramname"}, "averyveryverylo", true}, // comm cut at 15
 		{[]string{"x"}, "", true},                                           // tmux gave no name: nothing to check
 		{nil, "vim", false},
@@ -187,11 +187,11 @@ func TestRecogniseNoProcRuleOnNameWins(t *testing.T) {
 	}
 }
 
-// /proc that is not the host's (webtmux in a container): the pane pid is some other
+// /proc that is not the host's (tmuxtogo in a container): the pane pid is some other
 // process there. Its argv is refused because tmux names another program.
 func TestRecogniseProcOfAnotherNamespaceRefused(t *testing.T) {
 	root := t.TempDir()
-	writeProc(t, root, 100, 100, 100, "webtmux", "/usr/local/bin/webtmux", "-w", "--token", secretMarker)
+	writeProc(t, root, 100, 100, 100, "tmuxtogo", "/usr/local/bin/tmuxtogo", "-w", "--token", secretMarker)
 	ap := &AppProbe{probe: fgProbe{procRoot: root}, now: time.Now, recheck: time.Hour}
 	pane := Pane{ID: "%1", PID: 100, TTY: "/dev/pts/3", Command: "docker", Title: "✳ Claude Code"}
 	got := ap.Recognise(pane, nil, 1)

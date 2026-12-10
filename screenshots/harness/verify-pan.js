@@ -13,9 +13,9 @@
 //   - Fit to phone makes the window this size and the chip goes away.
 //
 //   DRIVER=verify-pan.js                 the checks
-//   DRIVER=verify-pan.js WT_PERMIT_WRITE=0   read-only server: the chip and the
+//   DRIVER=verify-pan.js TTG_PERMIT_WRITE=0   read-only server: the chip and the
 //                                        pan work, Fit to phone is not offered
-//   DRIVER=verify-pan.js WT_BREAK=1      the same checks with the feature broken
+//   DRIVER=verify-pan.js TTG_BREAK=1      the same checks with the feature broken
 //                                        in the page (no view, no pan, a loose
 //                                        pinch, no Show-all cap): must FAIL.
 const { chromium } = require('playwright');
@@ -24,8 +24,8 @@ const fs = require('fs');
 
 const URL = 'http://localhost:8090/';
 const SOCK = '/tmp/wt.sock';
-const BREAK = process.env.WT_BREAK === '1';
-const READ_ONLY = process.env.WT_PERMIT_WRITE === '0';
+const BREAK = process.env.TTG_BREAK === '1';
+const READ_ONLY = process.env.TTG_PERMIT_WRITE === '0';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const tmux = (args) => execSync(`tmux -u -S ${SOCK} ${args}`, { encoding: 'utf8' });
 let page, cdp;
@@ -42,7 +42,7 @@ async function waitFor(fn, ms = 5000, step = 150) {
 }
 
 const unit = (fn, arg) => page.evaluate(([f, a]) => {
-  const u = window.splitManager?.focusedUnit || window.webtmux;
+  const u = window.splitManager?.focusedUnit || window.tmuxtogo;
   return eval(f)(u, a);
 }, [fn.toString(), arg]);
 const rowText = (r) => unit((u, row) => {
@@ -52,13 +52,13 @@ const rowText = (r) => unit((u, row) => {
 }, r);
 const view = () => unit((u) => u._pan?.view || null);
 const chip = () => page.evaluate(() => {
-  const el = document.querySelector('.wt-pan-chip');
+  const el = document.querySelector('.ttg-pan-chip');
   if (!el || el.style.display === 'none') return null;
   const r = el.getBoundingClientRect();
   return { text: el.textContent, x: r.x + r.width / 2, y: r.y + r.height / 2, mode: el.dataset.mode };
 });
 const edgesShown = () => page.evaluate(() => Object.fromEntries(['left', 'right', 'top', 'bottom'].map((s) => {
-  const el = document.querySelector(`.wt-pan-edge-${s}`);
+  const el = document.querySelector(`.ttg-pan-edge-${s}`);
   return [s, !!el && el.style.display !== 'none'];
 })));
 const clients = () => tmux(`list-clients -F '#{client_pid} #{client_width}x#{client_height} #{window_width}x#{window_height}'`).trim();
@@ -130,7 +130,7 @@ async function main() {
   const big = spawn('script', ['-q', '-c', `stty cols 180 rows 50; exec tmux -u -S ${SOCK} attach -t dev`, '/dev/null'],
     { stdio: ['pipe', 'ignore', 'ignore'], env: { ...process.env, TERM: 'xterm-256color' } });
   await sleep(1500);
-  // webtmux hides tmux's status line when a client attaches; show it, so the
+  // tmuxtogo hides tmux's status line when a client attaches; show it, so the
   // arithmetic with it (a client row the window does not get) is exercised.
   tmux('set -g status on');
   await sleep(600);
@@ -144,7 +144,7 @@ async function main() {
   const v0 = await waitFor(async () => { const v = await view(); return v && v.ww === 180 ? v : null; }, 4000);
   console.log('page terminal', cols, 'x', rows, 'view', JSON.stringify(v0));
   const c0 = await waitFor(chip, 3000);
-  // tmux's own status line (webtmux hides it on attach; the user may show it)
+  // tmux's own status line (tmuxtogo hides it on attach; the user may show it)
   // takes rows from the client and from the big client's window alike.
   const sl = v0?.sl ?? 0, wh = 50 - sl;
   const want = `${cols}×${rows - sl} of 180×${wh}`;
@@ -170,12 +170,12 @@ async function main() {
   check('edge marker on the left now', (await edgesShown()).left, JSON.stringify(await edgesShown()));
   check('the font did not change while panning', (await unit((u) => u.fontSize)) === 14, String(await unit((u) => u.fontSize)));
 
-  // A read-only server (WT_PERMIT_WRITE=0): panning works (above); the chip
+  // A read-only server (TTG_PERMIT_WRITE=0): panning works (above); the chip
   // offers Show all but not Fit to phone, which resizes the window for everyone.
   if (READ_ONLY) {
     const c = await chip();
     if (c) await tap(c.x, c.y);
-    const acts = await page.evaluate(() => [...document.querySelectorAll('.wt-pan-menu [data-action]')].map((b) => b.dataset.action));
+    const acts = await page.evaluate(() => [...document.querySelectorAll('.ttg-pan-menu [data-action]')].map((b) => b.dataset.action));
     check('read-only: the chip offers Show all and not Fit to phone', acts.includes('showall') && !acts.includes('fit'), JSON.stringify(acts));
     return finish(browser, big);
   }
@@ -207,7 +207,7 @@ async function main() {
   let c = await waitFor(chip, 3000);
   if (c) await tap(c.x, c.y);
   const item = await page.evaluate(() => {
-    const b = document.querySelector('.wt-pan-menu [data-action="showall"]');
+    const b = document.querySelector('.ttg-pan-menu [data-action="showall"]');
     if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
   });
   check('tapping the chip offers Show all', !!item);
@@ -225,7 +225,7 @@ async function main() {
   // Back to normal size.
   if (c) await tap(c.x, c.y);
   const back = await page.evaluate(() => {
-    const b = document.querySelector('.wt-pan-menu [data-action="normal"]');
+    const b = document.querySelector('.ttg-pan-menu [data-action="normal"]');
     if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
   });
   check('Show all offers the way back', !!back);
@@ -239,7 +239,7 @@ async function main() {
   c = await waitFor(chip, 3000);
   if (c) await tap(c.x, c.y);
   const fit = await page.evaluate(() => {
-    const b = document.querySelector('.wt-pan-menu [data-action="fit"]');
+    const b = document.querySelector('.ttg-pan-menu [data-action="fit"]');
     if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
   });
   check('tapping the chip offers Fit to phone', !!fit);

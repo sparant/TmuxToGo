@@ -9,7 +9,7 @@
 // each claiming to describe it.
 //
 // WHICH STORE. The ring's slots and the Pinned list are tmux's PASTE BUFFERS
-// (`wt-clip-<kk>`, `wt-pin-<id>`), with the write slot, the size and the pin order
+// (`ttg-clip-<kk>`, `ttg-pin-<id>`), with the write slot, the size and the pin order
 // in tmux server options, so every browser on the tmux server sees one ring, and so
 // does plain tmux. How the pieces move:
 //
@@ -295,7 +295,7 @@ class CopyBufferStore {
 
   // A paste is about to happen with `text` — whatever the system clipboard just
   // handed us. If the clipboard no longer matches the focused entry, something
-  // outside webtmux copied (another tab, another app). That text is what the user
+  // outside tmuxtogo copied (another tab, another app). That text is what the user
   // last copied and what is about to be pasted, so it belongs in the ring: without
   // this the panel would point at an entry that is NOT what ⌘V just delivered.
   // Adoption does not re-write the clipboard: the text came FROM it.

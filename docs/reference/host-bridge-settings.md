@@ -47,19 +47,19 @@ process of the active pane's tty (`/proc` on Linux, one `ps -t` elsewhere), unwr
 `ssh host cmd`, `sudo`, `sh -c`, `env`/`nice`/`timeout`, `npx`/`uvx`, `python script.py` and the like, and
 sends the page only `activePaneApp: { key, label }` (never an argv). The page's state carries it as
 `activeApp: { key, label }`; absent when the server is older. Rules, in order (first match wins), then
-built-in recognition: **this server's rules** in `~/.config/webtmux/settings.json` (or
-`$WEBTMUX_SETTINGS_FILE`; `$WEBTMUX_SEQUENCES_FILE` still works; a `sequences.json` beside an absent
+built-in recognition: **this server's rules** in `~/.config/tmuxtogo/settings.json` (or
+`$TMUXTOGO_SETTINGS_FILE`; `$TMUXTOGO_SEQUENCES_FILE` still works; a `sequences.json` beside an absent
 `settings.json` is read and migrated at the next write; the same file holds `services`, whose live copy is
-`@wt_services`, and per application the `prose` override, below), key `appRules`: `{"appRules":[{"match":"^ssh .*prod","key":"ssh-prod","label":"prod"}]}`
+`@ttg_services`, and per application the `prose` override, below), key `appRules`: `{"appRules":[{"match":"^ssh .*prod","key":"ssh-prod","label":"prod"}]}`
 (`match` is a Go/RE2 regular expression on the argv joined by spaces, tried at every unwrapping level; the
-tmux option `@wt_app_rules` is only the live copy), then **the app's layer**, passed with the command
+tmux option `@ttg_app_rules` is only the live copy), then **the app's layer**, passed with the command
 `setAppRules({ scope: 'app', rules })` (kept per connection, re-sent on reconnect). `setAppRules(rules)` or
 `{ scope: 'server', rules }` replaces this server's rules (needs `-w`); a bad expression is refused with the
 reason as a tmux error. `activeApp.gen` (feature `appTrace`) is a counter that rises when the command line
 changes; it says nothing about the line (not even a hash).
 
-*When the process table cannot see the pane*. webtmux in a container (its own PID namespace,
-as `scripts/webtmux-docker` runs it) cannot read the host's processes, and a program started with
+*When the process table cannot see the pane*. tmuxtogo in a container (its own PID namespace,
+as `scripts/tmuxtogo-docker` runs it) cannot read the host's processes, and a program started with
 `docker exec -it`/`docker run -it` is a docker CLI in the foreground even on the host. So recognition
 takes, in order: the command line from `/proc` or `ps` when it is the pane's (its program must be the one
 tmux names in `#{pane_current_command}`; a container's own `/proc` or `pts/N` names other processes and is
@@ -68,10 +68,10 @@ mosh, sudo, env, nice, timeout, npx, uvx, node, python, ...: `vim`, `htop`, `cla
 else the **pane title** a program set with OSC 0/2, which tmux reads on the host and which passes through
 docker and ssh: Claude Code's (a mark and a space, `✳ Claude Code` / `✳ <topic>`, `◐`/`◑` while busy,
 or containing `Claude Code`) gives `claude`, Vim's `… - VIM`, Neovim's `… - Nvim`, Gemini CLI's `Gemini - …`;
-else the wrapper's own name. The title is the cross-container signal: with a webtmux in a container, a
+else the wrapper's own name. The title is the cross-container signal: with a tmuxtogo in a container, a
 `docker exec … claude` is recognised only by its title (a program that sets none stays `docker`; a rule
 on the command line cannot see past the name there). A person's rule matching the name itself still wins
-over the title. The title rules are matched by tmux too (a `#{m:…}` format in the `wt-panes`
+over the title. The title rules are matched by tmux too (a `#{m:…}` format in the `ttg-panes`
 subscription), so a program setting its title refreshes the layout only when the recognised key changes,
 never per spinner frame. `activePaneApp.source` (and the state's `activeApp.source`, and the trace's
 `source`) says which signal answered: `proc`, `ps`, `name` (tmux's command name) or `pane_title` (the
@@ -83,8 +83,8 @@ changes: never the command line or the title.
 **Applications and groups** (feature `sequenceGroups`). The same file holds `applications`
 (`[{ key, name, match: [regex…], groups: [...] }]`) and `seqGroups` (the app's groups, kept as written).
 The recognition rules are derived from the applications (one per pattern, the name as the label, in
-application order) and `appRules` is rewritten as their mirror on every write, so an older webtmux and
-`@wt_app_rules` keep working; a file with only `appRules` is read as applications (one per key, patterns
+application order) and `appRules` is rewritten as their mirror on every write, so an older tmuxtogo and
+`@ttg_app_rules` keep working; a file with only `appRules` is read as applications (one per key, patterns
 in rule order) and written in the new shape at the next write. `setAppRules` writes through to the
 applications (their groups kept). The page's state carries `sequenceGroups: { applications, groups }`
 (`groups` absent until written), and `setSequenceGroups({ groups, applications })` replaces both (needs
@@ -106,7 +106,7 @@ then, so two quick changes, or two devices, never replace each other. The ops: `
 `name` (`""` removes it), `match`, `group` (`id`, `on`), `order` (`ids`), `move` (`id`, `by` ±1),
 `suggestions` (`on`), `prose` (`"mono"` | `"follow"`). A change of an application without an entry makes
 one only with `create: true` (a built-in or the running one), so a delete wins. Writes of the settings file
-are ordered between webtmux processes by lock files beside it. `setSequenceGroups` (a host's sequence
+are ordered between tmuxtogo processes by lock files beside it. `setSequenceGroups` (a host's sequence
 editor) still replaces the whole layer.
 
 *Prose text* (the prose font) has **one switch**: on by default (🖱 menu, ⋯ tools *Aa*, ⌃⌥T, `?prose=0/1`);
@@ -209,7 +209,7 @@ same value are the same write and the same message.
 
 - *Discovery.* `hello.features` has `settings`, and `hello.commands` ends with `setSetting`,
   `runAction`. A page without them has no registry: draw nothing for it.
-- *`getSettings()`* on `window.webtmuxHost` returns a copy of
+- *`getSettings()`* on `window.tmuxToGoHost` returns a copy of
   `{ rev, current, groups: [{ id, label }], entries: [...] }`, values read at that moment
   (`null` before the page is up). `rev` goes up by one each time the content changes.
   `current` is the group of the element in front: `expose` while Exposé is open, `sidebar`
@@ -347,7 +347,7 @@ same value are the same write and the same message.
 - *Toolbar* (group `toolbar`): `toolbar.recentMax` (how many recent tabs the strip keeps, 1–20),
   `toolbar.recentShowSession` and `toolbar.recentTrimName` (the tabs' and pinned tiles' labels),
   `toolbar.showBuild` (the build chip, until now only ⌃⌥B), `toolbar.saveDir` (`text`: the
-  directory a relative save path lands in when webtmux shares none with tmux; empty asks); all
+  directory a relative save path lands in when tmuxtogo shares none with tmux; empty asks); all
   `shared`. With `toolbar` in `hostSettings` the recents menu shows only *Clear the strip…*.
 - *View profile* (group `profile`): `profile.name` (`choice`: the profile names this platform has
   used, `default` first, the current one always listed; setting another name stores it and

@@ -61,9 +61,9 @@ build_at() {
 		"golang:${GO_VERSION}-bookworm" \
 		make build VERSION="$VERSION" GIT_COMMIT="$COMMIT" BUILD_TIME="$BUILD_TIME" \
 		>/dev/null
-	# `make build` writes ./webtmux inside the mount; move it out so the second
+	# `make build` writes ./tmuxtogo inside the mount; move it out so the second
 	# run cannot accidentally compare a binary against itself.
-	mv "$SCRATCH/src/webtmux" "$SCRATCH/out/$out"
+	mv "$SCRATCH/src/tmuxtogo" "$SCRATCH/out/$out"
 }
 
 mkdir -p "$SCRATCH/out"

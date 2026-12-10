@@ -50,11 +50,11 @@ const PROPPED = { vp: { width: 669, height: 1100 }, profile: { ...BASE, panelReg
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
-const setProfile = (page, p) => page.evaluate((p) => window.webtmuxHost?.setProfile(p), p);
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
+const setProfile = (page, p) => page.evaluate((p) => window.tmuxToGoHost?.setProfile(p), p);
 
 async function newPage(browser, vp, profile, errors) {
   const ctx = await browser.newContext({ httpCredentials: { username: 'wt', password: 'wt' }, viewport: vp, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
@@ -207,7 +207,7 @@ async function closedCase(browser, errors) {
   check('a hold on a tile previews its window; lifting ends the look', pv === t1.id && (await page.evaluate(() => window.splitManager.hover?.windowId || '')) === '' && (await look(page)).fullOpen, JSON.stringify({ pv, want: t1.id }));
   // The tile's "⋯".
   const more = await page.evaluate((id) => {
-    const b = window.splitManager.pip.shadowRoot.querySelector(`.ptile[data-window="${id}"] .plabel .wt-more`);
+    const b = window.splitManager.pip.shadowRoot.querySelector(`.ptile[data-window="${id}"] .plabel .ttg-more`);
     const r = b?.getBoundingClientRect();
     return r && r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
   }, t1.id);

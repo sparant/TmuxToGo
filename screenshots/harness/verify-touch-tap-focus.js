@@ -69,7 +69,7 @@ async function main() {
 
   // iOS does not always turn a tap into mouse events at all: not when a touchmove
   // was cancelled, and not when the emulated mouseover changes what is on screen
-  // (it then treats the tap as a hover — and webtmux paints a frame on the view
+  // (it then treats the tap as a hover — and tmuxtogo paints a frame on the view
   // under the pointer). Chromium always sends them, so block them here: the tap
   // must still move the focus, on its own.
   await page.evaluate(() => {

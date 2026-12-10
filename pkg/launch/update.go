@@ -26,7 +26,7 @@ const (
 	updateCheckEvery = 12 * time.Hour
 	updateWait       = 3 * time.Second
 	// noUpdateCheckEnv turns the check off, like --no-update-check.
-	noUpdateCheckEnv = "WEBTMUX_LAUNCH_NO_UPDATE_CHECK"
+	noUpdateCheckEnv = "TMUXTOGO_LAUNCH_NO_UPDATE_CHECK"
 )
 
 // releaseInfo is the little the launcher needs about one release.
@@ -162,7 +162,7 @@ func splitTag(t string) (nums [3]int, suffix string, ok bool) {
 
 // launcherAsset is this launcher's own release asset name.
 func launcherAsset() string {
-	name := "webtmux-launch-" + runtime.GOOS + "-" + runtime.GOARCH
+	name := "tmuxtogo-launch-" + runtime.GOOS + "-" + runtime.GOARCH
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
@@ -179,7 +179,7 @@ func updateNotice(current string, latest releaseInfo) []string {
 		when = " (released " + day(latest.Published) + ")"
 	}
 	return []string{
-		fmt.Sprintf("update available: webtmux %s%s — this launcher is %s", latest.Tag, when, current),
+		fmt.Sprintf("update available: tmuxtogo %s%s — this launcher is %s", latest.Tag, when, current),
 		fmt.Sprintf("  recommended: download %s from https://github.com/%s/%s/releases/latest",
 			launcherAsset(), RepoOwner, RepoName),
 	}

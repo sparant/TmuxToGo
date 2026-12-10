@@ -99,13 +99,13 @@ func TestReadRingCarriesTheCaptureRing(t *testing.T) {
 		t.Fatalf("defaults: %v %#v", err, st)
 	}
 	good, _ := CaptureName("@3", 1000000000000, "a")
-	f.opts["@wt_cap_size"] = "99"
-	f.opts["@wt_cap_pins"] = good + ",nonsense," + good
+	f.opts["@ttg_cap_size"] = "99"
+	f.opts["@ttg_cap_pins"] = good + ",nonsense," + good
 	st, _ = c.ReadRing()
 	if st.CapSize != 50 || !reflect.DeepEqual(st.CapPins, []string{good}) {
 		t.Fatalf("clamped/filtered: %#v", st)
 	}
-	f.opts["@wt_cap_size"] = "0"
+	f.opts["@ttg_cap_size"] = "0"
 	if st, _ = c.ReadRing(); st.CapSize != 1 {
 		t.Fatalf("min: %d", st.CapSize)
 	}
@@ -114,13 +114,13 @@ func TestReadRingCarriesTheCaptureRing(t *testing.T) {
 func TestPruneCapturesReadsThePageRecencyAndKeepsPins(t *testing.T) {
 	c, f := capFake("@1", "@2", "@3")
 	f.opts = map[string]string{}
-	f.opts["@wt_cap_size"] = "2"
+	f.opts["@ttg_cap_size"] = "2"
 	a := addCap(f, "@1", 1000000000001)
 	b := addCap(f, "@2", 1000000000002)
 	pinnedOld := addCap(f, "@3", 1000000000000)
-	f.opts["@wt_cap_pins"] = pinnedOld
+	f.opts["@ttg_cap_pins"] = pinnedOld
 	// The page's last-used order: @2 most recent, then @1; @3 never.
-	f.opts["@wt_state"] = `{"recent":{"seq":9,"windows":[["@1",4],["@2",8],["cap:3",9]]}}`
+	f.opts["@ttg_state"] = `{"recent":{"seq":9,"windows":[["@1",4],["@2",8],["cap:3",9]]}}`
 	made := addCap(f, "@3", 1000000000005)
 	gone, err := c.PruneCaptures(made)
 	if err != nil || !reflect.DeepEqual(gone, []string{a}) {
@@ -135,14 +135,14 @@ func TestPruneCapturesReadsThePageRecencyAndKeepsPins(t *testing.T) {
 
 func TestPruneCapturesDropsStalePinsAndNothingUnderTheLimit(t *testing.T) {
 	c, f := capFake("@1")
-	f.opts = map[string]string{"@wt_cap_pins": "webtmux-cap-w1-1000000000000-gone"}
+	f.opts = map[string]string{"@ttg_cap_pins": "tmuxtogo-cap-w1-1000000000000-gone"}
 	a := addCap(f, "@1", 1000000000001)
 	gone, err := c.PruneCaptures(a)
 	if err != nil || len(gone) != 0 {
 		t.Fatalf("under the limit: %v %v", gone, err)
 	}
-	if _, ok := f.opts["@wt_cap_pins"]; ok {
-		t.Fatalf("a pin whose capture is gone must be dropped: %q", f.opts["@wt_cap_pins"])
+	if _, ok := f.opts["@ttg_cap_pins"]; ok {
+		t.Fatalf("a pin whose capture is gone must be dropped: %q", f.opts["@ttg_cap_pins"])
 	}
 }
 
@@ -153,14 +153,14 @@ func TestSetCapSizePrunesAtOnceAndPinUnpin(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		all = append(all, addCap(f, "@1", int64(1000000000000+i)))
 	}
-	if err := c.PinCapture(all[0]); err != nil || f.opts["@wt_cap_pins"] != all[0] {
-		t.Fatalf("pin: %v %q", err, f.opts["@wt_cap_pins"])
+	if err := c.PinCapture(all[0]); err != nil || f.opts["@ttg_cap_pins"] != all[0] {
+		t.Fatalf("pin: %v %q", err, f.opts["@ttg_cap_pins"])
 	}
 	if err := c.PinCapture("not-a-capture"); err == nil {
 		t.Fatal("pinning a non-capture must be refused")
 	}
-	if err := c.SetCapSize(2); err != nil || f.opts["@wt_cap_size"] != "2" {
-		t.Fatalf("size: %v %q", err, f.opts["@wt_cap_size"])
+	if err := c.SetCapSize(2); err != nil || f.opts["@ttg_cap_size"] != "2" {
+		t.Fatalf("size: %v %q", err, f.opts["@ttg_cap_size"])
 	}
 	left := []string{}
 	for _, n := range all {
@@ -175,22 +175,22 @@ func TestSetCapSizePrunesAtOnceAndPinUnpin(t *testing.T) {
 	if err := c.UnpinCapture(all[0]); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := f.opts["@wt_cap_pins"]; ok {
+	if _, ok := f.opts["@ttg_cap_pins"]; ok {
 		t.Fatal("unpin must clear the pin list")
 	}
 	if _, ok := f.text[all[0]]; !ok {
 		t.Fatal("unpin must not delete")
 	}
-	if err := c.SetCapSize(999); err != nil || f.opts["@wt_cap_size"] != fmt.Sprint(CapRingMaxSize) {
-		t.Fatalf("clamp: %v %q", err, f.opts["@wt_cap_size"])
+	if err := c.SetCapSize(999); err != nil || f.opts["@ttg_cap_size"] != fmt.Sprint(CapRingMaxSize) {
+		t.Fatalf("clamp: %v %q", err, f.opts["@ttg_cap_size"])
 	}
 }
 
 func TestWindowRecencyFollowsTheProfileReadOrder(t *testing.T) {
 	c, f := capFake()
 	f.opts = map[string]string{
-		"@wt_state":       `{"recent":{"windows":[["@1",1]]}}`,
-		"@wt_state_phone": `{"recent":{"windows":[["@2",7],["mark:x",9]]}}`,
+		"@ttg_state":       `{"recent":{"windows":[["@1",1]]}}`,
+		"@ttg_state_phone": `{"recent":{"windows":[["@2",7],["mark:x",9]]}}`,
 	}
 	c.SetStateProfile("phone", "")
 	if got := c.windowRecency(); !reflect.DeepEqual(got, map[string]int64{"@2": 7}) {

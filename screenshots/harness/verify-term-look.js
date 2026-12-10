@@ -31,7 +31,7 @@ const SAMPLE = [
   "printf '\\033[34m╭────────────────────────────╮\\033[0m\\n'",
   "printf '\\033[34m│\\033[0m \\033[32m✓\\033[0m 858 passed \\033[31m✗\\033[0m 0 failed \\033[33m●\\033[0m 2 \\033[34m│\\033[0m\\n'",
   "printf '\\033[34m╰────────────────────────────╯\\033[0m\\n'",
-  "printf '\\033[36m~/webtmux\\033[0m \\033[35mmain\\033[0m ⠋ 0O 1lI \\033[38;2;255;255;255mtruecolor white\\033[0m\\n'",
+  "printf '\\033[36m~/tmuxtogo\\033[0m \\033[35mmain\\033[0m ⠋ 0O 1lI \\033[38;2;255;255;255mtruecolor white\\033[0m\\n'",
 ].join('; ');
 
 function paintSample() {
@@ -61,7 +61,7 @@ const unitInfo = () => page.evaluate(() => {
 });
 
 const menu = (fn, arg) => page.evaluate(([f, a]) => {
-  const el = document.querySelector('webtmux-toolbar');
+  const el = document.querySelector('tmuxtogo-toolbar');
   return eval(f)(el, el.renderRoot, a);
 }, [fn.toString(), arg]);
 
@@ -154,7 +154,7 @@ async function main() {
     weights: [...rr.querySelectorAll('.mouse-menu [data-weight]')].map((b) => b.dataset.weight),
     spacing: rr.querySelector('.mouse-menu .mnum.spacing')?.textContent,
   }));
-  check('the 🖱 menu offers every theme, soft (dark) and cream (light) ticked', JSON.stringify(rows.themes) === '["soft*","webtmux","classic","powershell","light","cream*","linen","parchment"]', JSON.stringify(rows.themes));
+  check('the 🖱 menu offers every theme, soft (dark) and cream (light) ticked', JSON.stringify(rows.themes) === '["soft*","tmuxtogo","classic","powershell","light","cream*","linen","parchment"]', JSON.stringify(rows.themes));
   check('…and Regular / Light weight and a letter-spacing stepper', rows.weights.join() === 'regular,light' && rows.spacing === '0', JSON.stringify(rows));
 
   check('picking Always light', await clickRow('.mouse-menu [data-appearance="light"]'));
@@ -163,7 +163,7 @@ async function main() {
   check('light reaches xterm, with a contrast floor for fixed colours', u.bg === '#f9f9f7' && u.contrast === 4.5, `${u.bg} ${u.contrast}`);
   check('light reaches the page colours', u.cssBg === '#f9f9f7', u.cssBg);
   // Kept in the view profile's look section (subplan 03 of the view profiles; was localStorage).
-  check('light is kept in the view profile', (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['webtmux-theme-light'] ?? null)) === 'light' && (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['webtmux-appearance'] ?? null)) === 'light');
+  check('light is kept in the view profile', (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['tmuxtogo-theme-light'] ?? null)) === 'light' && (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['tmuxtogo-appearance'] ?? null)) === 'light');
   await menu((el) => { el.mouseMenuOpen = false; });
   await shot('light');
 
@@ -172,9 +172,9 @@ async function main() {
   check('light survives a reload', u.bg === '#f9f9f7' && u.cssBg === '#f9f9f7', `${u.bg} ${u.cssBg}`);
 
   check('picking Always dark', await clickRow('.mouse-menu [data-appearance="dark"]'));
-  check('picking the WebTmux theme', await clickRow('.mouse-menu [data-theme="webtmux"]'));
+  check('picking the TmuxToGo theme', await clickRow('.mouse-menu [data-theme="tmuxtogo"]'));
   u = await unitInfo();
-  check('webtmux is the old black', u.bg === '#000000' && u.fg === '#eaeaea' && u.contrast === 1, `${u.bg} ${u.fg}`);
+  check('tmuxtogo is the old black', u.bg === '#000000' && u.fg === '#eaeaea' && u.contrast === 1, `${u.bg} ${u.fg}`);
   check('picking the Classic theme', await clickRow('.mouse-menu [data-theme="classic"]'));
   u = await unitInfo();
   await shot('classic');
@@ -183,17 +183,17 @@ async function main() {
   // toolbar follows it with its own navy bar.
   check('picking the PowerShell theme', await clickRow('.mouse-menu [data-theme="powershell"]'));
   await page.waitForFunction(() => document.documentElement.dataset.termTheme === 'powershell'
-    && getComputedStyle(document.querySelector('webtmux-toolbar')).backgroundColor === 'rgb(10, 49, 101)', null, { timeout: 5000 }).catch(() => {});
+    && getComputedStyle(document.querySelector('tmuxtogo-toolbar')).backgroundColor === 'rgb(10, 49, 101)', null, { timeout: 5000 }).catch(() => {});
   u = await unitInfo();
-  const psBar = await page.evaluate(() => getComputedStyle(document.querySelector('webtmux-toolbar')).backgroundColor);
+  const psBar = await page.evaluate(() => getComputedStyle(document.querySelector('tmuxtogo-toolbar')).backgroundColor);
   await shot('powershell');
   check('powershell is light text on navy, in xterm and the page colours', u.bg === '#012456' && u.fg === '#eeedf0' && u.contrast === 1 && u.cssBg === '#012456', `${u.bg} ${u.fg} ${u.cssBg}`);
   check('…and the toolbar draws its navy bar (#0a3165)', psBar === 'rgb(10, 49, 101)', psBar);
-  check('powershell is kept as the dark theme', (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['webtmux-theme-dark'] ?? null)) === 'powershell');
+  check('powershell is kept as the dark theme', (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['tmuxtogo-theme-dark'] ?? null)) === 'powershell');
   await clickRow('.mouse-menu [data-theme="soft"]');
   await clickRow('.mouse-menu [data-appearance="system"]');
   u = await unitInfo();
-  check('back to soft and Follow OS forgets the keys', u.bg === '#1f1e1d' && (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['webtmux-theme-dark'] ?? null)) === null && (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['webtmux-appearance'] ?? null)) === null);
+  check('back to soft and Follow OS forgets the keys', u.bg === '#1f1e1d' && (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['tmuxtogo-theme-dark'] ?? null)) === null && (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['tmuxtogo-appearance'] ?? null)) === null);
 
   const before = u;
   await clickRow('.mouse-menu [data-weight="light"]');

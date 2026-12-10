@@ -61,10 +61,10 @@ const FULL = { ...BASE, panelFull: true };
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
   // Every resize frame any terminal sends, and every input frame.
   window.__resizes = 0;
   window.__inputs = 0;
@@ -89,8 +89,8 @@ async function until(fn, pred, ms = 4000) {
   return v;
 }
 const stateUntil = (page, pred, ms) => until(() => lastState(page), (s) => !!s && pred(s), ms);
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
-const setProfile = (page, p) => page.evaluate((p) => window.webtmuxHost?.setProfile(p), p);
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
+const setProfile = (page, p) => page.evaluate((p) => window.tmuxToGoHost?.setProfile(p), p);
 const near = (a, b) => !!a && !!b && ['x', 'y', 'width', 'height'].every((k) => Math.abs(a[k] - b[k]) <= 1);
 const full = (vp) => ({ x: 0, y: 0, width: vp.width, height: vp.height });
 
@@ -124,7 +124,7 @@ const helpers = () => {
       const cs = getComputedStyle(sb);
       const rows = [...sr.querySelectorAll('.window-tab[data-win]')].map((b) => ({ id: b.dataset.win, ...R(b.getBoundingClientRect()) }));
       return {
-        open: !sb.collapsed, full: sb.classList.contains('wt-full'), box: R(r), bg: cs.backgroundColor,
+        open: !sb.collapsed, full: sb.classList.contains('ttg-full'), box: R(r), bg: cs.backgroundColor,
         close: close ? R(close.getBoundingClientRect()) : null,
         rows,
         topLeftIsIt: inHost(sb, deepTop(20, 20)),
@@ -142,7 +142,7 @@ const helpers = () => {
       return {
         edge: bar.getAttribute('edge'), on: bar.classList.contains('on'), box: R(r), bg: getComputedStyle(bar).backgroundColor,
         close: close ? R(close.getBoundingClientRect()) : null, tiles, count: pip.count, fullOpen: pip.fullOpen,
-        reserved: ['top', 'right', 'bottom', 'left'].map((s) => root.getPropertyValue(`--wt-preview-${s}`).trim()).join(' '),
+        reserved: ['top', 'right', 'bottom', 'left'].map((s) => root.getPropertyValue(`--ttg-preview-${s}`).trim()).join(' '),
         centreIsIt: inHost(pip, deepTop(Math.round(innerWidth / 2), Math.round(innerHeight / 2))),
       };
     },
@@ -168,11 +168,11 @@ async function newPage(browser, vp, profile, errors) {
     await route.fulfill({ response: res, body });
   });
   if (process.env.BREAK === 'shift') {
-    await swap('**/js/components/sidebar.js', [['left: var(--wt-full-l, 0px);', 'left: calc(var(--wt-full-l, 0px) - 24px);']]);
-    await swap('**/js/components/pip-overlay.js', [['left: var(--wt-full-l, 0px); top', 'left: calc(var(--wt-full-l, 0px) - 24px); top']]);
+    await swap('**/js/components/sidebar.js', [['left: var(--ttg-full-l, 0px);', 'left: calc(var(--ttg-full-l, 0px) - 24px);']]);
+    await swap('**/js/components/pip-overlay.js', [['left: var(--ttg-full-l, 0px); top', 'left: calc(var(--ttg-full-l, 0px) - 24px); top']]);
   }
   if (process.env.BREAK === 'fixed') {
-    await swap('**/js/components/sidebar.js', [['      position: absolute;\n      left: var(--wt-full-l, 0px);', '      position: fixed;\n      left: var(--wt-full-l, 0px);']]);
+    await swap('**/js/components/sidebar.js', [['      position: absolute;\n      left: var(--ttg-full-l, 0px);', '      position: fixed;\n      left: var(--ttg-full-l, 0px);']]);
     await swap('**/js/components/pip-overlay.js', [["    .bar[edge='full'] {\n      position: absolute;", "    .bar[edge='full'] {\n      position: fixed;"]]);
   }
   await ctx.addInitScript(fakeHost, profile);
@@ -550,7 +550,7 @@ async function partG(browser, errors) {
     await sleep(500);
     const label = `G ${sh.label}`;
     // Windows: at once (same task), next frame, 500 ms — no tap.
-    const at0 = await page.evaluate(() => { window.webtmuxHost.command('toggleSidebar'); return true; });
+    const at0 = await page.evaluate(() => { window.tmuxToGoHost.command('toggleSidebar'); return true; });
     const g0 = await placed(page, 'sidebar', sh.camera);
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const g1 = await placed(page, 'sidebar', sh.camera);
@@ -570,7 +570,7 @@ async function partG(browser, errors) {
     // itself meets the change. On its box without a tap, at once and after.
     await cmd(page, 'toggleSidebar');
     await sleep(300);
-    await page.evaluate(() => window.webtmuxHost.command('toggleSidebar'));
+    await page.evaluate(() => window.tmuxToGoHost.command('toggleSidebar'));
     await page.setViewportSize({ width: sh.vp.width - 40, height: sh.vp.height });
     await sleep(60);
     await page.setViewportSize(sh.vp);

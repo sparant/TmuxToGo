@@ -18,7 +18,7 @@ function check(name, ok, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`);
 }
 const tb = (fn, arg) => page.evaluate(([f, a]) => {
-  const el = document.querySelector('webtmux-toolbar');
+  const el = document.querySelector('tmuxtogo-toolbar');
   return eval(f)(el, el.renderRoot, a);
 }, [fn.toString(), arg]);
 
@@ -105,11 +105,11 @@ async function main() {
 
   if (process.env.SHOTS) {
     require('fs').mkdirSync('/src/screenshots/verify', { recursive: true });
-    const bar = await page.locator('webtmux-toolbar').boundingBox();
+    const bar = await page.locator('tmuxtogo-toolbar').boundingBox();
     await page.screenshot({ path: '/src/screenshots/verify/toolbar-folded.png', clip: bar });
     await tb((el) => { el.toolsOpen = true; });
     await sleep(400);
-    await page.screenshot({ path: '/src/screenshots/verify/toolbar-unfolded.png', clip: await page.locator('webtmux-toolbar').boundingBox() });
+    await page.screenshot({ path: '/src/screenshots/verify/toolbar-unfolded.png', clip: await page.locator('tmuxtogo-toolbar').boundingBox() });
   }
 
   await page.evaluate(() => { const m = window.splitManager; for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id); });

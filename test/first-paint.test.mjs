@@ -58,8 +58,8 @@ test('the first-paint block comes before anything that loads from the network', 
   for (const m of head.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/g)) assert.match(m[0], /media="print"/, m[0]);
   // The loader is the first thing in <body>, and its kick-off right after it.
   const body = html.slice(html.indexOf('<body'));
-  assert.ok(body.indexOf('id="wt-loader"') < body.indexOf('id="app"'));
-  assert.ok(body.indexOf('__wtLoader.shown()') < body.indexOf('id="app"'));
+  assert.ok(body.indexOf('id="ttg-loader"') < body.indexOf('id="app"'));
+  assert.ok(body.indexOf('__ttgLoader.shown()') < body.indexOf('id="app"'));
 });
 
 test('no backtick or regex literal in the inline script (html/template parses it)', () => {
@@ -67,12 +67,12 @@ test('no backtick or regex literal in the inline script (html/template parses it
   assert.ok(!s.includes('`'));
 });
 
-// A stub page: documentElement.style, a #wt-loader with its three lines, storage,
+// A stub page: documentElement.style, a #ttg-loader with its three lines, storage,
 // performance, timers that only run when asked, and a host handler that records.
 function page({ stored, local = {}, systemDark = true, hostAppearance, storageThrows = false, host = false, at = 300 } = {}) {
   const props = {};
   const classes = new Set();
-  const nodes = { 'wt-loader-main': { textContent: '' }, 'wt-loader-phase': { textContent: '' }, 'wt-loader-error': { textContent: '' } };
+  const nodes = { 'ttg-loader-main': { textContent: '' }, 'ttg-loader-phase': { textContent: '' }, 'ttg-loader-error': { textContent: '' } };
   let removed = false;
   const loader = {
     querySelector: (sel) => nodes[sel.slice(1)] || null,
@@ -90,14 +90,14 @@ function page({ stored, local = {}, systemDark = true, hostAppearance, storageTh
     addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); },
     requestAnimationFrame: (f) => timers.push({ f, at: clock.t }),
     matchMedia: () => ({ matches: systemDark }),
-    ...(hostAppearance ? { __webtmuxHostInit: { v: 1, profile: { appearance: hostAppearance } } } : {}),
-    ...(host ? { webkit: { messageHandlers: { webtmuxHost: { postMessage: (m) => posted.push(m) } } } } : {}),
+    ...(hostAppearance ? { __tmuxToGoHostInit: { v: 1, profile: { appearance: hostAppearance } } } : {}),
+    ...(host ? { webkit: { messageHandlers: { tmuxToGoHost: { postMessage: (m) => posted.push(m) } } } } : {}),
   };
   const ctx = {
     window: win,
     document: {
       documentElement: { style: { setProperty: (k, v) => { props[k] = v; } } },
-      getElementById: (id) => (id === 'wt-loader' && !removed ? loader : null),
+      getElementById: (id) => (id === 'ttg-loader' && !removed ? loader : null),
     },
     performance: { now: () => clock.t },
     setTimeout: (f, ms) => { timers.push({ f, at: clock.t + (ms || 0) }); return timers.length; },
@@ -119,105 +119,105 @@ function page({ stored, local = {}, systemDark = true, hostAppearance, storageTh
 }
 
 test('a stored theme paints the loader and the terminal variables in its colours', () => {
-  const p = page({ local: { 'webtmux-theme-light': 'linen', 'webtmux-appearance': 'light' } });
-  assert.equal(p.props['--wt-loader-bg'], THEMES.linen.xterm.background);
-  assert.equal(p.props['--wt-loader-fg'], THEMES.linen.xterm.foreground);
+  const p = page({ local: { 'tmuxtogo-theme-light': 'linen', 'tmuxtogo-appearance': 'light' } });
+  assert.equal(p.props['--ttg-loader-bg'], THEMES.linen.xterm.background);
+  assert.equal(p.props['--ttg-loader-fg'], THEMES.linen.xterm.foreground);
   assert.equal(p.props['--term-bg'], THEMES.linen.xterm.background);
   assert.equal(p.props['--term-fg'], THEMES.linen.xterm.foreground);
-  assert.equal(p.win.__wtLoader.theme, 'linen');
+  assert.equal(p.win.__ttgLoader.theme, 'linen');
 });
 
 test('appearance picks the group: system follows the OS, a host overrides, legacy values migrate', () => {
   const bg = (n) => THEMES[n].xterm.background;
   assert.equal(page({ systemDark: false }).props['--term-bg'], bg('cream'), 'follow OS, light OS: light default');
   assert.equal(page({ systemDark: true }).props['--term-bg'], bg('soft'));
-  assert.equal(page({ systemDark: false, local: { 'webtmux-appearance': 'dark' } }).props['--term-bg'], bg('soft'));
-  assert.equal(page({ systemDark: true, local: { 'webtmux-appearance': 'light', 'webtmux-theme-light': 'parchment' } }).props['--term-bg'], bg('parchment'));
+  assert.equal(page({ systemDark: false, local: { 'tmuxtogo-appearance': 'dark' } }).props['--term-bg'], bg('soft'));
+  assert.equal(page({ systemDark: true, local: { 'tmuxtogo-appearance': 'light', 'tmuxtogo-theme-light': 'parchment' } }).props['--term-bg'], bg('parchment'));
   assert.equal(page({ systemDark: true, hostAppearance: 'light' }).props['--term-bg'], bg('cream'), 'the host wins over the OS');
-  assert.equal(page({ systemDark: false, hostAppearance: 'dark', local: { 'webtmux-theme-dark': 'classic' } }).props['--term-bg'], bg('classic'));
-  assert.equal(page({ systemDark: true, local: { 'webtmux-theme-dark': 'powershell' } }).props['--term-bg'], bg('powershell'));
-  assert.equal(page({ systemDark: false, stored: 'linen' }).win.__wtLoader.theme, 'linen', 'legacy light theme');
-  assert.equal(page({ systemDark: true, stored: 'linen' }).win.__wtLoader.theme, 'soft', 'legacy light theme, dark OS');
+  assert.equal(page({ systemDark: false, hostAppearance: 'dark', local: { 'tmuxtogo-theme-dark': 'classic' } }).props['--term-bg'], bg('classic'));
+  assert.equal(page({ systemDark: true, local: { 'tmuxtogo-theme-dark': 'powershell' } }).props['--term-bg'], bg('powershell'));
+  assert.equal(page({ systemDark: false, stored: 'linen' }).win.__ttgLoader.theme, 'linen', 'legacy light theme');
+  assert.equal(page({ systemDark: true, stored: 'linen' }).win.__ttgLoader.theme, 'soft', 'legacy light theme, dark OS');
 });
 
 test('nothing stored, an unknown name, or storage that throws: the default theme', () => {
   const def = THEMES[THEME_DEFAULT].xterm.background;
   for (const opts of [{}, { stored: 'nope' }, { stored: 'constructor' }, { storageThrows: true }]) {
     const p = page(opts);
-    assert.equal(p.props['--wt-loader-bg'], def, JSON.stringify(opts));
-    assert.equal(p.win.__wtLoader.theme, THEME_DEFAULT);
+    assert.equal(p.props['--ttg-loader-bg'], def, JSON.stringify(opts));
+    assert.equal(p.win.__ttgLoader.theme, THEME_DEFAULT);
   }
 });
 
 test('the clock ticks once a second from navigation start; the phase shows after 2 s', () => {
   const p = page({ at: 300 });
-  p.win.__wtLoader.shown();
+  p.win.__ttgLoader.shown();
   p.advance(300);
-  assert.equal(p.nodes['wt-loader-main'].textContent, 'Loading…');
-  assert.equal(p.nodes['wt-loader-phase'].textContent, '');
+  assert.equal(p.nodes['ttg-loader-main'].textContent, 'Loading…');
+  assert.equal(p.nodes['ttg-loader-phase'].textContent, '');
   p.advance(1200);
-  assert.equal(p.nodes['wt-loader-main'].textContent, 'Loading… 1 s');
+  assert.equal(p.nodes['ttg-loader-main'].textContent, 'Loading… 1 s');
   p.advance(2100);
-  assert.equal(p.nodes['wt-loader-main'].textContent, 'Loading… 2 s');
-  assert.equal(p.nodes['wt-loader-phase'].textContent, 'Loading the page code…');
-  p.win.__wtLoader.setPhase('connecting');
-  assert.equal(p.nodes['wt-loader-phase'].textContent, 'Connecting to the server…');
-  p.win.__wtLoader.setPhase('tmux');
+  assert.equal(p.nodes['ttg-loader-main'].textContent, 'Loading… 2 s');
+  assert.equal(p.nodes['ttg-loader-phase'].textContent, 'Loading the page code…');
+  p.win.__ttgLoader.setPhase('connecting');
+  assert.equal(p.nodes['ttg-loader-phase'].textContent, 'Connecting to the server…');
+  p.win.__ttgLoader.setPhase('tmux');
   p.advance(3100);
-  assert.equal(p.nodes['wt-loader-main'].textContent, 'Loading… 3 s');
-  assert.equal(p.nodes['wt-loader-phase'].textContent, 'Waiting for tmux…');
+  assert.equal(p.nodes['ttg-loader-main'].textContent, 'Loading… 3 s');
+  assert.equal(p.nodes['ttg-loader-phase'].textContent, 'Waiting for tmux…');
 });
 
 test('finish fades the loader out and removes it; later calls change nothing', () => {
   const p = page();
-  p.win.__wtLoader.shown();
-  p.win.__wtLoader.finish();
-  assert.ok(p.classes.has('wt-loader-out'));
-  assert.equal(p.win.__wtLoader.done, true);
+  p.win.__ttgLoader.shown();
+  p.win.__ttgLoader.finish();
+  assert.ok(p.classes.has('ttg-loader-out'));
+  assert.equal(p.win.__ttgLoader.done, true);
   p.advance(1000);
   assert.ok(p.removed());
-  p.win.__wtLoader.fail('late');
-  p.win.__wtLoader.setPhase('tmux');
-  assert.equal(p.win.__wtLoader.phase, 'code');
+  p.win.__ttgLoader.fail('late');
+  p.win.__ttgLoader.setPhase('tmux');
+  assert.equal(p.win.__ttgLoader.phase, 'code');
 });
 
 test('a module that fails to load is named; a lost socket steps the loader aside', () => {
   const p = page();
-  p.win.__wtLoader.shown();
-  for (const fn of p.listeners.error) fn({ target: { tagName: 'SCRIPT', type: 'module', getAttribute: () => './js/webtmux.js' } });
-  assert.match(p.nodes['wt-loader-error'].textContent, /did not load \(\.\/js\/webtmux\.js/);
-  assert.ok(!p.classes.has('wt-loader-aside'), 'nothing to show behind it: keeps covering');
+  p.win.__ttgLoader.shown();
+  for (const fn of p.listeners.error) fn({ target: { tagName: 'SCRIPT', type: 'module', getAttribute: () => './js/tmuxtogo.js' } });
+  assert.match(p.nodes['ttg-loader-error'].textContent, /did not load \(\.\/js\/tmuxtogo\.js/);
+  assert.ok(!p.classes.has('ttg-loader-aside'), 'nothing to show behind it: keeps covering');
   // A font or stylesheet that fails is not fatal.
   const q = page();
   for (const fn of q.listeners.error) fn({ target: { tagName: 'LINK', getAttribute: () => 'x.css' } });
-  assert.equal(q.nodes['wt-loader-error'].textContent, '');
+  assert.equal(q.nodes['ttg-loader-error'].textContent, '');
   // The socket: aside, so the page's own connection state shows; reopening covers again.
   const r = page();
-  r.win.__wtLoader.fail('The server closed the connection. Retrying…', true);
-  assert.ok(r.classes.has('wt-loader-aside'));
-  r.win.__wtLoader.setPhase('tmux');
-  assert.ok(!r.classes.has('wt-loader-aside'));
-  assert.equal(r.nodes['wt-loader-error'].textContent, '');
+  r.win.__ttgLoader.fail('The server closed the connection. Retrying…', true);
+  assert.ok(r.classes.has('ttg-loader-aside'));
+  r.win.__ttgLoader.setPhase('tmux');
+  assert.ok(!r.classes.has('ttg-loader-aside'));
+  assert.equal(r.nodes['ttg-loader-error'].textContent, '');
 });
 
 test('tmux slow to draw: the loader steps aside after 8 s of waiting', () => {
   const p = page({ at: 1000 });
-  p.win.__wtLoader.shown();
-  p.win.__wtLoader.setPhase('tmux');
+  p.win.__ttgLoader.shown();
+  p.win.__ttgLoader.setPhase('tmux');
   p.advance(8900);
-  assert.ok(!p.classes.has('wt-loader-aside'));
+  assert.ok(!p.classes.has('ttg-loader-aside'));
   p.advance(9100);
-  assert.ok(p.classes.has('wt-loader-aside'));
+  assert.ok(p.classes.has('ttg-loader-aside'));
 });
 
 test('a native host is told once the loader is on screen, with the colours; a browser posts nothing', () => {
   const p = page({ stored: 'classic', host: true, at: 120 });
-  p.win.__wtLoader.shown();
+  p.win.__ttgLoader.shown();
   assert.equal(p.posted.length, 0, 'not before the frame');
   p.advance(140);
-  assert.deepEqual(JSON.parse(JSON.stringify(p.posted)), [{ type: 'loading', t: 140, theme: 'webtmux', background: '#000000', foreground: '#eaeaea' }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(p.posted)), [{ type: 'loading', t: 140, theme: 'tmuxtogo', background: '#000000', foreground: '#eaeaea' }]);
   const b = page({});
-  b.win.__wtLoader.shown();
+  b.win.__ttgLoader.shown();
   b.advance(500);
   assert.equal(b.posted.length, 0);
 });

@@ -17,8 +17,8 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"webtmux/pkg/tmux"
-	"webtmux/webtty"
+	"tmuxtogo/pkg/tmux"
+	"tmuxtogo/webtty"
 )
 
 // windowIDPattern is a tmux window id, the only window a client may name.
@@ -207,19 +207,19 @@ func (server *Server) processWSConn(ctx context.Context, conn *websocket.Conn, h
 		}
 		// Inject the chosen name into the pty as an env var (via the header ->
 		// HTTP_* env channel localcommand already implements). attach-web.sh
-		// reads HTTP_WEBTMUX_SESSION to join/create the matching grouped session.
+		// reads HTTP_TMUXTOGO_SESSION to join/create the matching grouped session.
 		// Only inject for a non-primary (grouped) region; the primary keeps the
 		// shared attach so it stays in sync with the ssh console.
 		if sessionName != server.tmuxSession {
 			if headers == nil {
 				headers = map[string][]string{}
 			}
-			headers["Webtmux-Session"] = []string{sessionName}
+			headers["TmuxToGo-Session"] = []string{sessionName}
 			// …and, for a new split, the window it starts on (attach-web.sh).
 			if w := sanitizeStartWindow(init.Window); w != "" {
-				headers["Webtmux-Window"] = []string{w}
+				headers["TmuxToGo-Window"] = []string{w}
 				if g := sanitizeGroupSession(init.WindowSession); g != "" {
-					headers["Webtmux-Window-Session"] = []string{g}
+					headers["TmuxToGo-Window-Session"] = []string{g}
 					groupSession = g
 				}
 			}
@@ -314,7 +314,7 @@ func (server *Server) processWSConn(ctx context.Context, conn *websocket.Conn, h
 			log.Printf("Warning: failed to start tmux controller for %q: %v", sessionName, err)
 		} else {
 			defer ctrl.Stop()
-			// Hide tmux's own status line, unless the user has told webtmux they
+			// Hide tmux's own status line, unless the user has told tmuxtogo they
 			// want it (see pkg/tmux/settings.go). Gated on -w for the same reason
 			// every other mutation is: a read-only server watches, it does not
 			// rearrange the tmux server it is watching.
@@ -348,7 +348,7 @@ func (server *Server) processWSConn(ctx context.Context, conn *websocket.Conn, h
 
 // handleTmuxEvents keeps this connection's layout current and sends its client
 // what changed. Refreshes follow tmux's own control-mode notifications, with a
-// slow safety refresh (pkg/tmux/events.go); WEBTMUX_LAYOUT_EVENTS=0 restores the
+// slow safety refresh (pkg/tmux/events.go); TMUXTOGO_LAYOUT_EVENTS=0 restores the
 // fixed 500 ms poll, which is also what runs while no control client can attach.
 func (server *Server) handleTmuxEvents(ctx context.Context, tty *webtty.WebTTY, ctrl *tmux.Controller) {
 	if ctrl == nil {
@@ -365,7 +365,7 @@ func (server *Server) handleTmuxEvents(ctx context.Context, tty *webtty.WebTTY, 
 			log.Printf("Failed to send tmux view: %v", err)
 		}
 	})
-	if os.Getenv("WEBTMUX_LAYOUT_EVENTS") == "0" {
+	if os.Getenv("TMUXTOGO_LAYOUT_EVENTS") == "0" {
 		w.DisableEvents()
 	}
 	w.Run(ctx)
@@ -454,7 +454,7 @@ func (server *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/javascript")
 	// no-store so a rebuild's new build id is never served from cache.
 	w.Header().Set("Cache-Control", "no-store")
-	// webtmux_webgl seeds the renderer preference for a client that has never
+	// tmuxtogo_webgl seeds the renderer preference for a client that has never
 	// expressed one. It is a default, not an override: a stored preference in
 	// the shared tmux UI state wins. Before this the --enable-webgl flag was
 	// read by nothing, so it advertised a setting it could not deliver.
@@ -465,18 +465,18 @@ func (server *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	lines := []string{
 		"var gotty_term = 'xterm';",
 		"var gotty_ws_query_args = '" + server.options.WSQueryArgs + "';",
-		"var webtmux_build = '" + BuildCommit + "';",
-		"var webtmux_built = '" + BuildTime + "';",
-		"var webtmux_webgl = " + webgl + ";",
-		// webtmux_instance names THIS webtmux server among the several that can front
-		// one tmux server (webtmux-launch runs one per port). The shared @wt_state blob
+		"var tmuxtogo_build = '" + BuildCommit + "';",
+		"var tmuxtogo_built = '" + BuildTime + "';",
+		"var tmuxtogo_webgl = " + webgl + ";",
+		// tmuxtogo_instance names THIS tmuxtogo server among the several that can front
+		// one tmux server (tmuxtogo-launch runs one per port). The shared @ttg_state blob
 		// keys per-instance UI settings by it — today the preview bar's thickness.
-		"var webtmux_instance = '" + instanceID(server.options.Port) + "';",
-		// webtmux_launch_token is the launcher socket's sign-in (webtmux-launch's
+		"var tmuxtogo_instance = '" + instanceID(server.options.Port) + "';",
+		// tmuxtogo_launch_token is the launcher socket's sign-in (tmuxtogo-launch's
 		// <prefix>__launch, README § Launcher socket), derived from the launch key;
 		// '' without --launcher-auth. config.js is behind the session cookie then,
 		// so only a signed-in page reads it. base64url: nothing to escape.
-		"var webtmux_launch_token = '" + server.launchToken() + "';",
+		"var tmuxtogo_launch_token = '" + server.launchToken() + "';",
 	}
 
 	w.Write([]byte(strings.Join(lines, "\n")))
@@ -490,7 +490,7 @@ func (server *Server) launchToken() string {
 	return server.options.LaunchKey.PageSocketToken()
 }
 
-// instanceID is the per-instance key served as webtmux_instance: the listen port,
+// instanceID is the per-instance key served as tmuxtogo_instance: the listen port,
 // reduced to digits so it can never break out of the JS string it is written into.
 // The port, not the base path, because --random-url makes the path change on every
 // launch and the setting it keys should survive a restart.

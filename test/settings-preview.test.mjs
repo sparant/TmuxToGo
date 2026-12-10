@@ -31,11 +31,11 @@ function fakePip(store, win) {
       this.calls.push(['setBarThick', px]);
       const pip = store.section('pip');
       const edge = pip.previewEdge || 'bottom';
-      store.patchSection('pip', { barSize: withBarThick(pip, win.webtmux_instance, edge, px) });
+      store.patchSection('pip', { barSize: withBarThick(pip, win.tmuxtogo_instance, edge, px) });
     },
   };
 }
-const make = ({ store = {}, pip = true, win = { innerWidth: 1400, innerHeight: 860, webtmux_instance: '8090' } } = {}) => {
+const make = ({ store = {}, pip = true, win = { innerWidth: 1400, innerHeight: 860, tmuxtogo_instance: '8090' } } = {}) => {
   const stateStore = fakeStore(store);
   const p = pip ? fakePip(stateStore, win) : null;
   const group = { ...previewGroup, entries: () => previewGroup.entries({ win }) };
@@ -86,7 +86,7 @@ test('the writers use the preview\'s own setters, which write the shared pip sec
   assert.deepEqual(pip.calls, [['setEdge', 'right'], ['setHidden', true], ['setBarThick', 260]]);
   assert.equal(stateStore.section('pip').previewEdge, 'right');
   assert.equal(stateStore.section('pip').hidden, true);
-  assert.equal(barThickFor(stateStore.section('pip'), win.webtmux_instance, 'right'), 260);
+  assert.equal(barThickFor(stateStore.section('pip'), win.tmuxtogo_instance, 'right'), 260);
   assert.equal(stateStore.section('pip').corner, 'bl');
   const n = stateStore.writes.length;
   assert.equal(s.set('preview.corner', 'bl'), true);

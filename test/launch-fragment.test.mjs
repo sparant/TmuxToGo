@@ -13,15 +13,15 @@ function fakeWin({ hash = '', token = '', readOnly = false, path = '/s3cret/', s
     replaced,
     sessionStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
   };
-  if (readOnly) Object.defineProperty(win, 'webtmux_launch_token', { get: () => token, set() {}, enumerable: true });
-  else win.webtmux_launch_token = token;
+  if (readOnly) Object.defineProperty(win, 'tmuxtogo_launch_token', { get: () => token, set() {}, enumerable: true });
+  else win.tmuxtogo_launch_token = token;
   return win;
 }
 
 test('the fragment token fills the empty launch token and leaves the address bar', () => {
   const w = fakeWin({ hash: `#wlt=${TOKEN}` });
   assert.equal(readLaunchFragment(w), true);
-  assert.equal(w.webtmux_launch_token, TOKEN);
+  assert.equal(w.tmuxtogo_launch_token, TOKEN);
   assert.deepEqual(w.replaced, ['/s3cret/']);
 });
 
@@ -31,24 +31,24 @@ test('other fragment parts and the query stay', () => {
   assert.deepEqual(w.replaced, ['/s3cret/?q=1#a=1&b=2']);
 });
 
-test('an existing token is kept (a launched webtmux or the app), the fragment is still removed', () => {
+test('an existing token is kept (a launched tmuxtogo or the app), the fragment is still removed', () => {
   const w = fakeWin({ hash: `#wlt=${TOKEN}`, token: 'mine' });
   assert.equal(readLaunchFragment(w), false);
-  assert.equal(w.webtmux_launch_token, 'mine');
+  assert.equal(w.tmuxtogo_launch_token, 'mine');
   assert.deepEqual(w.replaced, ['/s3cret/']);
 });
 
 test('a read-only token (the app) is not taken over', () => {
   const w = fakeWin({ hash: `#wlt=${TOKEN}`, token: 'apps', readOnly: true });
   assert.equal(readLaunchFragment(w), false);
-  assert.equal(w.webtmux_launch_token, 'apps');
+  assert.equal(w.tmuxtogo_launch_token, 'apps');
 });
 
 test('no fragment, or a malformed or short token: nothing changes', () => {
   for (const hash of ['', '#', '#other=1', '#wlt=short', `#wlt=${TOKEN}!`]) {
     const w = fakeWin({ hash });
     assert.equal(readLaunchFragment(w), false, hash);
-    assert.equal(w.webtmux_launch_token, '');
+    assert.equal(w.tmuxtogo_launch_token, '');
     assert.deepEqual(w.replaced, [], hash);
   }
 });
@@ -63,7 +63,7 @@ test('a reload without the fragment uses the stored token', () => {
   const store = { [STORE_KEY]: TOKEN };
   const w = fakeWin({ hash: '', store });
   assert.equal(readLaunchFragment(w), true);
-  assert.equal(w.webtmux_launch_token, TOKEN);
+  assert.equal(w.tmuxtogo_launch_token, TOKEN);
   assert.deepEqual(w.replaced, []);
 });
 
@@ -72,7 +72,7 @@ test('a new fragment replaces the stored token', () => {
   const store = { [STORE_KEY]: TOKEN };
   const w = fakeWin({ hash: `#wlt=${NEW}`, store });
   readLaunchFragment(w);
-  assert.equal(w.webtmux_launch_token, NEW);
+  assert.equal(w.tmuxtogo_launch_token, NEW);
   assert.equal(store[STORE_KEY], NEW);
 });
 
@@ -80,7 +80,7 @@ test('a non-empty token is never overwritten by the stored one, and nothing is s
   const store = { [STORE_KEY]: TOKEN };
   const w = fakeWin({ hash: '', token: 'mine', store });
   assert.equal(readLaunchFragment(w), false);
-  assert.equal(w.webtmux_launch_token, 'mine');
+  assert.equal(w.tmuxtogo_launch_token, 'mine');
   const s2 = {};
   readLaunchFragment(fakeWin({ hash: `#wlt=${TOKEN}`, token: 'mine', store: s2 }));
   assert.deepEqual(s2, {});
@@ -109,9 +109,9 @@ test('the Chrome app (no fragment, nothing stored) gets the token from the launc
   const w = fakeWin({});
   const calls = withXhr(w);
   assert.equal(readLaunchFragment(w), true);
-  assert.equal(w.webtmux_launch_token, TOKEN);
+  assert.equal(w.tmuxtogo_launch_token, TOKEN);
   assert.deepEqual(calls[0], { m: 'GET', u: '/_launcher/handoff', async: false });
-  assert.deepEqual(calls[1], { k: 'X-Webtmux-Handoff', v: '1' });
+  assert.deepEqual(calls[1], { k: 'X-TmuxToGo-Handoff', v: '1' });
   assert.equal(storedLaunchToken(w), TOKEN);
 });
 
@@ -120,7 +120,7 @@ test('the launcher handoff beats a stored token from an earlier launch', () => {
   const w = fakeWin({ store: { [STORE_KEY]: TOKEN } });
   withXhr(w, { body: JSON.stringify({ token: NEW }) });
   readLaunchFragment(w);
-  assert.equal(w.webtmux_launch_token, NEW);
+  assert.equal(w.tmuxtogo_launch_token, NEW);
 });
 
 test('no handoff on a non-loopback address, with an injected token, or on a refusal', () => {
@@ -129,7 +129,7 @@ test('no handoff on a non-loopback address, with an injected token, or on a refu
   const has = fakeWin({ token: 'x' }); const c2 = withXhr(has);
   readLaunchFragment(has); assert.deepEqual(c2, []);
   const no = fakeWin({}); withXhr(no, { status: 403, body: 'refused' });
-  assert.equal(readLaunchFragment(no), false); assert.equal(no.webtmux_launch_token, '');
+  assert.equal(readLaunchFragment(no), false); assert.equal(no.tmuxtogo_launch_token, '');
   const bad = fakeWin({}); withXhr(bad, { body: JSON.stringify({ token: 'short' }) });
   assert.equal(readLaunchFragment(bad), false);
 });

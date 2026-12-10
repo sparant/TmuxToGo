@@ -6,13 +6,13 @@ package launch
 const (
 	// StateProbing: asking the target what it has. Detail: the target.
 	StateProbing = "probing"
-	// StateDeploying: installing webtmux on the target (fetching it or
+	// StateDeploying: installing tmuxtogo on the target (fetching it or
 	// pushing it, whichever applies). Detail: where it comes from.
 	StateDeploying = "deploying"
 	// StateStarting: the supervisor starts — the connection and, unless an
-	// already-running webtmux was adopted, webtmux with it. Detail: the URL.
+	// already-running tmuxtogo was adopted, tmuxtogo with it. Detail: the URL.
 	StateStarting = "starting"
-	// StateReady: webtmux answers through the connection, the first time or
+	// StateReady: tmuxtogo answers through the connection, the first time or
 	// again after a reconnect. Detail: the URL.
 	StateReady = "ready"
 	// StateEnded: the connection ended or stopped answering. Detail: why.

@@ -2,7 +2,7 @@
 //
 // When a tmux window closes, its preview — a tile in the docked bar or a corner PiP
 // box — is removed, not left behind dimmed and tagged "window closed". The shared
-// @wt_state blob drops it too, so a reload (or another browser) doesn't bring it back.
+// @ttg_state blob drops it too, so a reload (or another browser) doesn't bring it back.
 // Windows that are still open stay put.
 //
 // Run exactly like run.sh does, with DRIVER=verify-pip-drop-closed.js.

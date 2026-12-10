@@ -1,7 +1,7 @@
 // Verification driver: the panel region (resources/js/panel-region.js, panel-host.js),
 // driven through the host bridge the way the iPhone app drives it.
 //
-// A fake native host (window.webkit.messageHandlers.webtmuxHost, recording every
+// A fake native host (window.webkit.messageHandlers.tmuxToGoHost, recording every
 // message) gives the page an open-foldable profile: a panel region and a hinge. Two
 // poses, both with touch:
 //
@@ -51,7 +51,7 @@
 // BREAK=toolbarplace serves panel-host.js with the field ignored: part 4 must fail.
 //
 // Part 5 — the windows sidebar in a wide region lists each session's windows in two
-// columns (sidebar.js, a two-track grid under :host(.wt-panel-region)), with 13
+// columns (sidebar.js, a two-track grid under :host(.ttg-panel-region)), with 13
 // and more windows over the sessions in the "all" view: in the app's propped geometry (669×951,
 // region 0,496 585×421, toolbar in the region) two columns, across then down (DOM order
 // = left, right, next row), no row wider than the list and no
@@ -65,7 +65,7 @@
 // preview → sidebar → expose → preview (the preview drawn in the region though
 // hidden), and the region goes: the preview is hidden and not drawn again, the
 // sidebar and Exposé closed, the shared store's pip/sidebar/expose sections in tmux
-// (@wt_state, what every other browser reads) and in the page, and this tab's
+// (@ttg_state, what every other browser reads) and in the page, and this tab's
 // sessionStorage, are what they were before the region came. BREAK=leak serves
 // panel-host.js un-hiding the preview for the region (the old behaviour): part 6
 // must fail.
@@ -75,7 +75,7 @@
 // edge and is what is drawn there, its content kept 34 px above it; the page's edges
 // are the terminal's colour, not the toolbar's; in the region the sidebar draws only
 // session|all (no float|mount, pin|auto), and out of it all three again. BREAK=bottompad
-// (no --wt-panel-pad-bottom) and BREAK=switches (the switches drawn in the region) must
+// (no --ttg-panel-pad-bottom) and BREAK=switches (the switches drawn in the region) must
 // each fail part 7.
 //
 // Part 8 — the session|all switch rides the first heading's line in the region (wide 585 px
@@ -145,10 +145,10 @@ const profileOf = (pose, extra = {}) => ({
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push({ at: performance.now(), m: JSON.parse(JSON.stringify(m)) }),
   } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 const msgs = (page) => page.evaluate(() => window.__hostMsgs || []);
@@ -167,8 +167,8 @@ async function stateUntil(page, pred, ms = 4000) {
   }
   return s;
 }
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
-const setProfile = (page, p) => page.evaluate((p) => window.webtmuxHost?.setProfile(p), p);
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
+const setProfile = (page, p) => page.evaluate((p) => window.tmuxToGoHost?.setProfile(p), p);
 
 const R = (r) => ({ x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) });
 const overlaps = (a, b) => !!a && !!b && a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5
@@ -184,7 +184,7 @@ const terms = (page) => page.evaluate(() => {
     if (r.width > 0 && r.height > 0) boxes.push({ cls: el.className.split(' ')[0], ...R(r) });
   }
   const t = window.splitManager.focusedUnit.terminal;
-  const host = document.getElementById('wt-panel-host');
+  const host = document.getElementById('ttg-panel-host');
   const hr = host ? host.getBoundingClientRect() : null;
   return {
     boxes,
@@ -196,7 +196,7 @@ const terms = (page) => page.evaluate(() => {
   };
 });
 
-// The tmux client webtmux attached, by its size: is there one exactly rows×cols?
+// The tmux client tmuxtogo attached, by its size: is there one exactly rows×cols?
 function tmuxHasClient(cols, rows) {
   try {
     const out = tmux('list-clients', '-F', '#{client_width}x#{client_height}');
@@ -221,7 +221,7 @@ async function newPage(browser, opts, profile, errors) {
       let body = await res.text();
       // The region's chrome distances are not written: only the host's insets.
       body = body.replace('for (const [k, v] of Object.entries(layoutVars(layout))) root.style.setProperty(k, v);',
-        "for (const [k, v] of Object.entries(layoutVars(layout))) if (!k.startsWith('--wt-host-inset-')) root.style.setProperty(k, v);");
+        "for (const [k, v] of Object.entries(layoutVars(layout))) if (!k.startsWith('--ttg-host-inset-')) root.style.setProperty(k, v);");
       await route.fulfill({ response: res, body });
     });
   }
@@ -244,7 +244,7 @@ async function newPage(browser, opts, profile, errors) {
   if (process.env.BREAK === 'bottompad') {
     await ctx.route('**/js/panel-region.js', async (route) => {
       const res = await route.fetch();
-      const body = (await res.text()).replace("vars['--wt-panel-pad-bottom'] = px(layout.padBottom || 0);", "vars['--wt-panel-pad-bottom'] = '0px';");
+      const body = (await res.text()).replace("vars['--ttg-panel-pad-bottom'] = px(layout.padBottom || 0);", "vars['--ttg-panel-pad-bottom'] = '0px';");
       await route.fulfill({ response: res, body });
     });
   }
@@ -273,7 +273,7 @@ async function newPage(browser, opts, profile, errors) {
   if (process.env.BREAK === 'fullrow') {
     await ctx.route('**/js/components/sidebar.js', async (route) => {
       const res = await route.fetch();
-      const body = (await res.text()).split(':host(.wt-panel-region) .mode-row').join(':host(.nowhere) .mode-row');
+      const body = (await res.text()).split(':host(.ttg-panel-region) .mode-row').join(':host(.nowhere) .mode-row');
       await route.fulfill({ response: res, body });
     });
   }
@@ -372,7 +372,7 @@ const panels = (page) => page.evaluate(() => {
   const ae = document.activeElement;
   return {
     sidebar: on(sb) ? R(sb.getBoundingClientRect()) : null,
-    sidebarRegion: sb.classList.contains('wt-panel-region'),
+    sidebarRegion: sb.classList.contains('ttg-panel-region'),
     bar: on(bar) && bar.classList.contains('on') ? { ...R(bar.getBoundingClientRect()), edge: bar.getAttribute('edge') } : null,
     barTiles: [...m.pip.shadowRoot.querySelectorAll('.bar .ptile')].map((t) => R(t.getBoundingClientRect())),
     barEmpty: !!m.pip.shadowRoot.querySelector('.bar .empty'),
@@ -632,7 +632,7 @@ async function part3(browser, errors) {
       }
     }
     return {
-      tb: R(document.querySelector('webtmux-toolbar').getBoundingClientRect()),
+      tb: R(document.querySelector('tmuxtogo-toolbar').getBoundingClientRect()),
       cells: { x: scr.left, y: scr.top, width: t.cols * cell.width, height: t.rows * cell.height },
       hits,
       sidebar: R(window.splitManager.sidebar.getBoundingClientRect()),
@@ -687,7 +687,7 @@ async function part4(browser, label, pose, errors) {
   const rest = { x: R0.x, y: R0.y + T, width: R0.width, height: R0.height - T };
   const look = () => page.evaluate(() => {
     const R = (r) => ({ x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) });
-    const tbEl = document.querySelector('webtmux-toolbar');
+    const tbEl = document.querySelector('tmuxtogo-toolbar');
     const tb = R(tbEl.getBoundingClientRect());
     const cx = tb.x + tb.width / 2, cy = tb.y + tb.height / 2;
     const hit = document.elementFromPoint(cx, cy);
@@ -860,7 +860,7 @@ async function part6(browser, errors) {
   const { ctx, page } = await newPage(browser, opts, profileOf(pose, { panelRegion: null, hinge: null }), errors);
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await sleep(3500);
-  const wtState = () => {
+  const ttgState = () => {
     try { return JSON.parse(tmux('show-options', '-gqv', stateOption({ hosted: true })).trim() || '{}'); } catch { return {}; }
   };
   const pick = (o) => JSON.stringify({ pip: o?.pip ?? null, sidebar: o?.sidebar ?? null, expose: o?.expose ?? null });
@@ -889,7 +889,7 @@ async function part6(browser, errors) {
   await page.evaluate(() => window.splitManager.pip.setHidden(true));
   await sleep(1500);   // the store's debounced write reaches tmux
   const before = await pageState();
-  const tmuxBefore = pick(wtState());
+  const tmuxBefore = pick(ttgState());
   check(`${label}: before: the preview holds a window and is hidden, sidebar and Exposé closed`,
     before.hidden === true && before.mode === 'off' && !before.sidebarOpen && !before.exposeOpen
     && (await page.evaluate(() => window.splitManager.pip._wins.length)) >= 1, JSON.stringify(before));
@@ -902,12 +902,12 @@ async function part6(browser, errors) {
     })(), JSON.stringify(await pageState()));
   for (const p of ['sidebar', 'expose', 'preview']) { await cmd(page, 'showPanel', p); await sleep(500); }
   await sleep(1200);
-  const during = pick(wtState());
+  const during = pick(ttgState());
   check(`${label}: while the region shows panels the shared store in tmux is untouched`, during === tmuxBefore, `${during} vs ${tmuxBefore}`);
   await setProfile(page, profileOf(pose, { panelRegion: null, hinge: null }));
   await sleep(1500);
   const after = await pageState();
-  const tmuxAfter = pick(wtState());
+  const tmuxAfter = pick(ttgState());
   check(`${label}: the region gone: the preview hidden and not drawn, sidebar and Exposé closed`,
     after.hidden === true && after.mode === 'off' && after.placement === 'normal' && !after.sidebarOpen && !after.exposeOpen, JSON.stringify(after));
   check(`${label}: …the page's store sections and this tab's sessionStorage unchanged`, after.store === before.store && after.session === before.session,
@@ -940,7 +940,7 @@ async function part7(browser, errors) {
     return {
       sb: { y: Math.round(r.top), bottom: Math.round(r.bottom), collapsed: sb.collapsed },
       hitSidebar: hit === sb,
-      pad: rs.getPropertyValue('--wt-panel-pad-bottom').trim(),
+      pad: rs.getPropertyValue('--ttg-panel-pad-bottom').trim(),
       shadow: cs.boxShadow,
       switches: [...sb.renderRoot.querySelectorAll('.mode-toggles .mode-btn')].filter((b) => /float/.test(b.textContent)).length,
       bodyBg: getComputedStyle(document.body).backgroundColor,
@@ -949,7 +949,7 @@ async function part7(browser, errors) {
   });
   let L = await look();
   check(`${label}: the sidebar's scrolling box ends 34 px above the screen's bottom edge, the bottom inset's strip painted by its shadow`, L.sb.bottom === 917 && L.shadow.includes('0px 34px 0px 0px'), JSON.stringify(L));
-  check(`${label}: …the reserve is the shared --wt-panel-pad-bottom, the bottom inset`, L.pad === '34px', L.pad);
+  check(`${label}: …the reserve is the shared --ttg-panel-pad-bottom, the bottom inset`, L.pad === '34px', L.pad);
   check(`${label}: the page's edges show the terminal's colour`, L.bodyBg === L.termBg, `${L.bodyBg} vs ${L.termBg}`);
   check(`${label}: in the region no float|mount, pin|auto (session|all stays)`, L.switches === 0, String(L.switches));
   await page.screenshot({ path: '/src/screenshots/verify/panel-propped-edge.png' });
@@ -1016,13 +1016,13 @@ async function part8(browser, errors) {
       const A = await page.evaluate(look);
       // The same list with the switch on a row of its own (the old layout), for the before figure.
       await page.evaluate(() => {
-        const st = document.createElement('style'); st.id = 'wt-old';
+        const st = document.createElement('style'); st.id = 'ttg-old';
         st.textContent = '.mode-row{position:static!important;margin:0 0 12px!important}.mode-row .mode-btn.seg{width:100%!important;flex:1 1 auto!important}.mode-row+h3{display:block!important;min-height:0!important;padding-right:0!important}';
         window.splitManager.sidebar.renderRoot.appendChild(st);
       });
       await sleep(300);
       const B = await page.evaluate(look);
-      await page.evaluate(() => window.splitManager.sidebar.renderRoot.getElementById?.('wt-old')?.remove() || window.splitManager.sidebar.renderRoot.querySelector('#wt-old')?.remove());
+      await page.evaluate(() => window.splitManager.sidebar.renderRoot.getElementById?.('ttg-old')?.remove() || window.splitManager.sidebar.renderRoot.querySelector('#ttg-old')?.remove());
       const tag = `${c.label}/${mode}`;
       const dy = Math.abs(A.sw.cy - A.h3.cy);
       check(`${tag}: the switch is on the first heading's row ("${A.heading}"), centres ${dy.toFixed(1)} px apart`, dy <= 4 && A.sw.x > A.h3.x, JSON.stringify({ sw: A.sw, h3: A.h3 }));
@@ -1060,7 +1060,7 @@ async function part9(browser, errors) {
   const hosted = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'] };
   const look = (page) => page.evaluate(() => {
     const R = (r) => ({ x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) });
-    const tbEl = document.querySelector('webtmux-toolbar');
+    const tbEl = document.querySelector('tmuxtogo-toolbar');
     const vis = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? R(r) : null; };
     const tabs = tbEl.shadowRoot.querySelector('.tabs');
     return {
@@ -1074,7 +1074,7 @@ async function part9(browser, errors) {
         const el = document.elementFromPoint(x, y);
         if (!el) return null;
         if (el === tbEl || tbEl.contains(el)) return 'toolbar';
-        if (el.id === 'wt-panel-host') return 'host';
+        if (el.id === 'ttg-panel-host') return 'host';
         if (el.closest?.('#app')) return 'term';
         return el.tagName.toLowerCase();
       }, null),
@@ -1167,7 +1167,7 @@ async function part10(browser, errors) {
   const hosted = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'] };
   const look = (page) => page.evaluate(() => {
     const R = (r) => ({ x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) });
-    const tbEl = document.querySelector('webtmux-toolbar');
+    const tbEl = document.querySelector('tmuxtogo-toolbar');
     const r = tbEl.getBoundingClientRect();
     const hit = document.elementFromPoint(150, 20);
     return {
@@ -1197,7 +1197,7 @@ async function part10(browser, errors) {
     await sleep(900);
     let L = await look(page);
     let t = await terms(page);
-    const echo = await page.evaluate(() => window.webtmuxHost.getLayout());
+    const echo = await page.evaluate(() => window.tmuxToGoHost.getLayout());
     const st = await stateUntil(page, (s) => s.toolsOpen === false);
     check('phone+hidden: the row is not drawn, nothing of the toolbar is hit at its place', !L.tb && !L.hitToolbar, JSON.stringify(L));
     check('phone+hidden: the terminals start at the top and got the row\'s height (more rows)',

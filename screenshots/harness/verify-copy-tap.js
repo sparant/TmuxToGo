@@ -61,7 +61,7 @@ async function part(engine) {
   const point = (col = 8) => page.evaluate(([row, col]) => {
     const u = window.splitManager.focusedUnit, t = u.terminal;
     const screen = u._xtermScreen(), b = screen.getBoundingClientRect();
-    const prose = !!t.element.querySelector('.xterm-rows')?.children[row]?.classList.contains('wt-prose-hide');
+    const prose = !!t.element.querySelector('.xterm-rows')?.children[row]?.classList.contains('ttg-prose-hide');
     const d = prose ? u.prose.cellBox(row, col, b) : null;
     return { x: d ? b.left + d.left + d.width / 2 : b.left + ((col + 0.5) / t.cols) * b.width, y: b.top + ((row + 0.5) / t.rows) * b.height, prose };
   }, [where, col]);
@@ -100,7 +100,7 @@ async function part(engine) {
   // Well clear of the selection's drag handles (44 px targets): drawn letters are narrower than
   // cells, so "bravo" is within a finger of the handle at the end of "alpha". Tap "charlie".
   const far = await point(15);
-  check(`${L}: the tap is not on a selection handle`, await page.evaluate((p) => !document.elementFromPoint(p.x, p.y)?.closest('.wt-sel-handle'), far), JSON.stringify(far));
+  check(`${L}: the tap is not on a selection handle`, await page.evaluate((p) => !document.elementFromPoint(p.x, p.y)?.closest('.ttg-sel-handle'), far), JSON.stringify(far));
   await tap(far); await sleep(1200);
   s = state();
   check(`${L}: tap with a page selection only clears it`,

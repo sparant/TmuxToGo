@@ -8,8 +8,8 @@
 // ~40 copies spread from there to every menu, label and tile. index.html now defines the page's
 // two fonts once, on :root:
 //
-//   --wt-ui-font    names, labels, tabs, menus, buttons, headings, tooltips, durations
-//   --wt-code-font  only code-like or aligned content: shortcut keys, paths and command lines,
+//   --ttg-ui-font    names, labels, tabs, menus, buttons, headings, tooltips, durations
+//   --ttg-code-font  only code-like or aligned content: shortcut keys, paths and command lines,
 //                   captured and clipboard text, terminal text, the find field
 //
 // The rule this test holds: a page module (resources/js/*.js, resources/js/components/*.js,
@@ -17,7 +17,7 @@
 // declaration names one of the two variables (or inherit), and no string anywhere in the
 // module is a stack ("…, monospace" / "…, sans-serif"). The only exceptions are the terminal's
 // own internals, which hand a literal stack to xterm (a canvas/xterm option cannot name a CSS
-// variable), each listed below with its reason. And --wt-code-font is the terminal's default
+// variable), each listed below with its reason. And --ttg-code-font is the terminal's default
 // stack, font-family.js DEFAULT_STACK, so the two cannot drift apart.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -72,13 +72,13 @@ const modules = () => {
   return list;
 };
 
-test('no page module writes a literal font stack: they name --wt-ui-font or --wt-code-font', () => {
+test('no page module writes a literal font stack: they name --ttg-ui-font or --ttg-code-font', () => {
   const found = [];
   for (const m of modules()) {
     if (!m.name.includes('/') && ALLOW.some((a) => a.re.test(m.base))) continue;
     for (const f of fontFindings(readFileSync(m.path, 'utf8'))) found.push(`${m.name}:${f.line}: ${f.text}`);
   }
-  assert.deepEqual(found, [], `literal font stacks (name var(--wt-ui-font) for names, labels, menus and buttons, var(--wt-code-font) for code-like text; an xterm option imports the stack from font-family.js):\n  ${found.join('\n  ')}`);
+  assert.deepEqual(found, [], `literal font stacks (name var(--ttg-ui-font) for names, labels, menus and buttons, var(--ttg-code-font) for code-like text; an xterm option imports the stack from font-family.js):\n  ${found.join('\n  ')}`);
 });
 
 test('every allow-list entry has a reason and names a module that exists (or a prototype pattern)', () => {
@@ -89,19 +89,19 @@ test('every allow-list entry has a reason and names a module that exists (or a p
   }
 });
 
-test('index.html defines both fonts once on :root, --wt-code-font is the terminal default stack, and writes no other stack', () => {
+test('index.html defines both fonts once on :root, --ttg-code-font is the terminal default stack, and writes no other stack', () => {
   const html = readFileSync(INDEX, 'utf8');
-  const ui = [...html.matchAll(/--wt-ui-font:\s*([^;]+);/g)];
-  const code = [...html.matchAll(/--wt-code-font:\s*([^;]+);/g)];
-  assert.equal(ui.length, 1, '--wt-ui-font is defined exactly once');
-  assert.equal(code.length, 1, '--wt-code-font is defined exactly once');
+  const ui = [...html.matchAll(/--ttg-ui-font:\s*([^;]+);/g)];
+  const code = [...html.matchAll(/--ttg-code-font:\s*([^;]+);/g)];
+  assert.equal(ui.length, 1, '--ttg-ui-font is defined exactly once');
+  assert.equal(code.length, 1, '--ttg-code-font is defined exactly once');
   assert.match(ui[0][1], /^-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif$/);
-  assert.equal(code[0][1].trim(), DEFAULT_STACK, '--wt-code-font must equal font-family.js DEFAULT_STACK');
+  assert.equal(code[0][1].trim(), DEFAULT_STACK, '--ttg-code-font must equal font-family.js DEFAULT_STACK');
   // The rest of the page: no stacks outside the two definitions and the bundled face's @font-face.
-  const rest = html.replace(/@font-face\s*\{[^}]*\}/g, '').replace(/--wt-(ui|code)-font:[^;]+;/g, '');
+  const rest = html.replace(/@font-face\s*\{[^}]*\}/g, '').replace(/--ttg-(ui|code)-font:[^;]+;/g, '');
   const found = fontFindings(rest);
   assert.deepEqual(found, [], `literal font stacks in index.html: ${JSON.stringify(found)}`);
-  assert.match(html, /body\s*\{[^}]*font-family:\s*var\(--wt-ui-font\)/, 'the body draws in the UI font');
+  assert.match(html, /body\s*\{[^}]*font-family:\s*var\(--ttg-ui-font\)/, 'the body draws in the UI font');
 });
 
 // ---- the lint fires (fixtures) ----------------------------------------------------------
@@ -125,12 +125,12 @@ test('fixture: a sentence that mentions a generic family is not a stack (item 27
 
 test('fixture: the two variables, inherit, an interpolated constant and comments are not reported', () => {
   const good = [
-    '    font-family: var(--wt-ui-font);',
-    '    font: 13px/1.45 var(--wt-code-font);',
+    '    font-family: var(--ttg-ui-font);',
+    '    font: 13px/1.45 var(--ttg-code-font);',
     '    font: inherit; font-size: 12px;',
     '    :host([compact-tiles]) .plabel { font-family: ${unsafeCSS(TILE_FONT)}; }',
     "      fontFamily: FALLBACK_STACK,",
-    "    Object.assign(s, { font: '11px/1.3 var(--wt-ui-font)' });",
+    "    Object.assign(s, { font: '11px/1.3 var(--ttg-ui-font)' });",
     '    /* was font-family: Menlo, Monaco, monospace; */',
     '    // font: 12px Menlo, monospace',
     "  const name = f === 'ui-monospace' ? 'SF Mono' : f;",

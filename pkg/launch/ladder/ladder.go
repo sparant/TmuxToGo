@@ -48,16 +48,16 @@ type Spec struct {
 	Cover           string        // the cover text while this rung is rebuilt
 }
 
-// Builtin returns rungs 1–3, the launcher's own: listener, SSH, remote webtmux.
+// Builtin returns rungs 1–3, the launcher's own: listener, SSH, remote tmuxtogo.
 func Builtin() []Spec {
 	return []Spec{
 		{Name: "listener", CheckDeadline: 1 * time.Second, RebuildDeadline: 2 * time.Second, Cover: "Reconnecting…"},
 		{Name: "ssh", CheckDeadline: 2 * time.Second, RebuildDeadline: 15 * time.Second, Cover: "Signing in…"},
-		{Name: "remote", CheckDeadline: 3 * time.Second, RebuildDeadline: 20 * time.Second, Cover: "Starting webtmux…"},
+		{Name: "remote", CheckDeadline: 3 * time.Second, RebuildDeadline: 20 * time.Second, Cover: "Starting tmuxtogo…"},
 	}
 }
 
-// PageSockets is the desktop launcher's one host rung, rung 4 (webtmux-launch
+// PageSockets is the desktop launcher's one host rung, rung 4 (tmuxtogo-launch
 // with its launcher socket; pkg/launch pages.go): the browser pages registered
 // on the launcher socket. Check asks each page to ping its terminal sockets;
 // rebuild asks the pages that failed to reopen theirs. The app's page sockets

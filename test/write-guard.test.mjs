@@ -12,7 +12,7 @@
 //    listed here explicitly, in the same two groups, as an assertion rather than
 //    as a comment.
 //
-// 2. A read-only StateStore must not spin. @wt_state is a tmux write, so it is
+// 2. A read-only StateStore must not spin. @ttg_state is a tmux write, so it is
 //    refused; the naive consequence of rule 4 ("a send that did not leave is
 //    still pending") would be a change held dirty forever and re-flushed on every
 //    reconnect against a server that can never accept it.
@@ -59,17 +59,17 @@ const MUTATING = {
   findReveal: 'Z',
   // Fit to phone: resizes a window the other computer is looking at too.
   fitWindow: 'c',
-  // This server's app-recognition rules: rewrites a file and @wt_app_rules for every client.
+  // This server's app-recognition rules: rewrites a file and @ttg_app_rules for every client.
   setAppRules: 'i',
   // This server's layer of key sequences: rewrites the sequences file every client shows.
   setServerSequences: 'k',
   // Asks for the active pane's command line (the trace): it changes nothing, but a command
   // line can hold a secret, so only a connection that may write is shown it (item 232).
   appTraceRequest: 'l',
-  // This server's applications and groups: rewrites the sequences file and @wt_app_rules.
+  // This server's applications and groups: rewrites the sequences file and @ttg_app_rules.
   setSequenceGroups: 'm',
   editApplications: 'o',
-  // The remote services list (item 106): rewrites @wt_services, which the launcher forwards.
+  // The remote services list (item 106): rewrites @ttg_services, which the launcher forwards.
   setServices: 'n',
 };
 
@@ -169,7 +169,7 @@ function storeWithSender() {
   return { s, sent };
 }
 
-test('a read-only store never writes @wt_state', async () => {
+test('a read-only store never writes @ttg_state', async () => {
   const { s, sent } = storeWithSender();
   s.setReadOnly(true);
   s.patchSection('sidebar', { pinned: true });

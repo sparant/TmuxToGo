@@ -74,7 +74,7 @@ func TestLiveSelectWindowSurvivesASecondInstanceClosing(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux not installed")
 	}
-	socket := filepath.Join(t.TempDir(), "wt-317.sock")
+	socket := filepath.Join(t.TempDir(), "ttg-317.sock")
 	run := func(args ...string) (string, error) { return runTmuxOn(socket, args...) }
 	if _, err := run("new-session", "-d", "-s", "main", "-x", "100", "-y", "30"); err != nil {
 		t.Skipf("could not start a tmux server: %v", err)

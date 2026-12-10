@@ -36,7 +36,7 @@ const MOVES = [
   ['right', '→', 'right'],
 ];
 
-class WebtmuxRegionHead extends LitElement {
+class TmuxToGoRegionHead extends LitElement {
   static properties = {
     // The window the view shows, already formatted ("session — window N: name").
     label: { type: String },
@@ -65,26 +65,26 @@ class WebtmuxRegionHead extends LitElement {
       display: flex;
       align-items: center;
       gap: 8px;
-      height: var(--wt-region-head-h, 26px);
+      height: var(--ttg-region-head-h, 26px);
       flex: 0 0 auto;
       box-sizing: border-box;
       padding: 0 6px 0 10px;
-      background: var(--wt-c-0b0f1c, #0b0f1c);
-      border-bottom: 1px solid var(--wt-c-16213e, #16213e);
-      font: 11.5px var(--wt-ui-font);
+      background: var(--ttg-c-0b0f1c, #0b0f1c);
+      border-bottom: 1px solid var(--ttg-c-16213e, #16213e);
+      font: 11.5px var(--ttg-ui-font);
       font-variant-numeric: tabular-nums;
-      color: var(--wt-c-6b7690, #6b7690);
+      color: var(--ttg-c-6b7690, #6b7690);
       user-select: none;
       overflow: hidden;
     }
-    :host([focused]) { color: var(--wt-c-b8f1ff, #b8f1ff); }
+    :host([focused]) { color: var(--ttg-c-b8f1ff, #b8f1ff); }
     .work { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; }
     ::slotted(*) { flex: 0 0 auto; }
     .stamp { flex: 0 0 auto; white-space: nowrap; }
-    .cap-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--wt-c-ffffff, #fff); }
+    .cap-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--ttg-c-ffffff, #fff); }
     .closed { flex: 0 0 auto; font-style: italic; }
     button.label { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
-    button.label:hover, button.label:focus-visible { color: var(--wt-c-ffffff, #fff); text-decoration: underline dotted; }
+    button.label:hover, button.label:focus-visible { color: var(--ttg-c-ffffff, #fff); text-decoration: underline dotted; }
     .label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .tools { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; }
     .gap { width: 6px; }
@@ -92,24 +92,24 @@ class WebtmuxRegionHead extends LitElement {
       display: flex; align-items: center; justify-content: center;
       width: 26px; height: 20px; padding: 0;
       border-radius: 6px;
-      border: 2px solid rgba(var(--wt-c-a0bef5-rgb, 160, 190, 245), 0.85);
-      background: rgba(var(--wt-c-090d1c-rgb, 9, 13, 28), 0.9);
-      color: var(--wt-c-e2e9fb, #e2e9fb); cursor: pointer; line-height: 1; font-size: 13px;
+      border: 2px solid rgba(var(--ttg-c-a0bef5-rgb, 160, 190, 245), 0.85);
+      background: rgba(var(--ttg-c-090d1c-rgb, 9, 13, 28), 0.9);
+      color: var(--ttg-c-e2e9fb, #e2e9fb); cursor: pointer; line-height: 1; font-size: 13px;
       opacity: 0; pointer-events: none;
       transition: opacity 0.12s, transform 0.1s, border-color 0.12s, background 0.12s;
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
     }
     :host([near]) .tbtn { opacity: 1; pointer-events: auto; }
-    .tbtn:hover { transform: scale(1.12); border-color: var(--wt-c-7cc0ff, #7cc0ff); background: rgba(var(--wt-c-141c36-rgb, 20, 28, 54), 0.95); color: var(--wt-c-ffffff, #fff); }
+    .tbtn:hover { transform: scale(1.12); border-color: var(--ttg-c-7cc0ff, #7cc0ff); background: rgba(var(--ttg-c-141c36-rgb, 20, 28, 54), 0.95); color: var(--ttg-c-ffffff, #fff); }
     .tbtn.close { border-color: rgba(233, 69, 96, 0.7); }
-    .tbtn.close:hover { border-color: var(--wt-c-e94560, #e94560); background: var(--wt-c-e94560, #e94560); color: var(--wt-c-ffffff, #fff); }
+    .tbtn.close:hover { border-color: var(--ttg-c-e94560, #e94560); background: var(--ttg-c-e94560, #e94560); color: var(--ttg-c-ffffff, #fff); }
 
     /* Touch (item-actions.js): the buttons above come only with a pointer NEAR the
        strip, which a finger never is (a tap's compat mousemove would show them only
        after the tap). So on a touch screen they stay away and a "⋯" at the strip's
        end opens the same actions in words; the strip grows to the 44px the "⋯"
        needs while the screen is split. */
-    .more { width: 44px; align-self: stretch; margin-right: -6px; color: var(--wt-c-e2e9fb, #e2e9fb); }
+    .more { width: 44px; align-self: stretch; margin-right: -6px; color: var(--ttg-c-e2e9fb, #e2e9fb); }
     @media (hover: none), (pointer: coarse) {
       :host { height: 44px; }
       .tbtn, :host([near]) .tbtn { display: none; }
@@ -229,7 +229,7 @@ class WebtmuxRegionHead extends LitElement {
         >✕</button>` : ''}
       </span>
       ${this._actionList().length || this._xClosesView() ? html`<button
-        class="wt-more more"
+        class="ttg-more more"
         type="button"
         aria-label="Actions for this view"
         aria-haspopup="menu"
@@ -239,10 +239,10 @@ class WebtmuxRegionHead extends LitElement {
           closes: this._xClosesView() ? { label: 'Close this view', run: () => this.manager?.closeHead(this.unit) } : null,
         }); }}
       >⋯</button>` : ''}
-      <div class="wt-tip"></div>
-      <div class="wt-imenu"></div>
+      <div class="ttg-tip"></div>
+      <div class="ttg-imenu"></div>
     `;
   }
 }
 
-customElements.define('webtmux-region-head', WebtmuxRegionHead);
+customElements.define('tmuxtogo-region-head', TmuxToGoRegionHead);

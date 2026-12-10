@@ -280,7 +280,7 @@ test('choosing a size asks to rebuild THIS window (confirmation first) and store
   const s = createSettings({ groups: [group], deps: { stateStore, manager: m } });
   assert.equal(s.set('terminal.scrollbackLines', 10000), true);
   assert.deepEqual(calls, [10000], 'the toolbar puts the question up; the window is rebuilt only after the user confirms');
-  assert.deepEqual(stateStore.writes, [], 'no shared state (@wt_state) is written');
+  assert.deepEqual(stateStore.writes, [], 'no shared state (@ttg_state) is written');
   assert.equal(st.m.size, 0, 'no local storage / view profile is written');
   // Read-only servers: the entry does not apply.
   m.readOnly = true;

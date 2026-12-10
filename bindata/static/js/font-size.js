@@ -14,7 +14,7 @@
 
 import { lookStorage } from './look-storage.js';
 
-export const FONT_SIZE_KEY = 'webtmux-font-size';
+export const FONT_SIZE_KEY = 'tmuxtogo-font-size';
 export const FONT_SIZE_DEFAULT = 14;
 export const FONT_SIZE_MIN = 8;
 export const FONT_SIZE_MAX = 32;

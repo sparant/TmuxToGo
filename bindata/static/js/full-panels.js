@@ -91,8 +91,8 @@ export function textKeys(text, max = 64) {
 // what #app and the terminal are laid out in) inside the host's insets, and kept off
 // every blocked rectangle (a camera housing) by cutting the box back from the nearer
 // of its top and bottom edges. The insets and rectangles are the PROFILE's (set on the
-// root by the host bridge as --wt-full-inset-* and data-wt-full-blocked), not the
-// --wt-host-inset-* variables, which blocked rectangles redefine for the terminal area
+// root by the host bridge as --ttg-full-inset-* and data-wt-full-blocked), not the
+// --ttg-host-inset-* variables, which blocked rectangles redefine for the terminal area
 // (with the side bar swiped away they put the list's top 38 px down, under the camera).
 export function fullBox({ width = 0, height = 0, insets = {}, blocked = [] } = {}) {
   const n = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
@@ -136,7 +136,7 @@ export function fullBoxInputs(doc) {
   const v = (k) => parseFloat(root?.style?.getPropertyValue(k)) || 0;
   return {
     width: root?.clientWidth || 0, height: root?.clientHeight || 0,
-    insets: { top: v('--wt-full-inset-top'), right: v('--wt-full-inset-right'), bottom: v('--wt-full-inset-bottom'), left: v('--wt-full-inset-left') },
+    insets: { top: v('--ttg-full-inset-top'), right: v('--ttg-full-inset-right'), bottom: v('--ttg-full-inset-bottom'), left: v('--ttg-full-inset-left') },
     blocked,
   };
 }
@@ -154,17 +154,17 @@ export function placeFull(el, parent, win = globalThis) {
   // changes size the box follows in the same layout, before any event can place it again
   // (a box of fixed px stayed the old size until then).
   const cbW = o.w ?? inputs.width, cbH = o.h ?? inputs.height;
-  s.setProperty('--wt-full-l', `${box.x - o.x}px`);
-  s.setProperty('--wt-full-t', `${box.y - o.y}px`);
-  s.setProperty('--wt-full-r', `${(o.x + cbW) - (box.x + box.width)}px`);
-  s.setProperty('--wt-full-b', `${(o.y + cbH) - (box.y + box.height)}px`);
-  s.setProperty('--wt-full-w', `${box.width}px`);
-  s.setProperty('--wt-full-h', `${box.height}px`);
+  s.setProperty('--ttg-full-l', `${box.x - o.x}px`);
+  s.setProperty('--ttg-full-t', `${box.y - o.y}px`);
+  s.setProperty('--ttg-full-r', `${(o.x + cbW) - (box.x + box.width)}px`);
+  s.setProperty('--ttg-full-b', `${(o.y + cbH) - (box.y + box.height)}px`);
+  s.setProperty('--ttg-full-w', `${box.width}px`);
+  s.setProperty('--ttg-full-h', `${box.height}px`);
   return box;
 }
 
 // Keeps a full-screen panel placed while it is open: a window resize, the visual
-// viewport's, the root's size (ResizeObserver), the bridge's 'webtmux-full-layout'
+// viewport's, the root's size (ResizeObserver), the bridge's 'tmuxtogo-full-layout'
 // event (a profile applied), any transition ending and the page becoming visible again
 // each place it again, in the frame they happen; and on opening it is placed at once
 // and again on each of the next two animation frames (the iPhone app opens it from its
@@ -178,7 +178,7 @@ export class FullPlacer {
     const go = () => { try { this.place(); } catch (e) { /* cosmetic */ } };
     w.addEventListener?.('resize', go);
     w.visualViewport?.addEventListener?.('resize', go);
-    w.addEventListener?.('webtmux-full-layout', go);
+    w.addEventListener?.('tmuxtogo-full-layout', go);
     w.addEventListener?.('transitionend', go, true);
     const vis = () => { if (w.document?.visibilityState !== 'hidden') go(); };
     w.document?.addEventListener?.('visibilitychange', vis);
@@ -191,7 +191,7 @@ export class FullPlacer {
     this.off = () => {
       w.removeEventListener?.('resize', go);
       w.visualViewport?.removeEventListener?.('resize', go);
-      w.removeEventListener?.('webtmux-full-layout', go);
+      w.removeEventListener?.('tmuxtogo-full-layout', go);
       w.removeEventListener?.('transitionend', go, true);
       w.document?.removeEventListener?.('visibilitychange', vis);
       if (raf && w.cancelAnimationFrame) w.cancelAnimationFrame(raf);

@@ -5,36 +5,36 @@ package launch
 // The page asks the launcher things — is there a launcher, which services does
 // it carry (/_launcher/services, /_launcher/services/detect) — on whatever
 // connection the browser picks, and browsers keep connections alive: the
-// question can be the tenth request of a connection that began as webtmux
+// question can be the tenth request of a connection that began as tmuxtogo
 // traffic. So a connection the front passes on (route: routePipe) is followed
-// request by request, while its bytes still reach webtmux exactly as they came:
+// request by request, while its bytes still reach tmuxtogo exactly as they came:
 //
 //   - each request head is judged as it arrives. As soon as its first bytes
-//     cannot start `<method> /_launcher`, it is webtmux's: the connection's one
+//     cannot start `<method> /_launcher`, it is tmuxtogo's: the connection's one
 //     upstream connection is dialled (once, knocking, held up to frontHold as
 //     before) and the head is passed on byte for byte as it is read, even a
 //     line that stops short. Its body follows byte for byte, framed by its own
 //     Content-Length or chunks (copied raw, chunk lines included);
 //   - a /_launcher/ request is read whole and answered here, on the browser
 //     connection, which stays open for the next request; nothing of it
-//     reaches webtmux;
+//     reaches tmuxtogo;
 //   - a request that asks for an upgrade (the WebSocket handshake), a head
 //     this cannot parse, or one over maxRequestHead turns the rest of the
-//     connection, browser to webtmux, into the byte pipe it always was;
-//   - webtmux's side is a plain byte copy back to the browser, untouched and
+//     connection, browser to tmuxtogo, into the byte pipe it always was;
+//   - tmuxtogo's side is a plain byte copy back to the browser, untouched and
 //     unparsed, ended as the pipe ended it (a half-close passed on).
 //
 // Browsers send the next request on a connection only once the previous
 // response has arrived (they do not pipeline), so a launcher answer never
-// lands inside a webtmux response; the two writers to the browser are
+// lands inside a tmuxtogo response; the two writers to the browser are
 // serialised (wmu) all the same.
 //
-// What is kept from the byte pipe: every byte webtmux gets or sends is the
+// What is kept from the byte pipe: every byte tmuxtogo gets or sends is the
 // browser's or its own, unchanged (Host, Origin, cookies, header case,
 // framing); the launcher acts on a connection only after its first byte (the
 // ladder's listener check connects and closes without one); the first request
-// for webtmux knocks (kickNow), a /_launcher/ request does not; the traffic
-// report counts webtmux's bytes only; a close on either side reaches the other
+// for tmuxtogo knocks (kickNow), a /_launcher/ request does not; the traffic
+// report counts tmuxtogo's bytes only; a close on either side reaches the other
 // as a half-close. A connection whose first bytes are not an HTTP/1 request
 // line is piped as before.
 
@@ -99,7 +99,7 @@ type headVerdict int
 
 const (
 	verdictMore     headVerdict = iota // could still be either
-	verdictWebtmux                     // cannot be the launcher's
+	verdictTmuxToGo                     // cannot be the launcher's
 	verdictLauncher                    // `<method> /_launcher` then `/`, `?` or a space
 )
 
@@ -108,14 +108,14 @@ func judgeHead(b []byte) headVerdict {
 	sp := bytes.IndexByte(b, ' ')
 	if sp < 0 {
 		if len(b) > maxMethod || bytes.ContainsAny(b, "\r\n") {
-			return verdictWebtmux
+			return verdictTmuxToGo
 		}
 		return verdictMore
 	}
 	t := b[sp+1:]
 	n := min(len(t), len(launcherTarget))
 	if string(t[:n]) != launcherTarget[:n] {
-		return verdictWebtmux
+		return verdictTmuxToGo
 	}
 	if len(t) <= len(launcherTarget) {
 		return verdictMore
@@ -124,7 +124,7 @@ func judgeHead(b []byte) headVerdict {
 	case '/', '?', ' ':
 		return verdictLauncher
 	}
-	return verdictWebtmux
+	return verdictTmuxToGo
 }
 
 // launcherHandler answers /_launcher/...: presence here, the rest by
@@ -132,7 +132,7 @@ func judgeHead(b []byte) headVerdict {
 // reached. The same checks as the launcher socket's (pages.go allowed), minus
 // Origin (a same-origin GET carries none): Host must name 127.0.0.1 or
 // localhost on that port (DNS rebinding), and the launch key's page socket
-// token must come as ?t= or the X-Webtmux-Launch-Token header (webtmux serves
+// token must come as ?t= or the X-TmuxToGo-Launch-Token header (tmuxtogo serves
 // it to its own signed-in page in config.js). The token is required on the
 // desktop and on the phone (item 106 security): another app on the phone, or a
 // website in a browser, can send requests to 127.0.0.1 and passes the Host
@@ -179,12 +179,12 @@ func (s *supervisor) launcherHandler(port int) http.Handler {
 //     port), sends cross-site/same-site, and a <script src> has dest "script",
 //     so neither can read the answer (a browser sets these, a page cannot);
 //     a browser without them is refused (fail closed; the fragment still works);
-//   - the X-Webtmux-Handoff header, which no cross-origin request may add
+//   - the X-TmuxToGo-Handoff header, which no cross-origin request may add
 //     without a preflight this front never grants;
 //   - Origin, when sent, is this front's own.
 //
 // A local process can forge those headers, and so read the token: it could
-// already load the page itself, and an adopted webtmux's page needs no more.
+// already load the page itself, and an adopted tmuxtogo's page needs no more.
 const handoffPath = launcherPrefix + "handoff"
 
 func handoffAllowed(r *http.Request, port int) string {
@@ -199,7 +199,7 @@ func handoffAllowed(r *http.Request, port int) string {
 		return "method"
 	case r.Header.Get("Sec-Fetch-Site") != "same-origin" || r.Header.Get("Sec-Fetch-Dest") != "empty":
 		return "not the page's own request"
-	case r.Header.Get("X-Webtmux-Handoff") != "1":
+	case r.Header.Get("X-TmuxToGo-Handoff") != "1":
 		return "no handoff header"
 	}
 	if o := r.Header.Get("Origin"); o != "" && !strings.EqualFold(o, "http://"+r.Host) {
@@ -223,7 +223,7 @@ func launcherAllowed(r *http.Request, port int, token string) string {
 	}
 	got := r.URL.Query().Get("t")
 	if got == "" {
-		got = r.Header.Get("X-Webtmux-Launch-Token")
+		got = r.Header.Get("X-TmuxToGo-Launch-Token")
 	}
 	if !tokenEqual(got, token) {
 		return "sign-in"
@@ -254,12 +254,12 @@ type frontSession struct {
 	br  *bufio.Reader // the browser's bytes
 	h   http.Handler  // the launcher's answers
 
-	wmu sync.Mutex // writes to the browser: launcher answers and webtmux's copy
+	wmu sync.Mutex // writes to the browser: launcher answers and tmuxtogo's copy
 
 	upMu    sync.Mutex // guards up against the context's closer
 	up      net.Conn
-	upW     *bufio.Writer // to webtmux, counted as the browser's
-	upDone  chan struct{} // closed once webtmux's side has ended
+	upW     *bufio.Writer // to tmuxtogo, counted as the browser's
+	upDone  chan struct{} // closed once tmuxtogo's side has ended
 	counted *trafficConn
 }
 
@@ -268,7 +268,7 @@ type step int
 
 const (
 	stepNext  step = iota // read the next request
-	stepEnded             // the browser ended its side: pass it on, let webtmux finish
+	stepEnded             // the browser ended its side: pass it on, let tmuxtogo finish
 	stepAbort             // close both sides now
 )
 
@@ -300,7 +300,7 @@ func (s *supervisor) serveBrowser(ctx context.Context, c net.Conn, head []byte) 
 	f.finish(st)
 }
 
-// finish ends the connection: after the browser's end, webtmux gets a
+// finish ends the connection: after the browser's end, tmuxtogo gets a
 // half-close and its answer is let through to its end, as the pipe did.
 func (f *frontSession) finish(st step) {
 	if f.up == nil {
@@ -318,13 +318,13 @@ func (f *frontSession) finish(st step) {
 	f.up.Close()
 }
 
-// dial gets this connection its upstream connection to webtmux (once),
+// dial gets this connection its upstream connection to tmuxtogo (once),
 // knocking first: the forward is health-checked, a backoff is cut short.
 func (f *frontSession) dial() bool {
 	if f.up != nil {
 		select {
 		case <-f.upDone:
-			return false // webtmux hung up; the browser was told by a half-close
+			return false // tmuxtogo hung up; the browser was told by a half-close
 		default:
 			return true
 		}
@@ -347,7 +347,7 @@ func (f *frontSession) dial() bool {
 	return true
 }
 
-// copyDown copies webtmux's bytes to the browser until webtmux ends its side,
+// copyDown copies tmuxtogo's bytes to the browser until tmuxtogo ends its side,
 // which the browser then gets as a half-close.
 func (f *frontSession) copyDown(up net.Conn) {
 	defer close(f.upDone)
@@ -370,7 +370,7 @@ func (w lockedWriter) Write(p []byte) (int, error) {
 	return w.f.c.Write(p)
 }
 
-// flushIfIdle sends what is buffered for webtmux before a read that would
+// flushIfIdle sends what is buffered for tmuxtogo before a read that would
 // wait for the browser, so nothing the browser sent sits in the buffer.
 func (f *frontSession) flushIfIdle() error {
 	if f.up != nil && f.br.Buffered() == 0 {
@@ -384,20 +384,20 @@ func (f *frontSession) request() step {
 	var head []byte
 	verdict := verdictMore
 	for {
-		if verdict == verdictWebtmux {
+		if verdict == verdictTmuxToGo {
 			if f.flushIfIdle() != nil {
 				return stepAbort
 			}
 		}
 		b, err := f.br.ReadByte()
 		if err != nil {
-			if verdict == verdictWebtmux || (errors.Is(err, io.EOF) && len(bytes.TrimLeft(head, "\r\n")) == 0) {
+			if verdict == verdictTmuxToGo || (errors.Is(err, io.EOF) && len(bytes.TrimLeft(head, "\r\n")) == 0) {
 				return stepEnded
 			}
 			return stepAbort // a launcher request cut short
 		}
 		head = append(head, b)
-		if verdict == verdictWebtmux {
+		if verdict == verdictTmuxToGo {
 			if f.upW.WriteByte(b) != nil {
 				return stepAbort
 			}
@@ -407,7 +407,7 @@ func (f *frontSession) request() step {
 			continue // blank lines between requests
 		}
 		if verdict == verdictMore {
-			if verdict = judgeHead(lead); verdict == verdictWebtmux {
+			if verdict = judgeHead(lead); verdict == verdictTmuxToGo {
 				if !f.dial() {
 					return stepAbort
 				}
@@ -420,7 +420,7 @@ func (f *frontSession) request() step {
 			break
 		}
 		if len(head) > maxRequestHead {
-			if verdict == verdictWebtmux {
+			if verdict == verdictTmuxToGo {
 				return f.pipeRest()
 			}
 			f.answerStatus(http.StatusRequestHeaderFieldsTooLarge)
@@ -431,7 +431,7 @@ func (f *frontSession) request() step {
 	if verdict == verdictLauncher && perr == nil && launcherPath(req.URL.Path) {
 		return f.answerLauncher(req)
 	}
-	if verdict != verdictWebtmux { // a whole head held back: send it now
+	if verdict != verdictTmuxToGo { // a whole head held back: send it now
 		if verdict == verdictLauncher && perr != nil {
 			f.answerStatus(http.StatusBadRequest)
 			return stepAbort
@@ -445,7 +445,7 @@ func (f *frontSession) request() step {
 	}
 	switch {
 	case perr != nil, isUpgrade(req):
-		// Bytes webtmux judges itself, or a protocol change: a pipe from here.
+		// Bytes tmuxtogo judges itself, or a protocol change: a pipe from here.
 		return f.pipeRest()
 	case chunked(req.TransferEncoding):
 		if f.copyChunked() != nil {
@@ -480,7 +480,7 @@ func chunked(te []string) bool {
 	return len(te) > 0 && strings.EqualFold(te[len(te)-1], "chunked")
 }
 
-// pipeRest passes the rest of the browser's bytes to webtmux as they come.
+// pipeRest passes the rest of the browser's bytes to tmuxtogo as they come.
 func (f *frontSession) pipeRest() step {
 	if !f.dial() {
 		return stepAbort
@@ -505,7 +505,7 @@ func (f *frontSession) pipeRest() step {
 	}
 }
 
-// copyN passes n body bytes to webtmux as they come.
+// copyN passes n body bytes to tmuxtogo as they come.
 func (f *frontSession) copyN(n int64) error {
 	buf := make([]byte, 32<<10)
 	for n > 0 {
@@ -545,7 +545,7 @@ func (f *frontSession) line() ([]byte, error) {
 	return l, nil
 }
 
-// copyChunked passes a chunked body to webtmux byte for byte: each size line,
+// copyChunked passes a chunked body to tmuxtogo byte for byte: each size line,
 // its data and line end, the last chunk and the trailers.
 func (f *frontSession) copyChunked() error {
 	for {

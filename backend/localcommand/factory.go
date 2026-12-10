@@ -4,7 +4,7 @@ import (
 	"syscall"
 	"time"
 
-	"webtmux/server"
+	"tmuxtogo/server"
 )
 
 type Options struct {

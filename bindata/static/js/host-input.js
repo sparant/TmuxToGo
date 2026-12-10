@@ -88,7 +88,7 @@ export function bindTerminal(term) {
 // to xterm's renderers: the focused cursor style, blinking as configured. Its input
 // still never takes DOM focus (that would raise the web view's own keyboard).
 // Without hostInput nothing changes: the override defers to xterm's own answer.
-const HOST_FOCUS = Symbol('webtmux.hostFocus');
+const HOST_FOCUS = Symbol('tmuxtogo.hostFocus');
 
 // xterm's own focus service, or null (a stub terminal, another xterm build).
 const browserService = (term) => term?._core?._coreBrowserService || null;
@@ -326,7 +326,7 @@ export function deepActiveElement(doc) {
 
 // The panels that take typed keys themselves (SplitManager._keyboardInPanel): the
 // windows sidebar (keyboard browse, type-ahead filter) and its clipboard and marks.
-export const KEY_PANELS = Object.freeze(['WEBTMUX-SIDEBAR', 'WEBTMUX-COPY-SIDEBAR']);
+export const KEY_PANELS = Object.freeze(['TMUXTOGO-SIDEBAR', 'TMUXTOGO-COPY-SIDEBAR']);
 
 // The element that really has focus and the shadow hosts it is inside, outermost first.
 export function deepFocus(doc) {

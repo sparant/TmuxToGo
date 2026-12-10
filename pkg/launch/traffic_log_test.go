@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"webtmux/webtty"
+	"tmuxtogo/webtty"
 )
 
 // Every WebSocket message type webtty defines has a name, so the log never
@@ -136,7 +136,7 @@ func TestUpParser(t *testing.T) {
 	}
 }
 
-// webtmux's side: nothing before the upgrade, then the 101's head is skipped
+// tmuxtogo's side: nothing before the upgrade, then the 101's head is skipped
 // and each message named, a large one across reads.
 func TestDownParser(t *testing.T) {
 	var d downParser

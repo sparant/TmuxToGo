@@ -1,12 +1,12 @@
 package launch
 
 // The launcher socket and the desktop's rung 4, "page-sockets" (item 225;
-// plan-desktop-page-recovery-225.md in webtmux-ios; the wire format is README
+// plan-desktop-page-recovery-225.md in tmuxtogo-ios; the wire format is README
 // § Launcher socket).
 //
-// A browser page served through webtmux-launch opens one WebSocket to the
+// A browser page served through tmuxtogo-launch opens one WebSocket to the
 // launcher itself, `<url prefix>__launch`, which the front routes here instead
-// of down the tunnel (front.go). It ends at the launcher, not webtmux, so it
+// of down the tunnel (front.go). It ends at the launcher, not tmuxtogo, so it
 // survives the tunnel's loss: the page hears the ladder while rungs 2–3 are
 // down. Over it the page becomes the ladder's rung 4: the ladder checks rungs
 // 1–3 and then the pages' terminal sockets, and reopens them as rung 4's
@@ -28,16 +28,16 @@ package launch
 //     a page registering knocks like a browser connection (kickNow, with the
 //     kickGap rule in back-off).
 //
-// Only webtmux-launch turns this on (Deps.PageSockets), and never with a
+// Only tmuxtogo-launch turns this on (Deps.PageSockets), and never with a
 // front-end ladder (Deps.Ladder: the iPhone app's own page rungs 4–6): there
 // the supervisor has no hub, the front routes nothing here, and a request for
-// `__launch` goes down the tunnel to webtmux like any other (which answers it
+// `__launch` goes down the tunnel to tmuxtogo like any other (which answers it
 // with the index page, so a page there never sees a hello).
 //
 // Who may open it: the request's Host and Origin must name the front's own
-// address (127.0.0.1:<port> or localhost:<port>, the rule webtmux applies to
+// address (127.0.0.1:<port> or localhost:<port>, the rule tmuxtogo applies to
 // its terminal socket), and it must carry the launch key's page socket token
-// (`?t=`, launchauth.Key.PageSocketToken), which webtmux serves in config.js
+// (`?t=`, launchauth.Key.PageSocketToken), which tmuxtogo serves in config.js
 // to signed-in pages only. A cross-site page can neither pass the Origin check
 // nor read the token.
 //
@@ -62,7 +62,7 @@ import (
 	"sync"
 	"time"
 
-	"webtmux/pkg/launch/ladder"
+	"tmuxtogo/pkg/launch/ladder"
 )
 
 const (
@@ -370,7 +370,7 @@ func newPageID() string {
 func (h *pageHub) register(ws *wsConn) {
 	p := &pageConn{id: newPageID(), ws: ws, send: make(chan []byte, pageQueue), done: make(chan struct{}),
 		waits: map[pageWaitKey]chan pageAnswer{}}
-	hello, _ := json.Marshal(pageMsg{Type: "hello", Launcher: "webtmux-launch", Ladder: launcherSocketVersion, Page: p.id})
+	hello, _ := json.Marshal(pageMsg{Type: "hello", Launcher: "tmuxtogo-launch", Ladder: launcherSocketVersion, Page: p.id})
 	h.mu.Lock()
 	if h.closed {
 		h.mu.Unlock()

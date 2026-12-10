@@ -1,6 +1,6 @@
 // Verification driver: the recents track under the system's side strip (worklist item 118).
 //
-// A fake native host (window.webkit.messageHandlers.webtmuxHost, installed before the page
+// A fake native host (window.webkit.messageHandlers.tmuxToGoHost, installed before the page
 // loads) with the iPhone app's closed-portrait profile, the strip being the host's reserved
 // vertical bar: insets.right = 84 (everything stays inside the safe width) and
 // barStrip { side: 'right', width: 84 }. Touch, 466 px wide (382 px safe + the 84 px strip):
@@ -41,10 +41,10 @@ const NONE = { ...RIGHT, barStrip: undefined };
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 const CUTS = {
@@ -85,8 +85,8 @@ const look = (page) => page.evaluate(() => {
     cur: m.focusedUnit?.layout?.activeWindowId || null,
     ids: tb.recent.map((e) => e.id),
     attrs: [tb.hasAttribute('strip-left'), tb.hasAttribute('strip-right')],
-    stripX: tb.style.getPropertyValue('--wt-strip-x'),
-    rootVars: [root.style.getPropertyValue('--wt-host-strip-left'), root.style.getPropertyValue('--wt-host-strip-right')],
+    stripX: tb.style.getPropertyValue('--ttg-strip-x'),
+    rootVars: [root.style.getPropertyValue('--ttg-host-strip-left'), root.style.getPropertyValue('--ttg-host-strip-right')],
     vw: window.innerWidth,
     box: { left: box.left, right: box.right, top: box.top, bottom: box.bottom },
     host: { left: host.left, right: host.right, top: host.top, bottom: host.bottom },
@@ -210,12 +210,12 @@ async function boot(browser, profile, vp, errors) {
     SP.attrs[1] && Math.abs(SP.box.right - SP.vw) <= 1, JSON.stringify({ attrs: SP.attrs, box: SP.box.right, vw: SP.vw }));
   const side = { ...RIGHT, toolbarPlace: 'panel', panelRegion: { x: 0, y: 0, width: 300, height: 900 }, hinge: { x: 300, y: 0, width: 20, height: 900 } };
   await sp.page.setViewportSize({ width: 734 + STRIP, height: 900 });
-  await sp.page.evaluate((p) => window.webtmuxHost.setProfile(p), side);
+  await sp.page.evaluate((p) => window.tmuxToGoHost.setProfile(p), side);
   await settle(sp.page);
   const SD = await look(sp.page);
   check('split (side by side): a row that ends at the hinge does not extend',
     !SD.attrs[0] && !SD.attrs[1] && SD.stripX === '' && SD.box.right < SD.vw - STRIP + 1, JSON.stringify({ attrs: SD.attrs, box: SD.box.right, host: SD.host, vw: SD.vw }));
-  await sp.page.evaluate((p) => window.webtmuxHost.setProfile(p), NONE);
+  await sp.page.evaluate((p) => window.tmuxToGoHost.setProfile(p), NONE);
   await settle(sp.page);
   const GONE = await look(sp.page);
   check('a profile without barStrip takes the extension away again', !GONE.attrs[0] && !GONE.attrs[1] && GONE.stripX === '' && GONE.rootVars.every((v) => v === ''), JSON.stringify(GONE.rootVars));

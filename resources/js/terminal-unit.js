@@ -2,7 +2,7 @@
 // websocket to a specific tmux session (grouped or the shared base), all of the
 // input/copy/scroll/selection handling, and the sidebar element bound to it.
 //
-// Extracted from the former monolithic WebTmux class so the split view can run N
+// Extracted from the former monolithic TmuxToGo class so the split view can run N
 // of these side by side, each driving its OWN grouped session + sidebar. A unit
 // is keyed to a `sessionName` (empty = the shared base / primary region) and a
 // pair of DOM elements: the div xterm opens into, and its sidebar component.
@@ -84,10 +84,10 @@ function optionHeld() {
   return optionTracker;
 }
 
-// The loading screen (index.html's first-paint block, window.__wtLoader), while it is
+// The loading screen (index.html's first-paint block, window.__ttgLoader), while it is
 // up: null once the first frame has been drawn, and always outside a browser page.
 function firstPaint() {
-  const l = globalThis.window?.__wtLoader;
+  const l = globalThis.window?.__ttgLoader;
   return l && !l.done ? l : null;
 }
 // The primary terminal's first output has been parsed: xterm draws it in its next
@@ -146,14 +146,14 @@ export const MSG = {
   TmuxFitWindow: 'c',
   TmuxBufferRequest: 'd',
   TmuxBufferAction: 'e',
-  // Patch the scrollback marks kept in the tmux option @webtmux-marks (a write;
+  // Patch the scrollback marks kept in the tmux option @tmuxtogo-marks (a write;
   // they come back on the layout push as layout.marks). See split-manager.js.
   TmuxMarksAction: 'f',
   // Persist the blob every view profile shares (a write; it comes back on the layout push
   // as layout.common). See commonStore in state-store.js.
   TmuxSetCommonState: 'g',
   TmuxCopyTap: 'h',
-  // App recognition rules: this server's (a write: file + @wt_app_rules) and this
+  // App recognition rules: this server's (a write: file + @ttg_app_rules) and this
   // connection's app layer (view-only; memory). Payload: a JSON array of
   // {match, key, label}. See pkg/tmux/apprules.go.
   TmuxSetAppRules: 'i',
@@ -168,7 +168,7 @@ export const MSG = {
   TmuxAppTraceRequest: 'l',
   TmuxSetSequenceGroups: 'm',
   // The remote services list (item 106, a write): a JSON array of {name, port, path?},
-  // stored in @wt_services; the launcher forwards each port. See services.js.
+  // stored in @ttg_services; the launcher forwards each port. See services.js.
   TmuxSetServices: 'n',
   // Single edits of this server's applications (a write): {edits}; each applied to what the
   // file holds then. Back on the layout push. See pkg/tmux/appedit.go.
@@ -184,7 +184,7 @@ export const MSG = {
   TmuxLayoutUpdate: '7',
   TmuxModeUpdate: '9',
   TmuxCaptureData: 'A',
-  // A command webtmux REFUSED to send, with the reason. Not the same thing as a
+  // A command tmuxtogo REFUSED to send, with the reason. Not the same thing as a
   // tmux command that failed (those are routine races the layout push repairs and
   // are never sent here) — this is "I could not tell which object you meant, so I
   // did nothing", which looks exactly like a broken button unless it is said.
@@ -239,9 +239,9 @@ export const MSG = {
 //                    rows when only part of the screen reacted (wheel-probe.js).
 export const SCROLL_MODES = ['app', 'buffer', 'adaptive-mode', 'adaptive-probe'];
 
-// Client messages that make webtmux TALK TO TMUX (as opposed to writing bytes to
+// Client messages that make tmuxtogo TALK TO TMUX (as opposed to writing bytes to
 // the pty, which is the shell's business). The toolbar's activity spinner ticks on
-// these — it's a "webtmux is driving tmux right now" light. Input/Ping/resize are
+// these — it's a "tmuxtogo is driving tmux right now" light. Input/Ping/resize are
 // deliberately absent: they're pty traffic and would keep it spinning while you type.
 const TMUX_MSG_TYPES = new Set([
   MSG.TmuxSelectPane, MSG.TmuxSelectWindow, MSG.TmuxSplitPane,
@@ -608,11 +608,11 @@ export class TerminalUnit {
     // passes through it, so Show all can hold the terminal to the window's size.
     this._pan = new PanView(this);
     // "Live ↓" over the terminal while it is scrolled back or panned (back-to-live.js).
-    this._live = new LiveButton(this, { touch: () => isCoarsePointer() || !!globalThis.webtmuxHost });
+    this._live = new LiveButton(this, { touch: () => isCoarsePointer() || !!globalThis.tmuxToGoHost });
     // "Find in capture" over the terminal while a host's find searches its screen
     // (capture-button.js): the reader chord's path, so the tip names the chord.
     this._capture = new CaptureButton(this, {
-      touch: () => isCoarsePointer() || !!globalThis.webtmuxHost,
+      touch: () => isCoarsePointer() || !!globalThis.tmuxToGoHost,
       tip: `Open this window's buffer as a read-only capture (${chord('R')}), and find in it`,
     });
     this.terminal.onResize(() => { this._live?.render(); this._capture?.render(); });
@@ -675,7 +675,7 @@ export class TerminalUnit {
     // nothing, so it advertised a renderer it could not select.)
     const rendererPrefs = stateStore.section('renderer');
     const wantsWebgl = rendererPrefs.webgl === undefined
-      ? (typeof window !== 'undefined' && window.webtmux_webgl === true)
+      ? (typeof window !== 'undefined' && window.tmuxtogo_webgl === true)
       : rendererPrefs.webgl === true;
     this._wantsWebgl = wantsWebgl;
     // The prose font (item 278, prose-layer.js): prose rows in the system UI font while
@@ -777,7 +777,7 @@ export class TerminalUnit {
           // what is in it, it never substitutes for it. Telling the ring what just
           // went out does two things: it marks the focused buffer as used (so the
           // next copy reuses that slot instead of growing the list), and it adopts
-          // text that came from outside webtmux, so the panel can never point at a
+          // text that came from outside tmuxtogo, so the panel can never point at a
           // buffer that is not what ⌘V just delivered.
           copyBuffers.pasted(text);
         }).catch(err => {
@@ -849,10 +849,10 @@ export class TerminalUnit {
     this.terminal.onCursorMove(() => { if (this._pan?.larger) this._pan.render(); });
     this.terminal.onResize(() => this._pan?.render());
     // The focused terminal's cols x rows go in the host's state (find keeps the terminal's
-    // size, find-keep.js; webtmux-ios item 245): a host's test waits on it.
+    // size, find-keep.js; tmuxtogo-ios item 245): a host's test waits on it.
     this.terminal.onResize(() => {
       if (this.manager?.focusedUnit && this.manager.focusedUnit !== this) return;
-      try { globalThis.dispatchEvent?.(new globalThis.Event('webtmux-term-resized')); } catch { /* no window */ }
+      try { globalThis.dispatchEvent?.(new globalThis.Event('tmuxtogo-term-resized')); } catch { /* no window */ }
     });
 
     // xterm fires onUserInput just before onData for what the person (or the host's input)
@@ -2499,7 +2499,7 @@ export class TerminalUnit {
       this.ws.send(JSON.stringify({
         AuthToken: authToken, Arguments: '', Session: this.sessionName || '',
         // The view profile (view-profile.js): the server reads and writes this
-        // connection's UI state in @wt_state_<Profile>. Every unit sends it, so a split
+        // connection's UI state in @ttg_state_<Profile>. Every unit sends it, so a split
         // region's layout carries the same profile's blob as the primary's.
         Profile: viewProfile.key, ProfileSeed: viewProfile.seed,
         ...(start ? { Window: start.id, WindowSession: start.session || '' } : {}),
@@ -3528,7 +3528,7 @@ export class TerminalUnit {
       this._pingsSent += 1;
       // Straight down the socket rather than through sendMessage: a Ping is not an ask
       // (the prober books it as one itself), and it must not tick the activity spinner —
-      // a spinner that advanced on its own heartbeat would say "webtmux is driving tmux"
+      // a spinner that advanced on its own heartbeat would say "tmuxtogo is driving tmux"
       // when nobody is.
       try { this.ws.send(MSG.Ping); } catch (e) { /* the close handler will deal with it */ }
     }
@@ -3744,7 +3744,7 @@ export class TerminalUnit {
 
   // Ask for a window's ENTIRE pane buffer — tmux history plus the visible screen
   // — for a browser download. Read-only on the server (it forks `capture-pane
-  // -S -`), so it works on a read-only webtmux, which is the point: downloading
+  // -S -`), so it works on a read-only tmuxtogo, which is the point: downloading
   // is the one save that asks nothing of anyone's filesystem.
   //
   // `token` comes back on the reply. The browser gives up on a slow read and the
@@ -3803,7 +3803,7 @@ export class TerminalUnit {
   }
 
   // Ask where a save for this window WOULD land — which directory a relative path
-  // resolves against, whether webtmux can see the pane's own directory at all, and
+  // resolves against, whether tmuxtogo can see the pane's own directory at all, and
   // whether it is containerized. Writes nothing; the reply is a TmuxSaveInfo ->
   // onSaveInfo. Sent when the save dropdown opens, so the answer is on screen
   // before the user commits to a name (see save-target.js).
@@ -3815,7 +3815,7 @@ export class TerminalUnit {
 
   // Ask how big this window's scrollback is and how much of it is used. Read-only
   // on the server (`list-panes -F` + `show-options -v`), so it answers on a
-  // read-only webtmux too: seeing how full a buffer is changes nothing. The reply
+  // read-only tmuxtogo too: seeing how full a buffer is changes nothing. The reply
   // is a TmuxHistoryInfo -> onHistoryInfo.
   sendHistoryInfoRequest(windowId) {
     if (!this.isConnected()) return false;
@@ -3835,7 +3835,7 @@ export class TerminalUnit {
   }
 
   // Ask what tmux's own settings are. Read-only on the server (`show-options -g
-  // -v`), so it answers on a read-only webtmux too — the menu shows the state and
+  // -v`), so it answers on a read-only tmuxtogo too — the menu shows the state and
   // the toggle below is the part that needs -w. The reply is a TmuxSettings ->
   // onTmuxSettings.
   sendSettingsRequest() {
@@ -3844,7 +3844,7 @@ export class TerminalUnit {
   }
 
   // Draw or hide tmux's own status line (`set-option -g status on|off`), and
-  // record the choice so webtmux stops hiding it by default. The reply is the same
+  // record the choice so tmuxtogo stops hiding it by default. The reply is the same
   // TmuxSettings frame carrying the state tmux was left in, so the checkbox is
   // never drawn from what we ASKED for — only from what happened.
   sendStatusBar(on) {
@@ -3855,7 +3855,7 @@ export class TerminalUnit {
   // Let a program inside a pane put text on THIS browser's clipboard, or stop it
   // (`set-option -g set-clipboard on|external`). Stock tmux drops an application's
   // OSC 52, which is why "(c to copy)" in a program on the far end appears to do
-  // nothing; webtmux turns it on when it attaches, and this is the switch that
+  // nothing; tmuxtogo turns it on when it attaches, and this is the switch that
   // says otherwise. Same reply as the status line — one setting per frame.
   sendClipboard(on) {
     if (!this.isConnected()) return false;
@@ -3938,7 +3938,7 @@ export class TerminalUnit {
   //     this app would bypass the buffers.
   //   • an APPLICATION's copy: the "(c to copy)" a program offers for a URL or a
   //     token it wants you to have. That one reaches us only when tmux is set to
-  //     forward it (`set-clipboard on`) — stock tmux drops it, which is why webtmux
+  //     forward it (`set-clipboard on`) — stock tmux drops it, which is why tmuxtogo
   //     turns it on when it attaches. See pkg/tmux/settings.go.
   //
   // When the same copy reaches the ring twice (⌘C over an xterm selection, then

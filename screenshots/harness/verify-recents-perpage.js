@@ -41,10 +41,10 @@ const CLOSED = { toolbar: 'recents', hostControls: ALL, sidebar: 'floating', hos
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 const CUTS = {
@@ -105,7 +105,7 @@ async function touchDrag(cdp, from, to, steps = 12) {
   }
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost.command(n, a), [name, args]);
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost.command(n, a), [name, args]);
 
 async function visitAll(page, n) {
   const wins = await page.evaluate(() => window.splitManager.focusedUnit.layout.windows.map((w) => [w.id, window.splitManager.focusedUnit.layout.sessionName]));

@@ -48,10 +48,10 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 59
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 const TIMINGS = {
@@ -100,8 +100,8 @@ const view = (p) => p.evaluate(() => {
   };
 });
 const msgs = (p) => p.evaluate(() => window.__hostMsgs || []);
-const notice = (p) => p.evaluate(() => document.querySelector('webtmux-toolbar')?.notice || '');
-const cmd = (p, name, arg) => p.evaluate(([n, a]) => window.webtmuxHost.command(n, a), [name, arg]);
+const notice = (p) => p.evaluate(() => document.querySelector('tmuxtogo-toolbar')?.notice || '');
+const cmd = (p, name, arg) => p.evaluate(([n, a]) => window.tmuxToGoHost.command(n, a), [name, arg]);
 const inOther = (p, id) => p.evaluate((id) => window.splitManager.inOtherView(id), id);
 const go = (p, w) => p.evaluate((w) => window.splitManager.goToWindow(w.id, w.session), w);
 async function until(fn, pred, ms = 8000, every = 150) {

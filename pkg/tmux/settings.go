@@ -5,10 +5,10 @@ import (
 	"strings"
 )
 
-// The tmux status line, as a thing webtmux OWNS while it is attached.
+// The tmux status line, as a thing tmuxtogo OWNS while it is attached.
 //
 // tmux draws a status line across the bottom row of every client. In a terminal
-// that is a feature; in the browser it is a duplicate. webtmux already draws the
+// that is a feature; in the browser it is a duplicate. tmuxtogo already draws the
 // session, the window list, each window's stoplight and the copy-mode state in
 // its own toolbar and sidebar, in a form you can click — so tmux's green bar is
 // the same information again, in a row that cannot be interacted with, costing a
@@ -16,31 +16,31 @@ import (
 // attach, one click from coming back.
 //
 // SCOPE, stated plainly because it is the surprising part. tmux has no per-CLIENT
-// status option — `status` is a session option, and webtmux's primary region
+// status option — `status` is a session option, and tmuxtogo's primary region
 // attaches to the SHARED base session (see attach-web.sh mode 2), the same one an
 // ssh console is attached to. So `set-option -g status off` hides the bar in the
 // terminal too, and there is no formulation of this feature that does not. That is
 // why the decision is REMEMBERED rather than re-imposed: turn it back on once and
-// webtmux stops hiding it for as long as this tmux server lives.
+// tmuxtogo stops hiding it for as long as this tmux server lives.
 //
 // WHERE THE DECISION LIVES. In the tmux server, as a user option, not in the
 // browser: the thing being changed is server state that every client shares, so a
 // preference stored per-browser-profile would have one client hiding a bar another
-// client had deliberately turned on. @wt_status_show is the same kind of object as
-// @wt_working and @wt_state — webtmux's own memory, kept where the thing it
+// client had deliberately turned on. @ttg_status_show is the same kind of object as
+// @ttg_working and @ttg_state — tmuxtogo's own memory, kept where the thing it
 // describes is kept, and gone when the server it describes is gone.
 
 // statusShowOption records the user's DECISION: "1" = they want the bar, "0" =
 // they want it hidden, unset = they have never said, which is what makes the
 // hide-on-attach default a default rather than an override.
-const statusShowOption = "@wt_status_show"
+const statusShowOption = "@ttg_status_show"
 
-// statusSavedOption remembers what `status` was set to before webtmux hid it, so
+// statusSavedOption remembers what `status` was set to before tmuxtogo hid it, so
 // turning it back on restores THAT rather than a guess. It matters because
 // `status` is not a boolean: since tmux 2.9 it takes 2..5 as well, for a status
 // line of that many rows, and restoring a 3-row status line as plain "on" would
 // silently throw two rows of someone's configuration away.
-const statusSavedOption = "@wt_status_saved"
+const statusSavedOption = "@ttg_status_saved"
 
 // statusOff is the one value of `status` that means "not drawn". Everything else
 // — "on", "2".."5" — draws something.
@@ -54,7 +54,7 @@ const statusOff = "off"
 // a token, a diff — has no access to your clipboard. It has a byte stream. The
 // one portable way to cross that gap is OSC 52: the program writes
 // `ESC ] 52 ; c ; <base64> BEL` and the terminal emulator at the far end puts the
-// decoded text on ITS clipboard. webtmux's browser side has read that sequence
+// decoded text on ITS clipboard. tmuxtogo's browser side has read that sequence
 // since copy buffers shipped (terminal-unit.js, handleOSC52), so the far end is
 // ready. The sequence just never gets there.
 //
@@ -66,7 +66,7 @@ const statusOff = "off"
 //	          copy-pipe -w, load-buffer -w) but IGNORES the escape sequence when an
 //	          application inside a pane writes it.   <-- the default
 //	on        an application's OSC 52 is honoured: tmux stores it as a paste buffer
-//	          AND forwards it to the attached client's terminal — i.e. to webtmux,
+//	          AND forwards it to the attached client's terminal — i.e. to tmuxtogo,
 //	          i.e. to the browser.
 //
 // So on a stock tmux the app-driven half of the clipboard is off, and the failure
@@ -75,7 +75,7 @@ const statusOff = "off"
 // and 3.3a — see screenshots/harness/diag-osc52.js, which emits all three channels
 // a real program uses and reports which arrive.
 //
-// WHY WEBTMUX TURNS IT ON. webtmux exists to be the terminal at the far end of
+// WHY TMUXTOGO TURNS IT ON. tmuxtogo exists to be the terminal at the far end of
 // exactly this gap: the tmux server is on one machine, the person is on another,
 // and the clipboard they mean is the browser's. `external` is a sensible default
 // for a tmux whose client is a local terminal emulator the user already trusts;
@@ -94,21 +94,21 @@ const statusOff = "off"
 // forwarded, "0" = they do not, unset = they have never said. Same role as
 // statusShowOption, and the same reason: a default that cannot be overruled is
 // not a default.
-const clipboardChoiceOption = "@wt_clipboard_choice"
+const clipboardChoiceOption = "@ttg_clipboard_choice"
 
-// clipboardSavedOption remembers what `set-clipboard` was before webtmux turned it
+// clipboardSavedOption remembers what `set-clipboard` was before tmuxtogo turned it
 // on, so turning it back off restores THAT rather than a guess. Unlike `status`
 // this one really is a small enum, but the distinction between `off` and
 // `external` is exactly the distinction between "tmux never touches my clipboard"
 // and "tmux's own copies do" — collapsing them would quietly enable copy-mode
 // clipboard writes for someone who had turned them off.
-const clipboardSavedOption = "@wt_clipboard_saved"
+const clipboardSavedOption = "@ttg_clipboard_saved"
 
 // clipboardOn is the one value that forwards an APPLICATION's OSC 52. The others
 // (off, external) both drop it.
 const clipboardOn = "on"
 
-// clipboardDefault is tmux's own out-of-the-box value, used when webtmux is asked
+// clipboardDefault is tmux's own out-of-the-box value, used when tmuxtogo is asked
 // to turn forwarding off and has nothing remembered to restore. Restoring "off"
 // instead would leave tmux quieter than it was found.
 const clipboardDefault = "external"
@@ -123,8 +123,8 @@ type Settings struct {
 	Status string `json:"status"`
 	// On is the boolean the checkbox draws: Status != "off".
 	On bool `json:"on"`
-	// Chosen is true once the user has told webtmux which way they want it. While
-	// it is false the menu can honestly say the bar is hidden BY WEBTMUX, which is
+	// Chosen is true once the user has told tmuxtogo which way they want it. While
+	// it is false the menu can honestly say the bar is hidden BY TMUXTOGO, which is
 	// otherwise indistinguishable from a tmux.conf that turned it off.
 	Chosen bool `json:"chosen"`
 
@@ -146,7 +146,7 @@ type Settings struct {
 	RenameHook []string `json:"renameHook"`
 	// RenameOn is the boolean the checkbox draws: something is hooked.
 	RenameOn bool `json:"renameOn"`
-	// RenameSaved is whether webtmux is holding a hook it can put back. It is what
+	// RenameSaved is whether tmuxtogo is holding a hook it can put back. It is what
 	// separates "off, click to restore" from "this server has no rename hook at
 	// all", which look identical from RenameOn alone and mean very different things.
 	RenameSaved bool `json:"renameSaved"`
@@ -161,12 +161,12 @@ type Settings struct {
 // globalOption reads one server-global (session-table) option's value.
 //
 // `-q` is not optional here, and its absence is a silent failure rather than a
-// noisy one: asking for an UNSET user option (@wt_status_show before anyone has
+// noisy one: asking for an UNSET user option (@ttg_status_show before anyone has
 // decided — i.e. every first attach) makes tmux exit non-zero with "invalid
 // option", so without -q the read errors, ApplyStatusDefault takes its
 // swallow-and-return path, and the default never applies at all. -q turns "not
 // set" into the empty string, which is the answer the caller is actually asking
-// for. (The same flag is why the @wt_state read is `show-options -gqv`; the
+// for. (The same flag is why the @ttg_state read is `show-options -gqv`; the
 // flags are spelled separately here so the argv reads as what it is.)
 func globalOption(run tmuxRunner, name string) (string, error) {
 	return optionValue(run, "show-options", "-g", "-q", "-v", name)
@@ -252,7 +252,7 @@ func (c *Controller) SetStatusBar(on bool) (Settings, error) {
 	return c.ReadSettings()
 }
 
-// rememberStatus stores the CURRENT status value in @wt_status_saved so it can be
+// rememberStatus stores the CURRENT status value in @ttg_status_saved so it can be
 // restored later. Only a drawing value is worth saving — overwriting the memory
 // with "off" (which happens if this is called twice, e.g. two regions attaching)
 // would erase the very thing it exists to hold.
@@ -272,7 +272,7 @@ func (c *Controller) rememberStatus() {
 // the controller starts.
 //
 // It is a DEFAULT, not a policy: the moment the user has said what they want
-// (@wt_status_show is set either way) this does nothing at all, so reloading the
+// (@ttg_status_show is set either way) this does nothing at all, so reloading the
 // page or opening a second split region cannot undo a choice. Every failure is
 // swallowed — this runs on the attach path, and a tmux that will not answer a
 // show-options must cost a cosmetic default rather than the pane.
@@ -330,7 +330,7 @@ func (c *Controller) SetClipboard(on bool) (Settings, error) {
 }
 
 // rememberClipboard stores the CURRENT set-clipboard value so it can be restored.
-// Saving "on" is refused: that is what webtmux is about to set, so recording it
+// Saving "on" is refused: that is what tmuxtogo is about to set, so recording it
 // would overwrite the memory with the thing the memory exists to undo — which is
 // what a SECOND region attaching would otherwise do.
 func (c *Controller) rememberClipboard() {

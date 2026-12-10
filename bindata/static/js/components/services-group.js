@@ -1,7 +1,7 @@
 // The Services group in the Windows sidebar (item 106, phase 3; instances item 292): at the top the
 // live instances (click shows one, double-click renames it, drag reorders, pin, × closes the
 // instance only), then the registered services of the remote machine (add, edit, remove, Detect;
-// Open makes a new instance). A registered row is never highlighted or pinned. Edits are written whole to @wt_services through the server action
+// Open makes a new instance). A registered row is never highlighted or pinned. Edits are written whole to @ttg_services through the server action
 // (TmuxSetServices, ServicesModel.write); the launcher reads the option on its next list.
 //
 // Drawn only while the launcher answers /_launcher/services (a plain browser has no SSH
@@ -21,42 +21,42 @@ export const SERVICES_STYLE = `
   .services-group .svc-row { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
   .services-group .svc-pick { flex: 1; text-align: left; background: none; border: 0; color: inherit; cursor: pointer;
     font: inherit; padding: 2px 4px; border-radius: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .services-group .svc-pick:hover { background: var(--wt-c-1d3157, #1d3157); }
-  .services-group .svc-mismatch { color: var(--wt-c-888888, #888); font-size: 11px; margin: 0 0 4px 22px; }
+  .services-group .svc-pick:hover { background: var(--ttg-c-1d3157, #1d3157); }
+  .services-group .svc-mismatch { color: var(--ttg-c-888888, #888); font-size: 11px; margin: 0 0 4px 22px; }
   .services-group .svc-mismatch button, .services-group .svc-fix-set button { font: inherit; font-size: 11px; cursor: pointer; margin-left: 6px; }
-  .services-group .svc-fix { margin: 2px 0 8px; padding: 8px 10px; border: 1px solid var(--wt-c-4a9eff, #4a9eff); border-radius: 6px;
+  .services-group .svc-fix { margin: 2px 0 8px; padding: 8px 10px; border: 1px solid var(--ttg-c-4a9eff, #4a9eff); border-radius: 6px;
     font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
   .services-group .svc-fix p { margin: 0 0 6px; }
   .services-group .svc-fix .svc-fix-title { font-weight: 600; }
   .services-group .svc-fix .svc-fix-buttons { display: flex; gap: 8px; margin: 0 0 6px; }
-  .services-group .svc-fix .svc-fix-after { color: var(--wt-c-888888, #888); margin: 0; }
+  .services-group .svc-fix .svc-fix-after { color: var(--ttg-c-888888, #888); margin: 0; }
   .services-group .svc-fix-set { grid-column: 1 / -1; font-size: 12px; }
-  .services-group .svc-sub { color: var(--wt-c-888888, #888); font-size: 12px; margin: 6px 0 2px; }
+  .services-group .svc-sub { color: var(--ttg-c-888888, #888); font-size: 12px; margin: 6px 0 2px; }
   .services-group .svc-inst-row { position: relative; }
   .services-group .svc-inst-row[draggable] { cursor: grab; }
   .services-group .svc-inst-row.dragging { opacity: 0.4; }
   .services-group .svc-inst-row.drop-before::before, .services-group .svc-inst-row.drop-after::after {
-    content: ''; position: absolute; left: 0; right: 0; height: 2px; background: var(--wt-c-4a9eff, #4a9eff); }
+    content: ''; position: absolute; left: 0; right: 0; height: 2px; background: var(--ttg-c-4a9eff, #4a9eff); }
   .services-group .svc-inst-row.drop-before::before { top: -1px; }
   .services-group .svc-inst-row.drop-after::after { bottom: -1px; }
-  .services-group .svc-inst-row.active .svc-pick { background: var(--wt-c-1d3157, #1d3157); box-shadow: inset 2px 0 0 var(--wt-c-4a9eff, #4a9eff); }
+  .services-group .svc-inst-row.active .svc-pick { background: var(--ttg-c-1d3157, #1d3157); box-shadow: inset 2px 0 0 var(--ttg-c-4a9eff, #4a9eff); }
   .services-group .svc-rename { flex: 1; min-width: 0; font: inherit; }
-  .services-group .svc-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--wt-c-666666, #666); flex: none; }
-  .services-group .svc-dot.up { background: var(--wt-c-3fb950, #3fb950); }
-  .services-group .svc-port { color: var(--wt-c-888888, #888); font-size: 12px; }
-  .services-group .svc-act { background: none; border: 0; color: var(--wt-c-aaaaaa, #aaa); cursor: pointer; font-size: 14px; }
+  .services-group .svc-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ttg-c-666666, #666); flex: none; }
+  .services-group .svc-dot.up { background: var(--ttg-c-3fb950, #3fb950); }
+  .services-group .svc-port { color: var(--ttg-c-888888, #888); font-size: 12px; }
+  .services-group .svc-act { background: none; border: 0; color: var(--ttg-c-aaaaaa, #aaa); cursor: pointer; font-size: 14px; }
   .services-group .svc-pin { opacity: 0.55; }
-  .services-group .svc-pin.on { opacity: 1; color: var(--wt-c-4a9eff, #4a9eff); }
+  .services-group .svc-pin.on { opacity: 1; color: var(--ttg-c-4a9eff, #4a9eff); }
   .services-group .svc-form { display: grid; grid-template-columns: auto 1fr; gap: 4px 6px; margin: 4px 0; font-size: 13px; }
   .services-group .svc-form input { min-width: 0; }
   .services-group .svc-form .svc-buttons { grid-column: 1 / -1; display: flex; gap: 6px; }
   .services-group .svc-reach { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 2px; border: 0; padding: 0; margin: 2px 0; }
   .services-group .svc-reach label { display: flex; align-items: baseline; gap: 6px; }
-  .services-group .svc-reach .svc-why { color: var(--wt-c-888888, #888); font-size: 12px; }
-  .services-group .svc-public { color: var(--wt-c-d29922, #d29922); font-size: 12px; }
-  .services-group .svc-err { color: var(--wt-c-ff7b72, #ff7b72); font-size: 12px; }
+  .services-group .svc-reach .svc-why { color: var(--ttg-c-888888, #888); font-size: 12px; }
+  .services-group .svc-public { color: var(--ttg-c-d29922, #d29922); font-size: 12px; }
+  .services-group .svc-err { color: var(--ttg-c-ff7b72, #ff7b72); font-size: 12px; }
   .services-group .svc-detected { font-size: 13px; }
-  .services-group .svc-empty { color: var(--wt-c-888888, #888); font-size: 13px; }
+  .services-group .svc-empty { color: var(--ttg-c-888888, #888); font-size: 13px; }
 `;
 
 const draftOf = (host) => host._svcDraft || null;
@@ -65,7 +65,7 @@ const setDraft = (host, d) => { host._svcDraft = d; host.requestUpdate(); };
 // drawn the field lift (field-lift.js) brings it into view (item 312).
 const showRefusal = (host, d) => {
   setDraft(host, d);
-  Promise.resolve(host.updateComplete).then(() => window.dispatchEvent(new CustomEvent('webtmux-lift-note')));
+  Promise.resolve(host.updateComplete).then(() => window.dispatchEvent(new CustomEvent('tmuxtogo-lift-note')));
 };
 
 // Open the editor: `name` an existing service's, '' for a new one (`seed` prefills it).
@@ -233,7 +233,7 @@ function form(host, d) {
       <fieldset class="svc-reach" aria-label="Who can reach it">
         <label><input type="radio" name="svc-reach" class="svc-in-private" .checked=${!d.public}
           @change=${() => { d.public = false; host.requestUpdate(); }}> Private
-          <span class="svc-why">Only webtmux can open it.</span></label>
+          <span class="svc-why">Only tmuxtogo can open it.</span></label>
         <label><input type="radio" name="svc-reach" class="svc-in-public" .checked=${!!d.public}
           @change=${() => { d.public = true; host.requestUpdate(); }}> Public
           <span class="svc-why">Other apps on this device can reach it at 127.0.0.1:${publicPortHint(host, d)}.</span></label>
@@ -256,10 +256,10 @@ function publicPortHint(host, d) {
 }
 
 // Pin a service to Pinned (or unpin it), as a window row's pin does: the SplitManager
-// owns Pinned, so this only asks (webtmux-preview-pin); host.previewIds says which are in.
+// owns Pinned, so this only asks (tmuxtogo-preview-pin); host.previewIds says which are in.
 function pinButton(id, name, on) {
   const label = on ? `Unpin ${name}` : `Pin ${name} to the pinned bar`;
-  const ask = () => window.dispatchEvent(new CustomEvent('webtmux-preview-pin', {
+  const ask = () => window.dispatchEvent(new CustomEvent('tmuxtogo-preview-pin', {
     detail: { windowId: id, session: '', index: '◍', name },
   }));
   return html`<button class="svc-act svc-pin ${on ? 'on' : ''}" type="button" aria-pressed=${on ? 'true' : 'false'}

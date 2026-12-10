@@ -41,10 +41,10 @@ const panels = (shown = {}) => Object.fromEntries(PANELS.map((id) => [id, { show
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  window.__webtmuxHostInit = { v: 2, profile };
+  window.__tmuxToGoHostInit = { v: 2, profile };
   // Every change of the sidebar's collapse, sampled each frame (what the person could see).
   window.__collapses = [];
   const tick = () => {
@@ -88,7 +88,7 @@ async function newPage(browser, profile, viewport, errors) {
   await sleep(1200);
   return { ctx, page };
 }
-const view = (page, v) => page.evaluate((v) => window.webtmuxHost.view(v), v);
+const view = (page, v) => page.evaluate((v) => window.tmuxToGoHost.view(v), v);
 
 // A point on the terminal outside the sidebar's box (on the side with more room).
 const terminalBeside = (page) => page.evaluate(() => {

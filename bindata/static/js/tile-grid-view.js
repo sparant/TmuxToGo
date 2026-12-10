@@ -76,12 +76,12 @@ export const TILE_GRID_CSS_TEXT = `
   .tg-cell, .tg-head { position: absolute; box-sizing: border-box; }
   .tg-head {
     display: flex; align-items: center; padding: 0 6px; overflow: hidden; white-space: nowrap;
-    font-size: 12px; color: var(--wt-c-8aa4cc, #8aa4cc); text-overflow: ellipsis;
+    font-size: 12px; color: var(--ttg-c-8aa4cc, #8aa4cc); text-overflow: ellipsis;
   }
   .tg-head.tg-cont::after { content: ' (cont.)'; opacity: 0.6; margin-left: 4px; }
-  .tg-cell.tg-over { outline: 2px solid var(--wt-c-4fd6ff, #4fd6ff); outline-offset: -2px; }
-  .tg-cell.tg-cursor { outline: 2px solid var(--wt-c-4a9eff, #4a9eff); outline-offset: -2px; }
-  .tg-cell.tg-armed { outline: 2px dashed var(--wt-c-4fd6ff, #4fd6ff); outline-offset: -2px; }
+  .tg-cell.tg-over { outline: 2px solid var(--ttg-c-4fd6ff, #4fd6ff); outline-offset: -2px; }
+  .tg-cell.tg-cursor { outline: 2px solid var(--ttg-c-4a9eff, #4a9eff); outline-offset: -2px; }
+  .tg-cell.tg-armed { outline: 2px dashed var(--ttg-c-4fd6ff, #4fd6ff); outline-offset: -2px; }
   .tg-dots {
     box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 4px;
     touch-action: none; flex: 0 0 var(--tg-dots-band, 36px);
@@ -92,8 +92,8 @@ export const TILE_GRID_CSS_TEXT = `
     width: 18px; height: 18px; padding: 0; border: none; background: none; cursor: pointer;
     display: flex; align-items: center; justify-content: center;
   }
-  .tg-dot::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--wt-c-2c5a94, #2c5a94); }
-  .tg-dot.tg-on::before { background: var(--wt-c-4fd6ff, #4fd6ff); }
+  .tg-dot::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--ttg-c-2c5a94, #2c5a94); }
+  .tg-dot.tg-on::before { background: var(--ttg-c-4fd6ff, #4fd6ff); }
   /* The compact dots (item 260, tile-grid.js dotsCompact): a short box's thin strip with
      smaller dots, one after another with no gaps; each dot's hit area reaches DOTS_REACH
      into the pages' edge (::after), so the target stays DOTS_COMPACT_BAND + DOTS_REACH.

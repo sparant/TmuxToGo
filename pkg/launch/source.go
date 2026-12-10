@@ -1,8 +1,8 @@
 package launch
 
-// Binary sources — where the launcher gets a webtmux for the target platform.
+// Binary sources — where the launcher gets a tmuxtogo for the target platform.
 //
-// The launcher needs exactly two things from wherever webtmux comes from, and
+// The launcher needs exactly two things from wherever tmuxtogo comes from, and
 // neither is GitHub-specific: the sha256 of the asset for a platform WITHOUT
 // transferring it, and the bytes once the digest has decided a transfer is
 // needed. That split is the whole design — Digest answers "is a copy needed?"
@@ -30,7 +30,7 @@ import (
 	"time"
 )
 
-// Source is the launcher's only view of where webtmux binaries come from.
+// Source is the launcher's only view of where tmuxtogo binaries come from.
 type Source interface {
 	// Kind is a short tag for the source line: "local", "file", "release".
 	Kind() string
@@ -51,7 +51,7 @@ type Source interface {
 // assetName is the release asset filename for a platform — and, not by
 // coincidence, exactly what `make cross-compile` writes into builds/. That
 // identity is what makes a local build directory a drop-in release.
-func assetName(platform string) string { return "webtmux-" + platform }
+func assetName(platform string) string { return "tmuxtogo-" + platform }
 
 func sha256Reader(r io.Reader) (string, error) {
 	h := sha256.New()
@@ -82,7 +82,7 @@ func short12(digest string) string {
 // local directory source — the development path
 // ---------------------------------------------------------------------------
 
-// dirSource reads `<dir>/webtmux-<platform>`. It deliberately does NOT read a
+// dirSource reads `<dir>/tmuxtogo-<platform>`. It deliberately does NOT read a
 // SHA256SUMS file even if one is present (because `make checksums` ran):
 // hashing the bytes we are about to send cannot go stale, and a sums file can.
 type dirSource struct {
@@ -151,9 +151,9 @@ func (d *dirSource) missing(platform string) error {
 	var have []string
 	ents, _ := os.ReadDir(d.dir)
 	for _, e := range ents {
-		// builds/ also holds webtmux-launch-<os>-<arch>; listing those as
-		// candidate webtmux assets would be actively misleading.
-		if strings.HasPrefix(e.Name(), "webtmux-") && !strings.HasPrefix(e.Name(), "webtmux-launch") && !strings.HasSuffix(e.Name(), ".sh") {
+		// builds/ also holds tmuxtogo-launch-<os>-<arch>; listing those as
+		// candidate tmuxtogo assets would be actively misleading.
+		if strings.HasPrefix(e.Name(), "tmuxtogo-") && !strings.HasPrefix(e.Name(), "tmuxtogo-launch") && !strings.HasSuffix(e.Name(), ".sh") {
 			have = append(have, e.Name())
 		}
 	}
@@ -171,7 +171,7 @@ func (d *dirSource) missing(platform string) error {
 
 // fileSource deploys one exact file, ignoring platform naming entirely. This is
 // for "deploy *this* binary, right now" — typically the output of a plain
-// `go build` for a single target, where inventing a webtmux-<platform> name
+// `go build` for a single target, where inventing a tmuxtogo-<platform> name
 // would be pure ceremony.
 type fileSource struct{ file string }
 
@@ -182,10 +182,10 @@ func newFileSource(path string) (*fileSource, error) {
 	}
 	st, err := os.Stat(abs)
 	if err != nil {
-		return nil, fmt.Errorf("--webtmux-binary=%s: %v", path, err)
+		return nil, fmt.Errorf("--tmuxtogo-binary=%s: %v", path, err)
 	}
 	if st.IsDir() {
-		return nil, fmt.Errorf("--webtmux-binary=%s: is a directory (use --webtmux-source for a build directory)", path)
+		return nil, fmt.Errorf("--tmuxtogo-binary=%s: is a directory (use --tmuxtogo-source for a build directory)", path)
 	}
 	return &fileSource{file: abs}, nil
 }
@@ -213,7 +213,7 @@ func (f *fileSource) BuiltAt(string) (time.Time, bool) {
 // by GitHub's own redirect.
 type releaseSource struct {
 	owner, repo, version string
-	cacheDir             string // ~/.cache/webtmux-launch/<version>
+	cacheDir             string // ~/.cache/tmuxtogo-launch/<version>
 	client               *http.Client
 	sums                 map[string]string // parsed SHA256SUMS, cached in memory
 	// advise words the advice after a failed fetch (Deps.Advise).
@@ -418,7 +418,7 @@ func (e *republishedError) Error() string {
 	if !e.cachedAt.IsZero() {
 		when = "on " + e.cachedAt.Format("2006-01-02")
 	}
-	return fmt.Sprintf(`the webtmux %s release on GitHub has changed since this launcher first used it:
+	return fmt.Sprintf(`the tmuxtogo %s release on GitHub has changed since this launcher first used it:
   %s  checksum cached %s: %s
   %s  checksum GitHub serves now:  %s  (the download matches this)
 That happens when a release is republished — or when someone replaces its files.
@@ -523,13 +523,13 @@ func writeFileAtomic(path string, b []byte, mode os.FileMode) error {
 // resolution
 // ---------------------------------------------------------------------------
 
-// sourceEnv is the ambient form of --webtmux-source, for a dev shell that wants
+// sourceEnv is the ambient form of --tmuxtogo-source, for a dev shell that wants
 // it on every launch.
-const sourceEnv = "WEBTMUX_LAUNCH_SOURCE"
+const sourceEnv = "TMUXTOGO_LAUNCH_SOURCE"
 
 // resolveSource picks the backend. Precedence, highest first:
 //
-//	--webtmux-binary > --webtmux-source > $WEBTMUX_LAUNCH_SOURCE
+//	--tmuxtogo-binary > --tmuxtogo-source > $TMUXTOGO_LAUNCH_SOURCE
 //	  > -X main.DefaultSource > beside the launcher binary > GitHub release
 //
 // "Beside the launcher" means the directory the running launcher was executed
@@ -547,24 +547,24 @@ const sourceEnv = "WEBTMUX_LAUNCH_SOURCE"
 // visible rather than silent.
 func resolveSource(o *Options, getenv func(string) string, cacheRoot string) (Source, string, error) {
 	switch {
-	case o.webtmuxBinary != "":
-		s, err := newFileSource(o.webtmuxBinary)
-		return s, "--webtmux-binary", err
-	case o.webtmuxSource != "":
-		s, err := newDirSource(o.webtmuxSource, "--webtmux-source")
-		return s, "--webtmux-source", err
+	case o.tmuxToGoBinary != "":
+		s, err := newFileSource(o.tmuxToGoBinary)
+		return s, "--tmuxtogo-binary", err
+	case o.tmuxToGoSource != "":
+		s, err := newDirSource(o.tmuxToGoSource, "--tmuxtogo-source")
+		return s, "--tmuxtogo-source", err
 	case getenv(sourceEnv) != "":
 		s, err := newDirSource(getenv(sourceEnv), sourceEnv)
 		return s, "$" + sourceEnv, err
 	case DefaultSource != "":
 		s, err := newDirSource(DefaultSource, "main.DefaultSource")
 		return s, "main.DefaultSource (make launcher-dev)", err
-	case o.webtmuxBundle != "":
+	case o.tmuxToGoBundle != "":
 		// The front-end's own builds (bundle.go) for a target it has one for;
 		// the release otherwise, and also when the bundle cannot be read.
-		b, err := loadBundle(o.webtmuxBundle)
+		b, err := loadBundle(o.tmuxToGoBundle)
 		if err == nil && b.has(o.platformHint) {
-			return b, "--webtmux-bundle", nil
+			return b, "--tmuxtogo-bundle", nil
 		}
 		why := "no bundled build for " + o.platformHint + " in this app"
 		if err != nil {
@@ -573,7 +573,7 @@ func resolveSource(o *Options, getenv func(string) string, cacheRoot string) (So
 		if RepoOwner == "" || RepoName == "" {
 			return nil, "", errors.New(why + ", and this launcher has no release repo baked in")
 		}
-		return newReleaseSource(RepoOwner, RepoName, o.webtmuxVersion, cacheRoot), why + "; GitHub release", nil
+		return newReleaseSource(RepoOwner, RepoName, o.tmuxToGoVersion, cacheRoot), why + "; GitHub release", nil
 	default:
 		// Beside the launcher, but only when the asset for THIS target is
 		// actually there. A directory that happens to hold some other
@@ -586,9 +586,9 @@ func resolveSource(o *Options, getenv func(string) string, cacheRoot string) (So
 			}
 		}
 		if RepoOwner == "" || RepoName == "" {
-			return nil, "", errors.New("this launcher was built without a release repo baked in\n(put " + assetName(o.platformHint) + " next to this binary, or pass --webtmux-source <dir>)")
+			return nil, "", errors.New("this launcher was built without a release repo baked in\n(put " + assetName(o.platformHint) + " next to this binary, or pass --tmuxtogo-source <dir>)")
 		}
-		return newReleaseSource(RepoOwner, RepoName, o.webtmuxVersion, cacheRoot), "GitHub release (default)", nil
+		return newReleaseSource(RepoOwner, RepoName, o.tmuxToGoVersion, cacheRoot), "GitHub release (default)", nil
 	}
 }
 
@@ -611,11 +611,11 @@ func resolveSourceIn(o *Options, env Env, adv advisor) (Source, string, error) {
 // the nastiest failure mode in this design.
 func validateSourceConfig(o *Options, getenv func(string) string) error {
 	switch {
-	case o.webtmuxBinary != "":
-		_, err := newFileSource(o.webtmuxBinary)
+	case o.tmuxToGoBinary != "":
+		_, err := newFileSource(o.tmuxToGoBinary)
 		return err
-	case o.webtmuxSource != "":
-		_, err := newDirSource(o.webtmuxSource, "--webtmux-source")
+	case o.tmuxToGoSource != "":
+		_, err := newDirSource(o.tmuxToGoSource, "--tmuxtogo-source")
 		return err
 	case getenv(sourceEnv) != "":
 		_, err := newDirSource(getenv(sourceEnv), sourceEnv)
@@ -641,7 +641,7 @@ func launcherDir() string {
 	return filepath.Dir(exe)
 }
 
-// sourceLine is the one line every run prints about where webtmux came from.
+// sourceLine is the one line every run prints about where tmuxtogo came from.
 // Local mode trades the release's provenance for iteration speed, so a run must
 // never leave you guessing what got deployed.
 func sourceLine(s Source, platform, digest string) string {

@@ -47,7 +47,7 @@ test('paste/drop events: images only when there is no text', () => {
 });
 
 test('the pasted path is shell-escaped and followed by a space', () => {
-  assert.equal(pastedPathText('/workspace/.webtmux-paste/paste-1.png'), '/workspace/.webtmux-paste/paste-1.png ');
+  assert.equal(pastedPathText('/workspace/.tmuxtogo-paste/paste-1.png'), '/workspace/.tmuxtogo-paste/paste-1.png ');
   assert.equal(pastedPathText('/a b/c$(x).png'), '/a\\ b/c\\$\\(x\\).png ');
 });
 

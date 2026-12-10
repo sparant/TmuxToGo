@@ -10,13 +10,13 @@ func TestSetCommonStateWritesItsOption(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &optCtrl{opt: "@wt_state_iphone-default"}
+	c := &optCtrl{opt: "@ttg_state_iphone-default"}
 	wt.SetTmuxController(c)
 	if err := wt.handleTmuxMessage(TmuxSetCommonState, []byte(`{"save":{"dir":"/x"}}`)); err != nil {
 		t.Fatal(err)
 	}
-	if len(c.wrote) != 1 || c.wrote[0] != "@wt_common_state" {
-		t.Fatalf("common write went to %v, want only @wt_common_state", c.wrote)
+	if len(c.wrote) != 1 || c.wrote[0] != "@ttg_common_state" {
+		t.Fatalf("common write went to %v, want only @ttg_common_state", c.wrote)
 	}
 }
 
@@ -55,7 +55,7 @@ func TestSetServicesWritesItsOptionCanonically(t *testing.T) {
 	if err := wt.handleTmuxMessage(TmuxSetServices, []byte(` [ {"name":"nb","port":8888,"path":"lab"} ] `)); err != nil {
 		t.Fatal(err)
 	}
-	if len(c.wrote) != 1 || c.wrote[0] != "@wt_services" {
+	if len(c.wrote) != 1 || c.wrote[0] != "@ttg_services" {
 		t.Fatalf("wrote %v", c.wrote)
 	}
 }

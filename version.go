@@ -7,16 +7,16 @@ import (
 
 	cli "github.com/urfave/cli/v3"
 
-	"webtmux/server"
+	"tmuxtogo/server"
 )
 
 var Version = "unknown_version"
 
-// printVersion is `webtmux --version`. The first line is the long-standing
-// "webtmux version <version>", unchanged: launchers before v0.4.0 read only
+// printVersion is `tmuxtogo --version`. The first line is the long-standing
+// "tmuxtogo version <version>", unchanged: launchers before v0.4.0 read only
 // that line, and the release script checks it against the tag. The commit and
 // build-time lines after it
-// let webtmux-launch name a running build that is not a tag — a container's
+// let tmuxtogo-launch name a running build that is not a tag — a container's
 // "local" build, a dev build copied over — and say when it was built. They are
 // the same two stamps as the UI's build chip.
 func printVersion(cmd *cli.Command) {

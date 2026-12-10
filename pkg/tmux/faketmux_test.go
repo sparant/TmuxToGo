@@ -32,12 +32,12 @@ type fakeServer struct {
 	panes    []map[string]string
 	clients  []map[string]string
 
-	state string // @wt_state, returned by show-options -gqv
-	marks string // @webtmux-marks, returned by show-options -sqv (+ newline when set)
+	state string // @ttg_state, returned by show-options -gqv
+	marks string // @tmuxtogo-marks, returned by show-options -sqv (+ newline when set)
 
 	// options models tmux's SCOPED option store, keyed "<scope>/<name>" where scope
 	// is "global" or a session id ("$0"). Only consulted for named options other
-	// than @wt_state, so the state tests above are untouched. `-A` resolves the
+	// than @ttg_state, so the state tests above are untouched. `-A` resolves the
 	// inheritance chain (session, then global) exactly as tmux does — which is the
 	// distinction the scrollback code depends on: an option a session merely
 	// INHERITS must read back empty without it, or a temporary override could never
@@ -49,7 +49,7 @@ type fakeServer struct {
 	// nextPane numbers the panes split-window creates, so a test can watch a
 	// rebuild replace a window's panes one at a time.
 	nextPane int
-	// runShellVerdict, when set, is what a `run-shell` writes into @wt_history_conf
+	// runShellVerdict, when set, is what a `run-shell` writes into @ttg_history_conf
 	// — standing in for the config-writing script, which really does report back
 	// through a tmux option (see persistScript).
 	runShellVerdict string
@@ -229,11 +229,11 @@ func (f *fakeServer) run(args ...string) (string, error) {
 		return "", nil
 
 	case "show-options":
-		// @wt_state keeps its dedicated slot; everything else comes from the scoped
+		// @ttg_state keeps its dedicated slot; everything else comes from the scoped
 		// option store.
 		name := args[len(args)-1]
 		if name == MarksOption && len(args) > 4 && args[3] == ";" {
-			// The layout's combined read: @wt_state, a marker line, @webtmux-marks.
+			// The layout's combined read: @ttg_state, a marker line, @tmuxtogo-marks.
 			st := state
 			if st != "" && !strings.HasSuffix(st, "\n") {
 				st += "\n"
@@ -243,7 +243,7 @@ func (f *fakeServer) run(args ...string) (string, error) {
 		if name == MarksOption {
 			return f.marks, nil
 		}
-		if name != "@wt_state" {
+		if name != "@ttg_state" {
 			return f.showOption(args, name), nil
 		}
 		return state, nil
@@ -466,10 +466,10 @@ func oneSessionServer() *fakeServer {
 		}},
 		windows: []map[string]string{
 			{"window_id": "@0", "window_index": "0", "window_active": "1",
-				"window_name": "shell", "@wt_working": "1",
+				"window_name": "shell", "@ttg_working": "1",
 				"session_id": "$0", "session_name": "services"},
 			{"window_id": "@1", "window_index": "1", "window_active": "0",
-				"window_name": "build", "@wt_working": "",
+				"window_name": "build", "@ttg_working": "",
 				"session_id": "$0", "session_name": "services"},
 		},
 		panes: []map[string]string{

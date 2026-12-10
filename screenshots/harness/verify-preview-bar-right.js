@@ -34,10 +34,10 @@ const measure = () => page.evaluate(() => {
     const b = el.getBoundingClientRect();
     return { l: Math.round(b.left), r: Math.round(b.right), w: Math.round(b.width) };
   };
-  const pip = document.querySelector('webtmux-pip');
+  const pip = document.querySelector('tmuxtogo-pip');
   return {
     bar: r(pip.shadowRoot.querySelector('.bar.on')),
-    side: r(document.querySelector('webtmux-sidebar')),
+    side: r(document.querySelector('tmuxtogo-sidebar')),
     split: r(document.querySelector('.split-root')),
     term: r(document.querySelector('.region-term')),
   };
@@ -46,7 +46,7 @@ const measure = () => page.evaluate(() => {
 async function pose(opts) {
   await mgr((m, o) => {
     // Through the panels' own float/mount toggles: a bare `overlay =` is reset by
-    // the next @wt_state sync, which still holds the persisted mode.
+    // the next @ttg_state sync, which still holds the persisted mode.
     if (m.sidebar.overlay !== o.sideOverlay) m.sidebar.toggleOverlay();
     m.sidebar.collapsed = o.sideCollapsed;
     m.pip.setEdge(o.edge);

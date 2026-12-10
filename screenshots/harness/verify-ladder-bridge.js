@@ -1,7 +1,7 @@
 // Verification driver: the page's hosted DRIVEN mode (plan-connection-ladder.md phase 3;
 // resources/js/ladder-bridge.js, link-driven.js, terminal-unit.js).
 //
-// A fake native host (window.webkit.messageHandlers.webtmuxHost) records every message. With
+// A fake native host (window.webkit.messageHandlers.tmuxToGoHost) records every message. With
 // `driven: true` in the init object the page recovers nothing itself:
 //   • hello(runId) answers helloResult with the run id, bridge 2 and a doc id; hello (the
 //     announce) says driven: true and lists the 'ladder' feature;
@@ -32,10 +32,10 @@ const tmux = (...a) => execFileSync('tmux', ['-S', SOCK, ...a], { encoding: 'utf
 const fakeHost = (arg) => {
   window.__hostMsgs = [];
   if (arg.handler) {
-    window.webkit = { messageHandlers: { webtmuxHost: {
+    window.webkit = { messageHandlers: { tmuxToGoHost: {
       postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
     } } };
-    window.__webtmuxHostInit = { v: 1, ...(arg.driven ? { driven: true } : {}), profile: { toolbar: 'full' } };
+    window.__tmuxToGoHostInit = { v: 1, ...(arg.driven ? { driven: true } : {}), profile: { toolbar: 'full' } };
   }
 };
 const msgs = (page) => page.evaluate(() => window.__hostMsgs);
@@ -64,13 +64,13 @@ async function driven(browser) {
   const { ctx, page, errors } = await open(browser, { handler: true, driven: true });
   const hello = (await msgs(page)).find((m) => m.type === 'hello');
   check('driven: the announce says driven and lists the ladder feature', hello?.driven === true && hello.features.includes('ladder'), JSON.stringify(hello && [hello.driven, hello.features.slice(-2)]));
-  check('driven: the API has hello, check and reconnect', await page.evaluate(() => ['hello', 'check', 'reconnect'].every((k) => typeof window.webtmuxHost[k] === 'function')));
+  check('driven: the API has hello, check and reconnect', await page.evaluate(() => ['hello', 'check', 'reconnect'].every((k) => typeof window.tmuxToGoHost[k] === 'function')));
 
-  await page.evaluate(() => window.webtmuxHost.hello('h1'));
+  await page.evaluate(() => window.tmuxToGoHost.hello('h1'));
   const h = await answer(page, 'helloResult', 'h1', 2000);
-  check('driven: hello(runId) answers helloResult tagged h1 with bridge 2 and a doc id', h?.bridge === 2 && h.webtmux === true && !!h.docId && h.driven === true, JSON.stringify(h));
+  check('driven: hello(runId) answers helloResult tagged h1 with bridge 2 and a doc id', h?.bridge === 2 && h.tmuxtogo === true && !!h.docId && h.driven === true, JSON.stringify(h));
 
-  await page.evaluate(() => window.webtmuxHost.check('c1', 3000));
+  await page.evaluate(() => window.tmuxToGoHost.check('c1', 3000));
   const c1 = await answer(page, 'checkResult', 'c1', 5000);
   check('driven: check(c1) is ok, each socket with a round trip', c1?.ok === true && c1.sockets.length > 0 && c1.sockets.every((s) => typeof s.rttMs === 'number'), JSON.stringify(c1));
 
@@ -80,11 +80,11 @@ async function driven(browser) {
   check('driven: a closed socket is reported as socketClosed (unit 0, primary)', closed?.unit === 0 && closed.primary === true, JSON.stringify(closed));
 
   // Keys typed while it is down.
-  const typed = await page.evaluate(() => window.webtmuxHost.command('text', 'echo $((6*7))\r'));
+  const typed = await page.evaluate(() => window.tmuxToGoHost.command('text', 'echo $((6*7))\r'));
   check('driven: text typed while the socket is down is accepted (kept)', typed === true);
-  check('driven: the legacy reconnect command is refused', (await page.evaluate(() => window.webtmuxHost.command('reconnect'))) === false);
+  check('driven: the legacy reconnect command is refused', (await page.evaluate(() => window.tmuxToGoHost.command('reconnect'))) === false);
 
-  await page.evaluate(() => window.webtmuxHost.check('c2', 2000));
+  await page.evaluate(() => window.tmuxToGoHost.check('c2', 2000));
   const c2 = await answer(page, 'checkResult', 'c2', 4000);
   check('driven: a check with a dead socket fails and says closed', c2?.ok === false && c2.sockets[0].reason === 'closed', JSON.stringify(c2));
 
@@ -93,11 +93,11 @@ async function driven(browser) {
   const st = await socketsOpen(page);
   check('driven: no timer of the page reopened it in 13 s (past the 10 s reconnect interval)', st[0] !== 1 && st[0] !== 0, JSON.stringify(st));
 
-  await page.evaluate(() => window.webtmuxHost.reconnect('r1', 10000));
+  await page.evaluate(() => window.tmuxToGoHost.reconnect('r1', 10000));
   const r1 = await answer(page, 'reconnectResult', 'r1', 12000);
   check('driven: reconnect(r1) reopens every socket and answers ok', r1?.ok === true && r1.sockets.every((s) => s.ok), JSON.stringify(r1));
 
-  await page.evaluate(() => window.webtmuxHost.check('c3', 3000));
+  await page.evaluate(() => window.tmuxToGoHost.check('c3', 3000));
   const c3 = await answer(page, 'checkResult', 'c3', 5000);
   check('driven: a check after the reconnect is ok', c3?.ok === true, JSON.stringify(c3));
 
@@ -107,14 +107,14 @@ async function driven(browser) {
   const hits = screen.split('\n').filter((l) => l.trim() === '42').length;
   check('driven: the kept keys arrived exactly once (one "42" line, not zero, not two)', hits === 1, `lines=${hits}`);
   // Another reconnect replays nothing.
-  await page.evaluate(() => window.webtmuxHost.reconnect('r2', 10000));
+  await page.evaluate(() => window.tmuxToGoHost.reconnect('r2', 10000));
   await answer(page, 'reconnectResult', 'r2', 12000);
   await sleep(1500);
   const again = tmux('capture-pane', '-p', '-t', 'dev', '-S', '-30').split('\n').filter((l) => l.trim() === '42').length;
   check('driven: a second reconnect does not replay sent keys', again === 1, `lines=${again}`);
 
   // A newer run supersedes the older.
-  await page.evaluate(() => { window.webtmuxHost.check('old', 3000); window.webtmuxHost.check('new', 3000); });
+  await page.evaluate(() => { window.tmuxToGoHost.check('old', 3000); window.tmuxToGoHost.check('new', 3000); });
   await answer(page, 'checkResult', 'new', 5000);
   await sleep(500);
   check('driven: a superseded check never answers', !(await msgs(page)).some((m) => m.runId === 'old'));

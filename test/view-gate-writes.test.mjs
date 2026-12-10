@@ -98,16 +98,16 @@ test('a view writer: the page\'s own sidebar and Exposé events move no panel', 
   ph.setViewWriter(true);
   log.length = 0;
   m.sidebar.collapsed = false;
-  win.fire('webtmux-sidebar-collapsed', { collapsed: false });
+  win.fire('tmuxtogo-sidebar-collapsed', { collapsed: false });
   assert.equal(ph.panel, 'none');
   m.sidebar.collapsed = true;
-  win.fire('webtmux-expose-open', { open: true });
+  win.fire('tmuxtogo-expose-open', { open: true });
   assert.equal(ph.panel, 'none');
   assert.deepEqual(log, [], 'nothing was placed');
   assert.equal(m.pip.placement, 'parked');
   // Without a writer the same events still follow the person (desktop, non-writing host).
   ph.setViewWriter(false);
-  win.fire('webtmux-expose-open', { open: true });
+  win.fire('tmuxtogo-expose-open', { open: true });
   assert.equal(ph.panel, 'expose');
 });
 

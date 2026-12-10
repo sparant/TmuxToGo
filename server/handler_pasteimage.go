@@ -10,11 +10,11 @@ import (
 	"path/filepath"
 	"time"
 
-	"webtmux/webtty"
+	"tmuxtogo/webtty"
 )
 
 // pasteImageReply is what the browser gets back. Path is what it pastes into
-// the pane; File is where the bytes actually are (webtmux's view), reported so
+// the pane; File is where the bytes actually are (tmuxtogo's view), reported so
 // a path that the program then cannot open can be explained.
 type pasteImageReply struct {
 	OK    bool   `json:"ok"`
@@ -39,7 +39,7 @@ func (server *Server) handlePasteImage(w http.ResponseWriter, r *http.Request) {
 	}
 	if ok, why := server.transferAllowed(); !ok {
 		if !server.options.PermitWrite {
-			why = "This webtmux is read-only (started without -w), so it will not paste into a pane."
+			why = "This tmuxtogo is read-only (started without -w), so it will not paste into a pane."
 		}
 		writeTransferJSON(w, http.StatusForbidden, pasteImageReply{Error: why})
 		return
@@ -63,7 +63,7 @@ func (server *Server) handlePasteImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tmp, err := os.CreateTemp(dir, ".webtmux-paste-*")
+	tmp, err := os.CreateTemp(dir, ".tmuxtogo-paste-*")
 	if err != nil {
 		writeTransferJSON(w, http.StatusOK, pasteImageReply{Error: fmt.Sprintf("could not write into %s: %v", dir, err)})
 		return
@@ -84,7 +84,7 @@ func (server *Server) handlePasteImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 0644, not CreateTemp's 0600: the reader is the program in the pane, which
-	// may run as a different user (a container's uid) than webtmux does.
+	// may run as a different user (a container's uid) than tmuxtogo does.
 	if err := os.Chmod(tmpName, 0o644); err != nil {
 		log.Printf("paste-image: could not set permissions on %s: %v", tmpName, err)
 	}
@@ -100,7 +100,7 @@ func (server *Server) handlePasteImage(w http.ResponseWriter, r *http.Request) {
 		if m, err := server.captureStore.PanePathMap(win); err == nil {
 			paneMap = m
 		} else {
-			log.Printf("paste-image: could not read @wt_path_map for %s: %v", win, err)
+			log.Printf("paste-image: could not read @ttg_path_map for %s: %v", win, err)
 		}
 	}
 	path := webtty.PastePathForPane(local, paneMap)

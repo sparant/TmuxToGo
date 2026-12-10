@@ -18,9 +18,9 @@ import (
 //
 // JSON, rather than a delimited string, because the payload is arbitrary command
 // lines: a pipeline contains '|', a for-loop contains ';', and any single-byte
-// delimiter picked here would be one somebody's command needs. @wt_state already
+// delimiter picked here would be one somebody's command needs. @ttg_state already
 // establishes JSON-in-a-tmux-option in this codebase.
-const newCmdsOption = "@wt_newcmds"
+const newCmdsOption = "@ttg_newcmds"
 
 // NewCmd is one entry of that menu.
 type NewCmd struct {
@@ -172,7 +172,7 @@ func encodeNewCmds(cmds []NewCmd) (string, error) {
 
 // decodeNewCmds parses a stored menu. A value that is not a JSON array is not an
 // error worth propagating — it is an option somebody set by hand, or one written
-// by a newer webtmux — so it yields no menu rather than breaking the layout.
+// by a newer tmuxtogo — so it yields no menu rather than breaking the layout.
 func decodeNewCmds(raw string) []NewCmd {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || !strings.HasPrefix(raw, "[") {
@@ -195,9 +195,9 @@ func decodeNewCmds(raw string) []NewCmd {
 }
 
 // legacyNewCmd adapts the single-command option this feature shipped with
-// (@wt_newcmd, a bare string) into a one-entry menu.
+// (@ttg_newcmd, a bare string) into a one-entry menu.
 //
-// Read only when @wt_newcmds is absent, so a session configured before the list
+// Read only when @ttg_newcmds is absent, so a session configured before the list
 // existed keeps working until something rewrites it — which matters because the
 // sessions carrying one are live and the value was set by a stack.sh run that may
 // not have happened again yet.

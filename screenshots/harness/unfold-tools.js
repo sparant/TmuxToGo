@@ -5,9 +5,9 @@
 //
 //     await ctx.addInitScript(require('./unfold-tools.js'));
 module.exports = () => {
-  customElements.whenDefined('webtmux-toolbar').then(() => {
+  customElements.whenDefined('tmuxtogo-toolbar').then(() => {
     const open = () => {
-      const tb = document.querySelector('webtmux-toolbar');
+      const tb = document.querySelector('tmuxtogo-toolbar');
       if (tb) tb.toolsOpen = true;
       else setTimeout(open, 50);
     };

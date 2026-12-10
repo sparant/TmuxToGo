@@ -6,24 +6,24 @@ import (
 	"strconv"
 	"strings"
 
-	"webtmux/pkg/tmuxtext"
+	"tmuxtogo/pkg/tmuxtext"
 )
 
-// The `after-rename-window` hook, as a tmux ability webtmux SHOWS you.
+// The `after-rename-window` hook, as a tmux ability tmuxtogo SHOWS you.
 //
 // tmux can run a command every time a window is renamed. That is a real and
 // generally useful capability, and it is invisible: it lives in `show-hooks -g`,
-// a command almost nobody runs, and nothing about renaming a window in webtmux
+// a command almost nobody runs, and nothing about renaming a window in tmuxtogo
 // hints that anything else happened. This section makes it a row in the link menu
 // next to the status line and the clipboard — what the hook is, verbatim, which
 // windows have opted into it, and a switch to stop it.
 //
-// WEBTMUX DOES NOT COMPOSE THE HOOK, and that is the design, not a limitation.
+// TMUXTOGO DOES NOT COMPOSE THE HOOK, and that is the design, not a limitation.
 // The command belongs to whoever set it up: it names a script on the tmux
-// server's filesystem, which webtmux (a container with the tmux socket bind-
+// server's filesystem, which tmuxtogo (a container with the tmux socket bind-
 // mounted) generally cannot see and certainly cannot validate. So the switch is
 // SAVE-AND-RESTORE, exactly like the status line's: turning it off stashes the
-// hook's commands in @wt_rename_hook_saved and unsets them; turning it on puts
+// hook's commands in @ttg_rename_hook_saved and unsets them; turning it on puts
 // back what was stashed. A server with neither a hook nor a stash gets an inert
 // row that says so — the honest answer, rather than an on/off control over
 // something that does not exist.
@@ -31,18 +31,18 @@ import (
 // THE WINDOW LIST is the other half, and the reason this row is worth more than a
 // checkbox. A hook fires for every window on the server, but a well-built handler
 // acts only on windows that asked for it, by reading an option off the window. The
-// convention this reports is @wt_rename_handler — a @wt_* option, the same
-// namespace as @wt_working and @wt_state, which webtmux already reads off windows
+// convention this reports is @ttg_rename_handler — a @ttg_* option, the same
+// namespace as @ttg_working and @ttg_state, which tmuxtogo already reads off windows
 // it did not write. Listing them answers the question the hook alone cannot:
 // "which of my tabs will do something when I rename them, and what?"
 //
 // PER-WINDOW, the same save-and-restore applies one level down: switching a window
-// off moves its handler to @wt_rename_handler_saved. Nothing here ever invents a
-// handler name — a window can be turned back on only if webtmux (or the launcher)
+// off moves its handler to @ttg_rename_handler_saved. Nothing here ever invents a
+// handler name — a window can be turned back on only if tmuxtogo (or the launcher)
 // had one to remember.
 
 // renameHookName is the tmux hook this section exposes. `after-<command>` hooks
-// fire when the command runs, so this covers a rename from anywhere: webtmux's own
+// fire when the command runs, so this covers a rename from anywhere: tmuxtogo's own
 // rename-window, tmux's `,` binding, or a script.
 const renameHookName = "after-rename-window"
 
@@ -51,22 +51,22 @@ const renameHookName = "after-rename-window"
 // appends, and several unrelated things may be hooked to the same event — and
 // JSON because a command line can contain anything, newlines included, so no
 // delimiter is safe to invent.
-const renameHookSavedOption = "@wt_rename_hook_saved"
+const renameHookSavedOption = "@ttg_rename_hook_saved"
 
-// renameHandlerOption is the per-window opt-in a handler reads. webtmux only
+// renameHandlerOption is the per-window opt-in a handler reads. tmuxtogo only
 // reports and toggles it; the value's meaning belongs to whatever the hook runs.
-const renameHandlerOption = "@wt_rename_handler"
+const renameHandlerOption = "@ttg_rename_handler"
 
 // renameHandlerSavedOption is where a window's handler waits while that window is
 // switched off. Same save-and-restore shape as the hook, one level down.
-const renameHandlerSavedOption = "@wt_rename_handler_saved"
+const renameHandlerSavedOption = "@ttg_rename_handler_saved"
 
 // renameHandlerRe is the character class a handler value must match to be shown.
 //
 // It is a SANITY rule, not a security one — nothing here executes the value — but
 // it does two useful things. It keeps a `|` out of a non-final field of the
 // enumeration below (see enumSep's note on why only one arbitrary field can be
-// last). And it matches the rule the dispatcher itself applies, so a value webtmux
+// last). And it matches the rule the dispatcher itself applies, so a value tmuxtogo
 // displays as active is one the hook would actually accept: showing "handler:
 // ../../sh" as if it were live would be a lie the menu had no way to detect.
 var renameHandlerRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
@@ -82,12 +82,12 @@ type RenameWindow struct {
 	// preference to an ephemeral web-* split shadow.
 	Session string `json:"session"`
 	Name    string `json:"name"`
-	// Handler is the value of @wt_rename_handler when the window is on, or the
+	// Handler is the value of @ttg_rename_handler when the window is on, or the
 	// stashed value when it is off — so the row can say what would run either way.
 	Handler string `json:"handler"`
 	// On is whether the window is currently opted in.
 	On bool `json:"on"`
-	// Pane is @wt_rename_target: the pane the handler was told to act on. Empty
+	// Pane is @ttg_rename_target: the pane the handler was told to act on. Empty
 	// when the window's launcher named no pane.
 	Pane string `json:"pane,omitempty"`
 	// Synced is whether the last name the hook pushed is the window's CURRENT
@@ -145,9 +145,9 @@ func readRenameWindows(run tmuxRunner) ([]RenameWindow, error) {
 	format := strings.Join([]string{
 		"#{window_id}", "#{session_id}",
 		"#{" + renameHandlerOption + "}", "#{" + renameHandlerSavedOption + "}",
-		"#{@wt_rename_target}",
+		"#{@ttg_rename_target}",
 		// tmux answers the comparison, so neither side has to survive the wire.
-		"#{==:#{@wt_rename_last},#{window_name}}",
+		"#{==:#{@ttg_rename_last},#{window_name}}",
 		"#{window_name}",
 	}, enumSep)
 
@@ -225,7 +225,7 @@ func readRenameForward(run tmuxRunner) (hook []string, saved []string, wins []Re
 // It never composes a command. Turning it on with nothing stashed is refused in
 // the only way that is honest — by changing nothing and letting the re-read say
 // the hook is still absent — because the alternative is guessing at a path on a
-// filesystem webtmux cannot see.
+// filesystem tmuxtogo cannot see.
 func (c *Controller) SetRenameForward(on bool) (Settings, error) {
 	if on {
 		var saved []string
@@ -276,9 +276,9 @@ func (c *Controller) SetRenameForward(on bool) (Settings, error) {
 }
 
 // SetWindowRenameForward switches one window's opt-in, by moving its handler
-// between @wt_rename_handler and @wt_rename_handler_saved.
+// between @ttg_rename_handler and @ttg_rename_handler_saved.
 //
-// The same save-and-restore, one level down, and for the same reason: webtmux does
+// The same save-and-restore, one level down, and for the same reason: tmuxtogo does
 // not know what handlers a server has, so the only handler it may ever set on a
 // window is one it took off that window.
 func (c *Controller) SetWindowRenameForward(target string, on bool) (Settings, error) {
@@ -311,7 +311,7 @@ func (c *Controller) SetWindowRenameForward(target string, on bool) (Settings, e
 	// otherwise turning a window on and renaming it back would do nothing, which
 	// reads as a broken switch.
 	if on {
-		_, _ = c.runTmux("set-option", "-w", "-t", target, "-u", "@wt_rename_last")
+		_, _ = c.runTmux("set-option", "-w", "-t", target, "-u", "@ttg_rename_last")
 	}
 	return c.ReadSettings()
 }

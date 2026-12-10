@@ -341,14 +341,14 @@ test('an empty entry is recognised', () => {
 });
 
 test('buffer names: two-digit slots and pin ids', () => {
-  assert.equal(slotName(3), 'wt-clip-03');
-  assert.equal(slotName(12), 'wt-clip-12');
-  assert.equal(pinName('abc1'), 'wt-pin-abc1');
-  assert.equal(isSlotName('wt-clip-07'), true);
-  assert.equal(isSlotName('wt-clip-7'), false);
+  assert.equal(slotName(3), 'ttg-clip-03');
+  assert.equal(slotName(12), 'ttg-clip-12');
+  assert.equal(pinName('abc1'), 'ttg-pin-abc1');
+  assert.equal(isSlotName('ttg-clip-07'), true);
+  assert.equal(isSlotName('ttg-clip-7'), false);
   assert.equal(isSlotName('buffer0'), false);
-  assert.equal(isPinName('wt-pin-x'), true);
-  assert.equal(isPinName('wt-clip-01'), false);
+  assert.equal(isPinName('ttg-pin-x'), true);
+  assert.equal(isPinName('ttg-clip-01'), false);
 });
 
 // ---- persistence --------------------------------------------------------------

@@ -12,7 +12,7 @@ import (
 // The scrollback rebuild, against a REAL tmux.
 //
 // Everything else in this package can be proved against a fake runner, because
-// everything else is about the argv webtmux sends. This is not: the whole design
+// everything else is about the argv tmuxtogo sends. This is not: the whole design
 // rests on claims about what tmux DOES —
 //
 //	a pane's history-limit is fixed at creation and no option changes it;
@@ -34,7 +34,7 @@ func liveTmux(t *testing.T) (tmuxRunner, func()) {
 	}
 	// A socket of our own: this test kills panes and rewrites options, and must not
 	// be able to reach a tmux server anybody is using.
-	socket := filepath.Join(t.TempDir(), "wt-history.sock")
+	socket := filepath.Join(t.TempDir(), "ttg-history.sock")
 	run := func(args ...string) (string, error) { return runTmuxOn(socket, args...) }
 	if _, err := run("new-session", "-d", "-s", "live", "-x", "120", "-y", "40"); err != nil {
 		t.Skipf("could not start a tmux server: %v", err)

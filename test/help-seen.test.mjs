@@ -10,7 +10,7 @@ const store = () => {
 };
 const handler = { postMessage() {} };
 const browserWin = () => ({ localStorage: store(), sessionStorage: store() });
-const hostedWin = () => ({ ...browserWin(), webkit: { messageHandlers: { webtmuxHost: handler } } });
+const hostedWin = () => ({ ...browserWin(), webkit: { messageHandlers: { tmuxToGoHost: handler } } });
 
 test('a plain browser keeps it per tab (sessionStorage)', () => {
   const w = browserWin();
@@ -34,7 +34,7 @@ test('a native host keeps it per origin (localStorage)', () => {
 });
 
 test('a handler without postMessage is not a host', () => {
-  const w = { ...browserWin(), webkit: { messageHandlers: { webtmuxHost: {} } } };
+  const w = { ...browserWin(), webkit: { messageHandlers: { tmuxToGoHost: {} } } };
   assert.equal(seenStorage(w), w.sessionStorage);
 });
 
@@ -46,7 +46,7 @@ test('a browser tab does not read a flag a hosted page left in localStorage', ()
 
 test('blocked storage: never seen, and marking does not throw', () => {
   const throwing = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } };
-  const w = { localStorage: throwing, sessionStorage: throwing, webkit: { messageHandlers: { webtmuxHost: handler } } };
+  const w = { localStorage: throwing, sessionStorage: throwing, webkit: { messageHandlers: { tmuxToGoHost: handler } } };
   assert.equal(seenBefore(w), false);
   assert.doesNotThrow(() => markSeen(w));
   const getterThrows = Object.defineProperty({}, 'sessionStorage', { get() { throw new Error('SecurityError'); } });

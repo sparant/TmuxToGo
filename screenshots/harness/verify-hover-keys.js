@@ -62,7 +62,7 @@ async function main() {
   check('setup: on editor, with build and server in the recents strip', tmuxActive() === editor);
 
   // ---- 1. recents tab -----------------------------------------------------------
-  const tab = await centre('webtmux-toolbar', '.rtab:not(.spare)', 'build');
+  const tab = await centre('tmuxtogo-toolbar', '.rtab:not(.spare)', 'build');
   await page.mouse.move(tab.x, tab.y);
   check('pointing at the build tab draws a preview', await waitDrawn());
   await page.keyboard.press('Escape');
@@ -84,7 +84,7 @@ async function main() {
   await go(server); await sleep(1200);
   await page.keyboard.press('Control+Alt+i'); await sleep(800);   // server into the bar
   await go(editor); await sleep(2500);
-  const tile = await centre('webtmux-pip', '.bar .ptile');
+  const tile = await centre('tmuxtogo-pip', '.bar .ptile');
   check('setup: server is a tile in the preview bar', !!tile);
   await page.mouse.move(tile.x, tile.y);
   check('pointing at the tile draws a preview', await waitDrawn());
@@ -100,9 +100,9 @@ async function main() {
   await go(editor); await sleep(1500);
 
   // ---- 3. focus left on a toolbar button --------------------------------------
-  await page.locator('webtmux-toolbar').getByLabel('Mouse capture').click(); await sleep(600);
+  await page.locator('tmuxtogo-toolbar').getByLabel('Mouse capture').click(); await sleep(600);
   await page.mouse.click(800, 600); await sleep(600);              // the backdrop closes it
-  await page.evaluate(() => document.querySelector('webtmux-toolbar').shadowRoot
+  await page.evaluate(() => document.querySelector('tmuxtogo-toolbar').shadowRoot
     .querySelector('button[aria-label^="Mouse capture"]').focus());
   const focusHost = await page.evaluate(() => document.activeElement?.tagName);
   await page.mouse.move(tab.x, tab.y);

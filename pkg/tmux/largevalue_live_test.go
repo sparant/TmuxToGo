@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"webtmux/pkg/tmuxtext"
+	"tmuxtogo/pkg/tmuxtext"
 )
 
 // Values past the 16 KiB a tmux command holds (item 310), against a real tmux, in a
@@ -54,7 +54,7 @@ func TestLiveLargeStateSwapKeepsValuesExact(t *testing.T) {
 	posixLocale(t)
 	socket, open := casServer(t)
 	c := open()
-	const opt = "@wt_state_desktop-default"
+	const opt = "@ttg_state_desktop-default"
 	old := ""
 	// A piece that ends in ';', one that is nothing but ';' and one that starts '-'.
 	edges := strings.Repeat("a", argPiece-1) + ";" + "-b" + strings.Repeat("c", argPiece-3) + `\;` + ";"
@@ -91,7 +91,7 @@ func firstDiff(a, b string) string {
 func TestLiveLargeStateSwapIsAtomicAcrossClients(t *testing.T) {
 	_, open := casServer(t)
 	const writers, each = 5, 8
-	const opt = "@wt_common_state"
+	const opt = "@ttg_common_state"
 	head := strings.Repeat("h", 40000) + " "
 	var wg sync.WaitGroup
 	for w := 0; w < writers; w++ {
@@ -134,7 +134,7 @@ func TestLiveLargeValuesElsewhere(t *testing.T) {
 	defer func(s *ServicesStore) { ServerServices = s }(ServerServices)
 	ServerServices = NewServicesStore(filepath.Join(t.TempDir(), "settings.json"))
 
-	// @wt_services: one line, readable by the launcher.
+	// @ttg_services: one line, readable by the launcher.
 	var list []string
 	for i := 0; i < 60; i++ {
 		list = append(list, fmt.Sprintf(`{"name":"s%d","port":%d,"path":"/café/$v/%s"}`, i, 8000+i, strings.Repeat("p", 230)))

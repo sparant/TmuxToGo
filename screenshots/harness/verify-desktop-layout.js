@@ -77,10 +77,10 @@ const NAMES_FROM = 1280;
 
 // Declared overlays INSIDE a section: elements allowed to paint outside their section's box.
 const OVERLAYS = [
-  { sel: '.wt-tip', why: 'the shared hover hint: position:fixed by design, it escapes the panel to sit beside the row it explains' },
-  { sel: '.wt-confirm', why: 'the kill confirmation: position:fixed at the × that asked' },
-  { sel: '.wt-imenu', why: "a row's touch ⋯ menu: position:fixed at the row" },
-  { sel: '.wt-grip', why: "an armed row's drag grip (touch): sits on the row's edge" },
+  { sel: '.ttg-tip', why: 'the shared hover hint: position:fixed by design, it escapes the panel to sit beside the row it explains' },
+  { sel: '.ttg-confirm', why: 'the kill confirmation: position:fixed at the × that asked' },
+  { sel: '.ttg-imenu', why: "a row's touch ⋯ menu: position:fixed at the row" },
+  { sel: '.ttg-grip', why: "an armed row's drag grip (touch): sits on the row's edge" },
   { sel: '.find.hung', why: 'the find field in a toolbar row too crowded to hold it: it hangs under the row (item 255); findChecks holds its controls and the toolbar buttons hit-testable' },
   { sel: '.grip', why: "the pinned bar's resize grip: straddles the bar's inner edge by a few px so it can be grabbed" },
 ];
@@ -98,18 +98,18 @@ function seedTmux() {
     tmux('new-session', '-d', '-s', s, '-n', `${s}-main`, '-x', '200', '-y', '50');
     for (let i = 1; i < n; i++) tmux('new-window', '-d', '-t', `${s}:`, '-n', s === 'claude-editors' ? LONG(i) : `${s}-${i} - worker log tail`);
   }
-  for (let i = 0; i < 9; i++) tmux('new-window', '-d', '-t', 'dev:', '-n', `dev-${i} - webtmux seperation of everything ${i}`);
+  for (let i = 0; i < 9; i++) tmux('new-window', '-d', '-t', 'dev:', '-n', `dev-${i} - tmuxtogo seperation of everything ${i}`);
   // Two services for the faked launcher (the page's Services group).
-  tmux('set-option', '-g', '@wt_services', JSON.stringify([{ name: 'notebook', port: 18181 }, { name: 'grafana-dashboards-staging', port: 18182 }]));
+  tmux('set-option', '-g', '@ttg_services', JSON.stringify([{ name: 'notebook', port: 18181 }, { name: 'grafana-dashboards-staging', port: 18182 }]));
   return tmux('list-windows', '-a', '-F', '#{session_name}').split('\n').length;
 }
 
 // Each page starts from the same tmux-held view state: no split, session or sidebar choice
-// left over from the previous size (the page keeps them in @wt_state* / @wt_common_state).
+// left over from the previous size (the page keeps them in @ttg_state* / @ttg_common_state).
 function resetViewState() {
   for (const line of tmux('show-options', '-g').split('\n')) {
     const name = line.split(' ')[0];
-    if (/^@wt_(state|common_state)/.test(name)) { try { tmux('set-option', '-gu', name); } catch (e) { /* gone */ } }
+    if (/^@ttg_(state|common_state)/.test(name)) { try { tmux('set-option', '-gu', name); } catch (e) { /* gone */ } }
   }
 }
 
@@ -119,8 +119,8 @@ async function newPage(browser, vp, profile = null) {
   if (profile) {
     await ctx.addInitScript((p) => {
       window.__hostMsgs = [];
-      window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
-      window.__webtmuxHostInit = { v: 1, profile: p };
+      window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
+      window.__tmuxToGoHostInit = { v: 1, profile: p };
     }, profile);
   }
   const page = await ctx.newPage();
@@ -128,12 +128,12 @@ async function newPage(browser, vp, profile = null) {
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.route('**/config.js', async (route) => {
     const res = await route.fetch();
-    const body = (await res.text()).replace(/var webtmux_launch_token = '[^']*';/, `var webtmux_launch_token = '${TOKEN}';`);
+    const body = (await res.text()).replace(/var tmuxtogo_launch_token = '[^']*';/, `var tmuxtogo_launch_token = '${TOKEN}';`);
     await route.fulfill({ response: res, body });
   });
   await page.route(/\/_launcher\/services(\/detect)?(\?|$)/, (route) => {
     let list = [];
-    try { list = JSON.parse(tmux('show-options', '-gqv', '@wt_services') || '[]'); } catch (e) { list = []; }
+    try { list = JSON.parse(tmux('show-options', '-gqv', '@ttg_services') || '[]'); } catch (e) { list = []; }
     return route.fulfill({ status: 200, contentType: 'application/json',
       // The second sits on another port here and has not been answered: its Fix links dialogue (item 298) is drawn.
       body: JSON.stringify(list.map((s, i) => ({ name: s.name, port: s.port, path: '', url: `http://127.0.0.1:${s.port}/`, frameable: true, alive: true,
@@ -205,8 +205,8 @@ async function seedPage(page) {
   await page.waitForFunction(() => (window.splitManager.captures?.length || 0) >= 2 && window.splitManager.captures.every((c) => c.capturedAt), null, { timeout: 15000 }).catch(() => {});
   await page.evaluate(async () => {
     const { copyBuffers } = await import('/js/copy-buffer-store.js');
-    if (!copyBuffers.entries.some((e) => e.text === 'kubectl -n webtmux get pods')) {
-      for (const t of ['kubectl -n webtmux get pods', 'a much longer clipboard entry that keeps going past the width of any sidebar row at all', 'ok', 'git log --oneline local-main..integ/wave13-page']) copyBuffers.copy(t);
+    if (!copyBuffers.entries.some((e) => e.text === 'kubectl -n tmuxtogo get pods')) {
+      for (const t of ['kubectl -n tmuxtogo get pods', 'a much longer clipboard entry that keeps going past the width of any sidebar row at all', 'ok', 'git log --oneline local-main..integ/wave13-page']) copyBuffers.copy(t);
     }
     const m = window.splitManager, l = m.focusedUnit.layout;
     for (const w of l.windows.slice(2, 5)) if (!m.pip.allWindowIds().includes(w.id)) m.pip.addWindow(w.id, { index: w.index, name: w.name, session: l.sessionName });
@@ -244,9 +244,9 @@ async function sidebarSections(page, label, { names = false, scroll = true } = {
       blocks.push({ name: `${head || 'top'}:${li.describe(e)}`, el: e });
     }
     // Declared: in a panel region the session|all switch rides the first heading's line
-    // (sidebar.js, :host(.wt-panel-region) .mode-row); the heading's hit test below still
+    // (sidebar.js, :host(.ttg-panel-region) .mode-row); the heading's hit test below still
     // proves the switch does not cover it.
-    const region = sb.classList.contains('wt-panel-region');
+    const region = sb.classList.contains('ttg-panel-region');
     const overlaps = li.overlaps(blocks, { raw: true }).filter((o) => !(region && /mode-row/.test(o.a) && /:h3/.test(o.b)));
     const outside = blocks.map((b) => ({ section: b.name, o: li.outside(b.el, { allow: OVERLAYS }) })).filter((x) => x.o.length);
     // Headers: the column's h3s and the first painted header band of each list grid.
@@ -353,7 +353,7 @@ async function pageChecks(page, label, { mode = '', onscreen = [] } = {}) {
     const ov = li.overlaps(list);
     const off = [...list, ...onscreen.map((s) => ({ name: s, el: eval(s) }))].filter((x) => x.el && li.painted(x.el, null, { viewport: false }) && !li.onScreen(x.el)).map((x) => ({ name: x.name, box: li.box(x.el), vp: [innerWidth, innerHeight] }));
     // Region heads inside their regions.
-    const heads = regions.map((rg) => ({ rg, h: rg.querySelector('webtmux-region-head') })).filter((x) => x.h && li.painted(x.h)).map((x) => ({ inside: li.outside(x.rg, { allow: [{ sel: '.capture-shelf' }] }).filter((o) => /region-head/.test(o.el)), hit: li.hit(x.h) }));
+    const heads = regions.map((rg) => ({ rg, h: rg.querySelector('tmuxtogo-region-head') })).filter((x) => x.h && li.painted(x.h)).map((x) => ({ inside: li.outside(x.rg, { allow: [{ sel: '.capture-shelf' }] }).filter((o) => /region-head/.test(o.el)), hit: li.hit(x.h) }));
     return { ov, off, names: list.map((x) => x.name), heads };
   }, [mode, onscreen]);
   const allowed = (o) => PAGE_OVERLAYS.some(([a, b, when]) => when === mode && ((o.a === a && o.b === b) || (o.a === b && o.b === a)));
@@ -422,7 +422,7 @@ async function findChecks(page, label) {
     }).filter((x) => !x.ok);
     const btns = [...sr.querySelectorAll('.tbtn, .mode, .sidebar-toggle')].filter((e) => li.painted(e));
     const covered = btns.map((e) => ({ el: e.getAttribute('aria-label'), ...li.hit(e) })).filter((x) => !x.ok);
-    const pill = [...document.querySelectorAll('.wt-capture-button')].find((e) => li.painted(e));
+    const pill = [...document.querySelectorAll('.ttg-capture-button')].find((e) => li.painted(e));
     const pillOk = !pill || li.hit(pill).ok;
     return { n: parts.length, count: !!find.querySelector(':scope > .find-n'), bad, covered, nbtns: btns.length, pillOk,
       hung: find.classList.contains('hung'), width: Math.round(fb.w) };
@@ -655,23 +655,23 @@ async function proseChecks(page, tag) {
   const pane = await page.evaluate(() => window.splitManager.focusedUnit?.layout?.activePaneId);
   if (pane) tmux('send-keys', '-t', pane, "clear; printf 'A sentence of prose for the layer, drawn in the system font.\\n\\n  Indented prose  with an anchored run.\\n'", 'Enter');
   await page.evaluate(() => { window.splitManager.setProseText('smart'); window.splitManager.toolbar.toolsOpen = true; });
-  await waitOr(page, `${tag}: Smart draws prose rows`, () => document.querySelectorAll('.wt-prose-row').length > 0);
+  await waitOr(page, `${tag}: Smart draws prose rows`, () => document.querySelectorAll('.ttg-prose-row').length > 0);
   const r = await page.evaluate(() => {
     const li = window.__li;
     const screens = [...document.querySelectorAll('.xterm-screen')];
-    const out = screens.flatMap((sc) => [...sc.querySelectorAll('.wt-prose-run, .wt-prose-cell')].filter((e) => {
+    const out = screens.flatMap((sc) => [...sc.querySelectorAll('.ttg-prose-run, .ttg-prose-cell')].filter((e) => {
       const a = e.getBoundingClientRect(), b = sc.getBoundingClientRect();
       return a.left < b.left - 1 || a.right > b.right + 1 || a.top < b.top - 1 || a.bottom > b.bottom + 1;
     }).map((e) => li.describe(e)));
     const btn = window.splitManager.toolbar.renderRoot.querySelector('[data-tool="tools.proseText"]');
-    return { out: out.slice(0, 4), rows: document.querySelectorAll('.wt-prose-row').length, btn: !!btn && li.onScreen(btn), hit: btn ? li.hit(btn).ok : false };
+    return { out: out.slice(0, 4), rows: document.querySelectorAll('.ttg-prose-row').length, btn: !!btn && li.onScreen(btn), hit: btn ? li.hit(btn).ok : false };
   });
   check(`${tag} Smart: the prose layer paints inside its terminal (${r.rows} rows)`, r.out.length === 0, J(r.out));
   check(`${tag} Smart: the tray's Aa switch is on screen and hit-testable`, r.btn && r.hit, J(r));
   await pageChecks(page, `${tag} Prose text, tools tray out`);
   await page.screenshot({ path: `${SHOTS}/desktop-layout-${tag}-prose.png` });
   await page.evaluate(() => { window.splitManager.setProseText('mono'); window.splitManager.toolbar.toolsOpen = false; });
-  const left = await page.evaluate(() => document.querySelectorAll('.wt-prose-row, .wt-prose-hide').length);
+  const left = await page.evaluate(() => document.querySelectorAll('.ttg-prose-row, .ttg-prose-hide').length);
   check(`${tag} Monospace again: nothing of the layer is left`, left === 0, `${left}`);
 }
 
@@ -684,7 +684,7 @@ async function regionPose(browser) {
     toolbarPlace: 'panel', panelRegion: REG, hinge: { x: 590, y: 0, width: 10, height: 820 } };
   const { ctx, page, errors } = await newPage(browser, vp, profile);
   await seedPage(page);
-  const cmd = (n, a) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [n, a]);
+  const cmd = (n, a) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [n, a]);
   const tag = 'tablet 1180x820 region';
   const inRegion = async (label) => {
     const r = await page.evaluate(([R]) => {

@@ -32,10 +32,10 @@ const POSES = {
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
 
 // The panel's box, the backdrop's box, and what is on top at points down the region
 // (the bottom-most rows, well below any content): the page's own elements, flattened
@@ -43,7 +43,7 @@ const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.
 const look = (page, region) => page.evaluate((reg) => {
   const R = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; };
   const sb = window.splitManager.sidebar, ex = window.splitManager.expose;
-  const host = document.getElementById('wt-panel-host');
+  const host = document.getElementById('ttg-panel-host');
   const top = (x, y) => {
     let el = document.elementFromPoint(x, y);
     while (el?.shadowRoot) { const n = el.shadowRoot.elementFromPoint(x, y); if (!n || n === el) break; el = n; }
@@ -56,7 +56,7 @@ const look = (page, region) => page.evaluate((reg) => {
   });
   const names = pts.map(([x, y]) => { const el = top(x, y); return el ? el.tagName + '.' + el.className + '<' + (el.getRootNode().host?.tagName || '') : null; });
   return { host: host ? R(host) : null, sb: R(sb), ex: ex?.shadowRoot?.querySelector('.backdrop') ? R(ex.shadowRoot.querySelector('.backdrop')) : null,
-    lu: document.querySelector('webtmux-last-used')?.shadowRoot?.querySelector('.bar[edge=region]') ? R(document.querySelector('webtmux-last-used').shadowRoot.querySelector('.bar[edge=region]')) : null, under, names };
+    lu: document.querySelector('tmuxtogo-last-used')?.shadowRoot?.querySelector('.bar[edge=region]') ? R(document.querySelector('tmuxtogo-last-used').shadowRoot.querySelector('.bar[edge=region]')) : null, under, names };
 }, region);
 
 // Minimal PNG reader (8-bit RGB/RGBA, non-interlaced): the pixel at (x, y).
@@ -98,7 +98,7 @@ const near = (a, b) => !!a && Math.abs(a.height - b.height) <= 1 && Math.abs(a.w
       // Undo the fix: the backdrop in its old, terminal-dark colour for the sidebar too.
       await ctx.route('**/', async (route) => {
         const res = await route.fetch();
-        await route.fulfill({ response: res, body: (await res.text()).replace('</head>', '<style>html #wt-panel-host{background:var(--wt-c-10142a,#10142a)!important}</style></head>') });
+        await route.fulfill({ response: res, body: (await res.text()).replace('</head>', '<style>html #ttg-panel-host{background:var(--ttg-c-10142a,#10142a)!important}</style></head>') });
       });
     }
     const ins = { ...Z, bottom: padB };
@@ -107,7 +107,7 @@ const near = (a, b) => !!a && Math.abs(a.height - b.height) <= 1 && Math.abs(a.w
     page.on('pageerror', (e) => errors.push(String(e)));
     await page.goto(URL, { waitUntil: 'domcontentloaded' });
     await sleep(3500);
-    const T = place === 'panel' ? await page.evaluate(() => Math.round(document.querySelector('webtmux-toolbar').getBoundingClientRect().height)) : 0;
+    const T = place === 'panel' ? await page.evaluate(() => Math.round(document.querySelector('tmuxtogo-toolbar').getBoundingClientRect().height)) : 0;
     const want = { x: P.region.x, y: P.region.y + T, width: P.region.width, height: P.region.height - T };
     for (const panel of ['windows', 'sidebar', 'expose', 'lastUsed', 'marks']) {
       const label = `${pose}/${place}/inset${padB}/${panel}`;

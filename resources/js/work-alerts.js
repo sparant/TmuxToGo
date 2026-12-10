@@ -1,6 +1,6 @@
 // WorkAlerts — decides which windows should be FLASHING for attention.
 //
-// The stoplight dot (@wt_working: 1 green working / 3 green-ring working in the
+// The stoplight dot (@ttg_working: 1 green working / 3 green-ring working in the
 // background / 0 red waiting for work to do / 2 amber prompting you — see
 // stoplight.js for the words) answers "what is that window doing", but only if you
 // happen to be looking at an 8px dot at the moment it changes. This turns the moment
@@ -41,7 +41,7 @@
 //   there is nothing left for you to go and look at, and a flash that outlived its
 //   cause is noise.
 //
-//   IGNORE blank ('' — @wt_working unset or never set). It means "this window stopped
+//   IGNORE blank ('' — @ttg_working unset or never set). It means "this window stopped
 //   reporting", which is not an answer either way, so it neither raises nor clears.
 //   That is also why an alert stores the value it dropped TO rather than a bare flag:
 //   the flash keeps its colour even if the tmux option is cleared underneath it.
@@ -74,7 +74,7 @@ import { isBusy } from './stoplight.js';
 
 export class WorkAlerts {
   constructor() {
-    this._prev = new Map();     // key -> the @wt_working value we last showed
+    this._prev = new Map();     // key -> the @ttg_working value we last showed
     this._alerts = new Map();   // key -> { value: '0'|'2', seq }
     this._seq = 0;
   }
@@ -217,8 +217,8 @@ export class WorkAlerts {
 
 // Keeps a WorkAlerts registry alive across a page reload and a websocket reconnect.
 //
-// WHY THE PER-CLIENT STORE, NOT THE SHARED ONE. Almost everything webtmux persists
-// goes to tmux @wt_state so every browser sees one arrangement. Alerts must not: an
+// WHY THE PER-CLIENT STORE, NOT THE SHARED ONE. Almost everything tmuxtogo persists
+// goes to tmux @ttg_state so every browser sees one arrangement. Alerts must not: an
 // alert says "this window changed while YOU were not looking at it", and what you are
 // looking at is a property of THIS browser's regions (SplitManager passes `active` =
 // "some region here is displaying that placement"). Two browsers therefore hold

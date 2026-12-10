@@ -1,9 +1,9 @@
 # Integrations
 
-An **integration** sets up one thing on a machine so its windows report their state to webtmux's
+An **integration** sets up one thing on a machine so its windows report their state to tmuxtogo's
 stoplights: the bash prompt hooks, Claude Code's hooks, and (later) others. Each is a folder of plain
 `sh` scripts with a short manifest. There is no Go in one, so you can write and contribute one without
-knowing Go. The launchers (`webtmux-launch integrations …` and the iPhone app) run them over ssh
+knowing Go. The launchers (`tmuxtogo-launch integrations …` and the iPhone app) run them over ssh
 through the generic runner in `pkg/integrations`.
 
 ```
@@ -48,15 +48,15 @@ Every script runs under `sh -c`, with no stdin and `$HOME` as the user's real ho
 
 | variable | value |
 |---|---|
-| `WT_INT_DIR` | where the applied payload lives: `~/.local/share/webtmux/integrations/<id>/` |
-| `WT_INT_SRC` | where to **read the payload from**. For `apply.sh` it is `WT_INT_DIR` (the payload is copied there first). For `detect.sh` and for a dry run it is a staging copy of the payload this launcher carries, so a script can compare the machine with what it would install without installing it. For `remove.sh` and `verify.sh` it is `WT_INT_DIR` (which may not exist for `remove.sh`) |
-| `WT_INT_VERSION` | the manifest's version that this launcher carries |
-| `WT_INT_BACKUP` | a folder (not created for you) to copy any user file into before editing it |
-| `WT_INT_DRYRUN` | `1`: change nothing, print the changes as a unified diff (`diff -u`) on stdout. Mandatory for `apply.sh` and `remove.sh` |
-| `WT_INT_REQUIRES`, `WT_INT_APPLIES` | the manifest values (used by `gate.sh`) |
+| `TTG_INT_DIR` | where the applied payload lives: `~/.local/share/tmuxtogo/integrations/<id>/` |
+| `TTG_INT_SRC` | where to **read the payload from**. For `apply.sh` it is `TTG_INT_DIR` (the payload is copied there first). For `detect.sh` and for a dry run it is a staging copy of the payload this launcher carries, so a script can compare the machine with what it would install without installing it. For `remove.sh` and `verify.sh` it is `TTG_INT_DIR` (which may not exist for `remove.sh`) |
+| `TTG_INT_VERSION` | the manifest's version that this launcher carries |
+| `TTG_INT_BACKUP` | a folder (not created for you) to copy any user file into before editing it |
+| `TTG_INT_DRYRUN` | `1`: change nothing, print the changes as a unified diff (`diff -u`) on stdout. Mandatory for `apply.sh` and `remove.sh` |
+| `TTG_INT_REQUIRES`, `TTG_INT_APPLIES` | the manifest values (used by `gate.sh`) |
 
 The payload folder also holds a `VERSION` file with the version it was installed at; `detect.sh`
-reads `$WT_INT_DIR/VERSION` for the installed version.
+reads `$TTG_INT_DIR/VERSION` for the installed version.
 
 Write POSIX `sh` (the target's `sh` may be dash or busybox). Do not read stdin. Exit 0 means done;
 anything else is a failure and the last lines of stderr are shown to the user.
@@ -83,21 +83,21 @@ Detect by behaviour where you can (the bash one asks a real `bash -ic` whether t
 - **One script for install, update and re-apply.** Running it twice must change nothing the second
   time (print `no changes`).
 - **Keep the user's files safe.** Edit a user file only inside a marked block, and copy the file to
-  `$WT_INT_BACKUP` first. The convention is:
+  `$TTG_INT_BACKUP` first. The convention is:
 
   ```
-  # >>> webtmux <what> >>>
+  # >>> tmuxtogo <what> >>>
   …
-  # <<< webtmux <what> <<<
+  # <<< tmuxtogo <what> <<<
   ```
 
   The block should only `source` the payload, so most updates replace the payload alone. `remove.sh`
   takes the block (and the blank line before it) out and leaves everything else as it was. Write
   through the path (`cat new > file`), not `mv`, so a symlinked dotfile keeps pointing where it did.
   Never rewrite a file you cannot parse; exit 1 and say why on stderr.
-- **Dry run.** With `WT_INT_DRYRUN=1` write nothing at all and print `diff -u` output.
-- The runner copies the payload before `apply.sh`, deletes `WT_INT_DIR` after a successful
-  `remove.sh`, and records applies and declines in `~/.local/state/webtmux/integrations.json`; scripts do not touch that.
+- **Dry run.** With `TTG_INT_DRYRUN=1` write nothing at all and print `diff -u` output.
+- The runner copies the payload before `apply.sh`, deletes `TTG_INT_DIR` after a successful
+  `remove.sh`, and records applies and declines in `~/.local/state/tmuxtogo/integrations.json`; scripts do not touch that.
 
 ## Never downgrade
 
@@ -105,7 +105,7 @@ If `detect.sh` says `newer` the runner skips `apply.sh`. `current` is skipped to
 
 ## A worked example
 
-`integrations/example/` keeps one file, `~/.webtmux-example`, in step with `files/greeting`. Its four
+`integrations/example/` keeps one file, `~/.tmuxtogo-example`, in step with `files/greeting`. Its four
 scripts are each under 25 lines; read them first. `integrations/bash/` is the real thing with a marked
 block, a payload and a `verify.sh`.
 
@@ -116,14 +116,14 @@ runner does (`sh -c`, the environment above):
 
 ```sh
 #!/usr/bin/env bash
-. "$(dirname "$0")/../testlib.sh"; wt_init mything
-wt_detect;  check "fresh machine is missing" "$state" missing
-wt_dry apply                                  # $out is the diff
-wt_apply;   check "apply exits 0" "$rc" 0
-wt_detect;  check "then current" "$state" current
-WT_TEST_VERSION=2 wt_detect                   # pretend this launcher carries version 2
-wt_remove
-wt_done
+. "$(dirname "$0")/../testlib.sh"; ttg_init mything
+ttg_detect;  check "fresh machine is missing" "$state" missing
+ttg_dry apply                                  # $out is the diff
+ttg_apply;   check "apply exits 0" "$rc" 0
+ttg_detect;  check "then current" "$state" current
+TTG_TEST_VERSION=2 ttg_detect                   # pretend this launcher carries version 2
+ttg_remove
+ttg_done
 ```
 
 Cover at least: missing, apply, current, apply twice is a no-op, a user edit is `modified`, an older

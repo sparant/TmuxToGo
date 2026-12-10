@@ -3,7 +3,7 @@ package launch
 // The library driven end to end through a fake Transport: no ssh, no
 // processes, no network beyond loopback. The fake target answers the probe
 // from a script, takes pushes into memory, and its attempts reach an
-// in-test HTTP server standing in for webtmux.
+// in-test HTTP server standing in for tmuxtogo.
 
 import (
 	"bufio"
@@ -28,30 +28,30 @@ import (
 	"testing"
 	"time"
 
-	"webtmux/pkg/launchauth"
+	"tmuxtogo/pkg/launchauth"
 )
 
-// probeNothingRunning: a Linux box with tmux and no webtmux.
-const probeNothingRunning = `WTL_OS=Linux
-WTL_ARCH=x86_64
-WTL_HOME=/home/dev
-WTL_USER=dev
-WTL_TMUX=/usr/bin/tmux
-WTL_TMUXVER=tmux 3.4
-WTL_DISTRO=debian
+// probeNothingRunning: a Linux box with tmux and no tmuxtogo.
+const probeNothingRunning = `TTGL_OS=Linux
+TTGL_ARCH=x86_64
+TTGL_HOME=/home/dev
+TTGL_USER=dev
+TTGL_TMUX=/usr/bin/tmux
+TTGL_TMUXVER=tmux 3.4
+TTGL_DISTRO=debian
 `
 
-// probeOneRunning adds a webtmux the user started, without a password.
-const probeOneRunning = probeNothingRunning + `WTL_PID=4242
-WTL_CMDLINE=4242 /usr/local/bin/webtmux -w -a 127.0.0.1 -p 8099 --no-auth tmux
-WTL_ENVIRON=4242 WEBTMUX_SESSION=main
+// probeOneRunning adds a tmuxtogo the user started, without a password.
+const probeOneRunning = probeNothingRunning + `TTGL_PID=4242
+TTGL_CMDLINE=4242 /usr/local/bin/tmuxtogo -w -a 127.0.0.1 -p 8099 --no-auth tmux
+TTGL_ENVIRON=4242 TMUXTOGO_SESSION=main
 `
 
 // fakeTarget is a Transport to a scripted machine.
 type fakeTarget struct {
 	probe string
-	// webtmux is what every attempt's Dial reaches; down makes it answer 502.
-	webtmux *httptest.Server
+	// tmuxtogo is what every attempt's Dial reaches; down makes it answer 502.
+	tmuxtogo *httptest.Server
 	down    atomic.Bool
 	hosts   chan string // Host of each request that is not a health check
 	// onStart, if set, may end an attempt as it starts (writing its stderr
@@ -69,7 +69,7 @@ type fakeTarget struct {
 
 func newFakeTarget(t *testing.T, probe string) *fakeTarget {
 	f := &fakeTarget{probe: probe, pushed: map[string][]byte{}, hosts: make(chan string, 16)}
-	f.webtmux = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f.tmuxtogo = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get(probeHeader) == "" {
 			select {
 			case f.hosts <- r.Host:
@@ -82,7 +82,7 @@ func newFakeTarget(t *testing.T, probe string) *fakeTarget {
 		}
 		w.WriteHeader(http.StatusUnauthorized) // up, and asking for a sign-in
 	}))
-	t.Cleanup(f.webtmux.Close)
+	t.Cleanup(f.tmuxtogo.Close)
 	return f
 }
 
@@ -123,7 +123,7 @@ func (f *fakeTarget) Start(ctx context.Context, spec AttemptSpec) (Attempt, erro
 	f.specs = append(f.specs, spec)
 	n := len(f.specs)
 	f.mu.Unlock()
-	a := &fakeAttempt{addr: f.webtmux.Listener.Addr().String(), done: make(chan struct{})}
+	a := &fakeAttempt{addr: f.tmuxtogo.Listener.Addr().String(), done: make(chan struct{})}
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -324,19 +324,19 @@ func savedConfig(t *testing.T, env Env) targetConfig {
 }
 
 // A launch through Run, end to end: probe, deploy from a local build
-// directory, create the session, start webtmux with the key on stdin, then
+// directory, create the session, start tmuxtogo with the key on stdin, then
 // carry a browser's request through the front and the attempt's Dial.
 func TestRunLaunchesThroughAFakeTransport(t *testing.T) {
 	f := newFakeTarget(t, probeNothingRunning)
 	src := t.TempDir()
-	binary := []byte("a webtmux for linux-amd64")
-	if err := os.WriteFile(filepath.Join(src, "webtmux-linux-amd64"), binary, 0o755); err != nil {
+	binary := []byte("a tmuxtogo for linux-amd64")
+	if err := os.WriteFile(filepath.Join(src, "tmuxtogo-linux-amd64"), binary, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r := startFakeRun(t, f, Env{}, "--webtmux-source", src)
+	r := startFakeRun(t, f, Env{}, "--tmuxtogo-source", src)
 	r.waitFor(t, "the sign-in", func() bool { return r.ui.shown() == 1 })
 
-	// The browser's request reaches webtmux through the front, Host intact.
+	// The browser's request reaches tmuxtogo through the front, Host intact.
 	r.ui.mu.Lock()
 	req := r.ui.signIns[0]
 	r.ui.mu.Unlock()
@@ -346,22 +346,22 @@ func TestRunLaunchesThroughAFakeTransport(t *testing.T) {
 	}
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
-		t.Errorf("through the front: %d, want webtmux's 401", resp.StatusCode)
+		t.Errorf("through the front: %d, want tmuxtogo's 401", resp.StatusCode)
 	}
 	select {
 	case host := <-f.hosts:
 		if !strings.HasPrefix(req.URL, "http://"+host+"/") {
-			t.Errorf("webtmux saw Host %q for %s", host, req.URL)
+			t.Errorf("tmuxtogo saw Host %q for %s", host, req.URL)
 		}
 	case <-time.After(5 * time.Second):
-		t.Error("the browser's request never reached webtmux")
+		t.Error("the browser's request never reached tmuxtogo")
 	}
 	if err := r.stop(t); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
 	sum := sha256.Sum256(binary)
-	installed := "/home/dev/.cache/webtmux/webtmux-" + hex.EncodeToString(sum[:])[:12]
+	installed := "/home/dev/.cache/tmuxtogo/tmuxtogo-" + hex.EncodeToString(sum[:])[:12]
 	if got := f.pushed[installed]; string(got) != string(binary) {
 		t.Errorf("binary not pushed to %s (pushed: %v)", installed, keys(f.pushed))
 	}
@@ -375,7 +375,7 @@ func TestRunLaunchesThroughAFakeTransport(t *testing.T) {
 		t.Fatalf("attempts: %d", f.attempts())
 	}
 	spec, cfg := f.spec(0), savedConfig(t, r.env)
-	sock := fmt.Sprintf("/home/dev/.cache/webtmux/run/webtmux-%d.sock", cfg.RemotePort)
+	sock := fmt.Sprintf("/home/dev/.cache/tmuxtogo/run/tmuxtogo-%d.sock", cfg.RemotePort)
 	if spec.ForwardTo != sock || !strings.Contains(spec.Remote, "'--unix-socket' '"+sock+"'") ||
 		!strings.Contains(spec.Remote, "'"+installed+"'") {
 		t.Errorf("attempt: forward %s, command %s", spec.ForwardTo, spec.Remote)
@@ -400,10 +400,10 @@ func TestRunLaunchesThroughAFakeTransport(t *testing.T) {
 	}
 }
 
-// Adopt: a webtmux the user started is connected to as it is — nothing is
+// Adopt: a tmuxtogo the user started is connected to as it is — nothing is
 // pushed or started, the forward aims at its port, and that port is not saved
 // as the launcher's own.
-func TestRunAdoptsARunningWebtmux(t *testing.T) {
+func TestRunAdoptsARunningTmuxToGo(t *testing.T) {
 	f := newFakeTarget(t, probeOneRunning)
 	r := startFakeRun(t, f, Env{})
 	r.waitFor(t, "the browser", func() bool { return r.ui.shown() == 1 })
@@ -498,7 +498,7 @@ func TestAdoptLaunchToken(t *testing.T) {
 	}
 }
 
-// webtmux failing to bind its port moves it to another one at once: the next
+// tmuxtogo failing to bind its port moves it to another one at once: the next
 // attempt's socket, command and the saved config all follow.
 func TestRunMovesOffATakenRemotePort(t *testing.T) {
 	f := newFakeTarget(t, probeNothingRunning)
@@ -509,8 +509,8 @@ func TestRunMovesOffATakenRemotePort(t *testing.T) {
 		}
 	}
 	src := t.TempDir()
-	os.WriteFile(filepath.Join(src, "webtmux-linux-amd64"), []byte("bytes"), 0o755)
-	r := startFakeRun(t, f, Env{}, "--webtmux-source", src)
+	os.WriteFile(filepath.Join(src, "tmuxtogo-linux-amd64"), []byte("bytes"), 0o755)
+	r := startFakeRun(t, f, Env{}, "--tmuxtogo-source", src)
 	r.waitFor(t, "the sign-in", func() bool { return r.ui.shown() == 1 })
 	r.stop(t)
 
@@ -519,7 +519,7 @@ func TestRunMovesOffATakenRemotePort(t *testing.T) {
 	}
 	first, second := f.spec(0), f.spec(1)
 	cfg := savedConfig(t, r.env)
-	moved := fmt.Sprintf("webtmux-%d.sock", cfg.RemotePort)
+	moved := fmt.Sprintf("tmuxtogo-%d.sock", cfg.RemotePort)
 	if first.ForwardTo == second.ForwardTo || path.Base(second.ForwardTo) != moved || !strings.Contains(second.Remote, moved) {
 		t.Errorf("the retry must use the new port %d: %s then %s", cfg.RemotePort, first.ForwardTo, second.ForwardTo)
 	}
@@ -540,8 +540,8 @@ func TestRunReconnectsWhenTheNetworkChanges(t *testing.T) {
 	dir := t.TempDir()
 	env.ConfigDir, env.CacheDir = filepath.Join(dir, "config"), filepath.Join(dir, "cache")
 	src := t.TempDir()
-	os.WriteFile(filepath.Join(src, "webtmux-linux-amd64"), []byte("bytes"), 0o755)
-	r := startFakeRun(t, f, env, "--webtmux-source", src)
+	os.WriteFile(filepath.Join(src, "tmuxtogo-linux-amd64"), []byte("bytes"), 0o755)
+	r := startFakeRun(t, f, env, "--tmuxtogo-source", src)
 	r.waitFor(t, "ready", func() bool { return r.states.count(StateReady) == 1 })
 
 	f.down.Store(true)

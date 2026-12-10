@@ -563,7 +563,7 @@ func (s *CaptureStore) PaneCurrentPath(windowID string) (string, error) {
 	return "", nil
 }
 
-// PanePathMap returns the @wt_path_map in force for the given window's ACTIVE
+// PanePathMap returns the @ttg_path_map in force for the given window's ACTIVE
 // pane — "host=pane[,host2=pane2]" prefix rewrites from the paths the tmux host
 // sees to the paths the program in that pane sees (a pane running `docker exec`
 // into a container that mounts ~/Projects at /workspace says
@@ -572,7 +572,7 @@ func (s *CaptureStore) PaneCurrentPath(windowID string) (string, error) {
 // sees it, and only the pane knows which filesystem that is.
 //
 // Looked up level by level — pane, window, session, global — with
-// show-options rather than one #{@wt_path_map} format: in a format tmux finds a
+// show-options rather than one #{@ttg_path_map} format: in a format tmux finds a
 // SESSION option before a window or pane one (verified on 3.3a), which would let
 // a session-wide default override the one pane that stamped its own. Returns ""
 // (no error) when no level sets it.
@@ -586,7 +586,7 @@ func (s *CaptureStore) PanePathMap(windowID string) (string, error) {
 		return "", nil
 	}
 	for _, level := range []string{"-pqv", "-wqv", "-qv", "-gqv"} {
-		out, err := s.run("show-options", level, "-t", pane, "@wt_path_map")
+		out, err := s.run("show-options", level, "-t", pane, "@ttg_path_map")
 		if err != nil {
 			continue
 		}

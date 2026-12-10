@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"webtmux/pkg/launch/ladder"
+	"tmuxtogo/pkg/launch/ladder"
 )
 
 const testPageToken = "tok-123"
@@ -246,7 +246,7 @@ func TestFrontPipesALineThatStopsBeforeItsEnd(t *testing.T) {
 }
 
 // With no launcher socket (the app's launcher: Deps.Ladder set) the launcher
-// path is just another request for webtmux.
+// path is just another request for tmuxtogo.
 func TestFrontWithoutHubPipesTheLauncherPath(t *testing.T) {
 	r := startFrontRig(t, false)
 	req := "GET /tmux/x/__launch?t=" + testPageToken + " HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\n\r\n"
@@ -262,7 +262,7 @@ func TestPageSocketsOnlyWithoutAFrontEndLadder(t *testing.T) {
 		t.Error("off unless asked")
 	}
 	if !(Deps{PageSockets: true}).pageSocketsOn() {
-		t.Error("webtmux-launch asks for it")
+		t.Error("tmuxtogo-launch asks for it")
 	}
 	if (Deps{PageSockets: true, Ladder: &LadderHost{}}).pageSocketsOn() {
 		t.Error("a front-end ladder (the app) never gets the launcher socket")
@@ -341,7 +341,7 @@ func TestLauncherSocketSaysHelloAndKnocks(t *testing.T) {
 	}
 	defer c.Close()
 	m := readMsg(t, c)
-	if m["type"] != "hello" || m["launcher"] != "webtmux-launch" || m["ladder"] != float64(1) {
+	if m["type"] != "hello" || m["launcher"] != "tmuxtogo-launch" || m["ladder"] != float64(1) {
 		t.Fatalf("hello: %v", m)
 	}
 	id, _ := m["page"].(string)

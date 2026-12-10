@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"webtmux/pkg/tmux"
+	"tmuxtogo/pkg/tmux"
 )
 
 // TmuxController interface for tmux operations
@@ -31,7 +31,7 @@ type TmuxController interface {
 	NewSession() error
 	RenameSession(oldName, newName string) error
 	// SetSessionNewCmds replaces this session's new-window menu — the list of
-	// commands its "+" buttons offer, stored on the session as @wt_newcmds.
+	// commands its "+" buttons offer, stored on the session as @ttg_newcmds.
 	SetSessionNewCmds(session string, cmds []tmux.NewCmd) error
 	KillWindow(windowID string) error
 	KillSession(sessionName string) error
@@ -55,13 +55,13 @@ type TmuxController interface {
 	// The tmux settings the toolbar's link menu shows and changes. ReadSettings is
 	// a pure read (so a read-only server can still answer the menu); SetStatusBar
 	// draws or hides tmux's own status line and records that the user chose it,
-	// which is what stops webtmux hiding it on the next attach. See
+	// which is what stops tmuxtogo hiding it on the next attach. See
 	// pkg/tmux/settings.go.
 	// SetClipboard turns `set-clipboard on` on or off — whether a program inside a
 	// pane can put text on the BROWSER's clipboard with OSC 52.
 	// SetRenameForward switches tmux's own `after-rename-window` hook, and
 	// SetWindowRenameForward switches one window's opt-in to it. Both are
-	// save-and-restore over state webtmux did not create: see
+	// save-and-restore over state tmuxtogo did not create: see
 	// pkg/tmux/rename_forward.go for why neither ever composes a hook command.
 	ReadSettings() (tmux.Settings, error)
 	SetStatusBar(on bool) (tmux.Settings, error)
@@ -450,7 +450,7 @@ func (wt *WebTTY) handleTmuxMessage(msgType byte, payload []byte) error {
 		return wt.handleStateWrite("state", opt, 64*1024, payload)
 
 	case TmuxSetCommonState:
-		// The blob every view profile shares (@wt_common_state): the same rules, a
+		// The blob every view profile shares (@ttg_common_state): the same rules, a
 		// smaller cap.
 		return wt.handleStateWrite("common", tmux.CommonStateOption, 16*1024, payload)
 
@@ -462,7 +462,7 @@ func (wt *WebTTY) handleTmuxMessage(msgType byte, payload []byte) error {
 	case TmuxSetServices:
 		list, err := validServices(payload)
 		if err != nil {
-			log.Printf("dropping @wt_services write: %v", err)
+			log.Printf("dropping @ttg_services write: %v", err)
 			return nil
 		}
 		// The settings file first, then the live copy (Controller.SetServices); a controller
@@ -898,7 +898,7 @@ func (wt *WebTTY) handleSavePaneFile(payload []byte) error {
 	if wt.captureProvider == nil {
 		return wt.sendSaveResult(saveOutcome{Error: "saving is unavailable (not a tmux session)"})
 	}
-	// Relative paths land in the pane's own working directory when webtmux can SEE
+	// Relative paths land in the pane's own working directory when tmuxtogo can SEE
 	// it; when it can't (the container case), describeSaveEnv picks a directory
 	// that exists here and the reply says so rather than the save silently
 	// landing somewhere the user never named. See savepath.go.
@@ -960,7 +960,7 @@ type saveOutcome struct {
 // sendSaveResult reports a TmuxSavePaneFile outcome to the browser. The SaveEnv
 // rides along so the browser can explain a surprising destination in the same
 // breath as reporting success ("saved HERE, because your pane's directory isn't
-// visible to webtmux") instead of leaving the user to wonder.
+// visible to tmuxtogo") instead of leaving the user to wonder.
 func (wt *WebTTY) sendSaveResult(res saveOutcome) error {
 	data, err := json.Marshal(res)
 	if err != nil {

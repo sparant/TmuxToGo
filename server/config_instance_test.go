@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"webtmux/pkg/launchauth"
+	"tmuxtogo/pkg/launchauth"
 )
 
 func TestInstanceIDKeepsOnlyDigits(t *testing.T) {
@@ -21,8 +21,8 @@ func TestConfigServesInstanceID(t *testing.T) {
 	s := &Server{options: &Options{Port: "8090"}}
 	rec := httptest.NewRecorder()
 	s.handleConfig(rec, httptest.NewRequest("GET", "/config.js", nil))
-	if body := rec.Body.String(); !strings.Contains(body, "var webtmux_instance = '8090';") {
-		t.Fatalf("config.js lacks webtmux_instance:\n%s", body)
+	if body := rec.Body.String(); !strings.Contains(body, "var tmuxtogo_instance = '8090';") {
+		t.Fatalf("config.js lacks tmuxtogo_instance:\n%s", body)
 	}
 }
 
@@ -30,7 +30,7 @@ func TestConfigServesLaunchTokenOnlyUnderLauncherAuth(t *testing.T) {
 	s := &Server{options: &Options{Port: "8090"}}
 	rec := httptest.NewRecorder()
 	s.handleConfig(rec, httptest.NewRequest("GET", "/config.js", nil))
-	if body := rec.Body.String(); !strings.Contains(body, "var webtmux_launch_token = '';") {
+	if body := rec.Body.String(); !strings.Contains(body, "var tmuxtogo_launch_token = '';") {
 		t.Fatalf("config.js without --launcher-auth should serve an empty token:\n%s", body)
 	}
 	k, err := launchauth.NewKey()
@@ -40,7 +40,7 @@ func TestConfigServesLaunchTokenOnlyUnderLauncherAuth(t *testing.T) {
 	s = &Server{options: &Options{Port: "8090", LauncherAuth: true, LaunchKey: &k}}
 	rec = httptest.NewRecorder()
 	s.handleConfig(rec, httptest.NewRequest("GET", "/config.js", nil))
-	if body := rec.Body.String(); !strings.Contains(body, "var webtmux_launch_token = '"+k.PageSocketToken()+"';") {
+	if body := rec.Body.String(); !strings.Contains(body, "var tmuxtogo_launch_token = '"+k.PageSocketToken()+"';") {
 		t.Fatalf("config.js lacks the launch token:\n%s", body)
 	}
 }

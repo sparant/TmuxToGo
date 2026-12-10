@@ -5,25 +5,25 @@ import (
 	"strings"
 	"testing"
 
-	"webtmux/pkg/launch/sshx/sshtest"
+	"tmuxtogo/pkg/launch/sshx/sshtest"
 )
 
 func TestKeyPair(t *testing.T) {
-	kp, err := NewKeyPair("webtmux-test")
+	kp, err := NewKeyPair("tmuxtogo-test")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(kp.PrivateKey, "-----BEGIN OPENSSH PRIVATE KEY-----") {
 		t.Fatalf("private key is not OpenSSH PEM: %.40q", kp.PrivateKey)
 	}
-	if !strings.HasPrefix(kp.PublicKey, "ssh-ed25519 AAAA") || !strings.HasSuffix(kp.PublicKey, " webtmux-test") {
+	if !strings.HasPrefix(kp.PublicKey, "ssh-ed25519 AAAA") || !strings.HasSuffix(kp.PublicKey, " tmuxtogo-test") {
 		t.Fatalf("public key = %q", kp.PublicKey)
 	}
-	again, err := ParseKeyPair(kp.PrivateKey, "webtmux-test")
+	again, err := ParseKeyPair(kp.PrivateKey, "tmuxtogo-test")
 	if err != nil || !reflect.DeepEqual(again, kp) {
 		t.Fatalf("ParseKeyPair = %+v, %v; want %+v", again, err, kp)
 	}
-	other, err := NewKeyPair("webtmux-test")
+	other, err := NewKeyPair("tmuxtogo-test")
 	if err != nil || other.PrivateKey == kp.PrivateKey {
 		t.Fatalf("a second key equals the first (err %v)", err)
 	}

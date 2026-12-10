@@ -13,12 +13,12 @@ import (
 // body of a size that clears gzipMinSize, and compresses well enough that a
 // failure to compress is unmistakable in the recorded length.
 func largeBody() []byte {
-	return bytes.Repeat([]byte("webtmux "), 400) // 3200 bytes
+	return bytes.Repeat([]byte("tmuxtogo "), 400) // 3200 bytes
 }
 
 func serve(t *testing.T, acceptEncoding string, h http.HandlerFunc) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodGet, "/js/webtmux.js", nil)
+	req := httptest.NewRequest(http.MethodGet, "/js/tmuxtogo.js", nil)
 	if acceptEncoding != "" {
 		req.Header.Set("Accept-Encoding", acceptEncoding)
 	}

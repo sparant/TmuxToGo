@@ -30,8 +30,8 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 30
 
 // Every visible hint in the pip's shadow root (the bar's own Tip lives there).
 const tips = (page) => page.evaluate(() => {
-  const sr = document.querySelector('webtmux-pip')?.shadowRoot;
-  return [...(sr?.querySelectorAll('.wt-tip.show') || [])].map((e) => e.textContent);
+  const sr = document.querySelector('tmuxtogo-pip')?.shadowRoot;
+  return [...(sr?.querySelectorAll('.ttg-tip.show') || [])].map((e) => e.textContent);
 });
 const clearPins = (page) => page.evaluate(() => {
   const m = window.splitManager;
@@ -47,7 +47,7 @@ const setEdge = (page, e) => page.evaluate((x) => window.splitManager.pip.setEdg
 
 // Centre of the first tile's top-left corner button, in page coordinates.
 const cornerBtn = (page) => page.evaluate(() => {
-  const t = document.querySelector('webtmux-pip').shadowRoot.querySelector('.bar.on .ptile');
+  const t = document.querySelector('tmuxtogo-pip').shadowRoot.querySelector('.bar.on .ptile');
   const b = t?.querySelector('.tbtn.corner.tl');
   if (!t || !b) return null;
   const tr = t.getBoundingClientRect();
@@ -107,7 +107,7 @@ async function scenario(browser, errors, label, { float }) {
       seen.push(...(await tips(page)));
       hit.push(...await page.evaluate(([px, py]) => {
         const out = []; let el = document.elementFromPoint(px, py);
-        const pip = document.querySelector('webtmux-pip');
+        const pip = document.querySelector('tmuxtogo-pip');
         if (el === pip) { const s = pip.shadowRoot.elementsFromPoint(px, py); out.push(...s.filter((e) => e.matches?.('.tbtn, .ptile, .bar.on')).map((e) => e.className)); }
         return out;
       }, [x, y]));

@@ -29,17 +29,17 @@ const FULL = { ...BASE, panelFull: true };
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
-const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [name, args]);
 
 async function newPage(browser, vp, profile, touch, errors) {
   const ctx = await browser.newContext({ httpCredentials: { username: 'wt', password: 'wt' }, viewport: vp, deviceScaleFactor: 1, isMobile: touch, hasTouch: touch });
   if (process.env.BREAK === 'oneline') {
     await ctx.route('**/js/components/pip-overlay.js', async (route) => {
       const res = await route.fetch();
-      const body = (await res.text()).replace(/:host\(:not\(webtmux-last-used\)\) \.plabel[^{]*\{[^}]*\}/g, '');
+      const body = (await res.text()).replace(/:host\(:not\(tmuxtogo-last-used\)\) \.plabel[^{]*\{[^}]*\}/g, '');
       await route.fulfill({ response: res, body });
     });
   }
@@ -77,8 +77,8 @@ const measure = (page, id) => page.evaluate((id) => {
     tile: R(t), label: R(q('.plabel')), name: R(name), text: name?.textContent || '',
     clipped: name ? name.scrollWidth > name.clientWidth + 1 : null, natural: name ? name.scrollWidth : null,
     work: R(q('.plabel .pwork')), age: vis(q('.plabel .work-age')) ? R(q('.plabel .work-age')) : null,
-    grip: vis(q('.plabel .wt-grip')) ? R(q('.plabel .wt-grip')) : null,
-    more: vis(q('.plabel .wt-more')) ? R(q('.plabel .wt-more')) : null,
+    grip: vis(q('.plabel .ttg-grip')) ? R(q('.plabel .ttg-grip')) : null,
+    more: vis(q('.plabel .ttg-more')) ? R(q('.plabel .ttg-more')) : null,
     frame: R(q('.pframe')), nameFont: cs(name)?.fontSize, ellipsis: cs(name)?.textOverflow,
   };
 }, id);

@@ -71,8 +71,8 @@ async function run(engine, size) {
   const ctx = await browser.newContext({ ...size.ctx, httpCredentials: { username: 'wt', password: 'wt' } });
   if (size.host) {
     await ctx.addInitScript((profile) => {
-      window.webkit = { messageHandlers: { webtmuxHost: { postMessage: () => {} } } };
-      window.__webtmuxHostInit = { v: 1, profile };
+      window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: () => {} } } };
+      window.__tmuxToGoHostInit = { v: 1, profile };
     }, PHONE_PROFILE);
   }
   const page = await ctx.newPage();
@@ -81,7 +81,7 @@ async function run(engine, size) {
     await page.goto(URL + (size.host ? '' : '?prose=1'));
     const up = await waitFor(() => page.evaluate(() => !!window.splitManager?.focusedUnit?.terminal?.cols), 15000);
     if (!check(`${tag}: terminal is up`, !!up)) return;
-    if (size.host) await page.evaluate(() => window.webtmuxHost?.setProfile?.({ ...window.webtmuxHost.getProfile(), proseText: true }));
+    if (size.host) await page.evaluate(() => window.tmuxToGoHost?.setProfile?.({ ...window.tmuxToGoHost.getProfile(), proseText: true }));
     await page.evaluate(() => document.fonts?.ready);
     if (size.drift) await page.addStyleTag({ content: DRIFT_CSS });
     tmux('send-keys', '-t', 'dev:editor', `clear; cat ${FIXTURE}`, 'Enter');
@@ -142,8 +142,8 @@ async function runSizes(engine, size) {
   const ctx = await browser.newContext({ ...size.ctx, httpCredentials: { username: 'wt', password: 'wt' } });
   if (size.host) {
     await ctx.addInitScript((profile) => {
-      window.webkit = { messageHandlers: { webtmuxHost: { postMessage: () => {} } } };
-      window.__webtmuxHostInit = { v: 1, profile };
+      window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: () => {} } } };
+      window.__tmuxToGoHostInit = { v: 1, profile };
     }, PHONE_PROFILE);
   }
   const page = await ctx.newPage();
@@ -151,7 +151,7 @@ async function runSizes(engine, size) {
   const boot = async () => {
     await page.goto(URL + (size.host ? '' : '?prose=1'));
     const up = await waitFor(() => page.evaluate(() => !!window.splitManager?.focusedUnit?.terminal?.cols), 15000);
-    if (size.host) await page.evaluate(() => window.webtmuxHost?.setProfile?.({ ...window.webtmuxHost.getProfile(), proseText: true }));
+    if (size.host) await page.evaluate(() => window.tmuxToGoHost?.setProfile?.({ ...window.tmuxToGoHost.getProfile(), proseText: true }));
     await page.evaluate(() => document.fonts?.ready);
     return up;
   };
@@ -172,7 +172,7 @@ async function runSizes(engine, size) {
   const read = () => page.evaluate(() => {
     const u = window.splitManager.focusedUnit;
     const al = u.prose?.alignment?.();
-    const rowSizes = [...u.terminal.element.querySelectorAll('.wt-prose-row')].map((e) => parseFloat(e.style.fontSize));
+    const rowSizes = [...u.terminal.element.querySelectorAll('.ttg-prose-row')].map((e) => parseFloat(e.style.fontSize));
     return al && { ...al, size: u.terminal.options.fontSize, rowSizes };
   });
   try {

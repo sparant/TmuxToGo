@@ -44,16 +44,16 @@ Totals: 27 desktop screenshots; 33 distinct Duo file names (30 in the table plus
 
 ## 2. How to capture
 
-Each capture is a UI test step in the app repo, with the page repo's `webtmux` and a fixture tmux server with realistic windows (stoplights in all four states, durations, three sessions), as the existing UI tests use.
+Each capture is a UI test step in the app repo, with the page repo's `tmuxtogo` and a fixture tmux server with realistic windows (stoplights in all four states, durations, three sessions), as the existing UI tests use.
 
 - Pose first, from the runner: XCUITest cannot fold or rotate the Duo (`XCUIDevice.orientation` does nothing). Use `ios duo closed|half|open|orient <o>` under one `ios hold` lease, or the UI-test control helper's `/pose?orient=...&fold=...`, which calls the same tool. Never rotate while partly folded: go through closed (`duo-plan.sh` does it).
 - Posture to command: closed = `duo closed`; propped = `duo orient landscape-left` while closed, then `duo half`; book = `duo orient portrait` while closed, then `duo half`; flat-landscape = `duo open` (device portrait); flat-portrait = `duo closed`, `duo orient landscape-left`, `duo open`. `ios duo reset` at the end, on failure too.
 - Save with `shot("<name>")` (`UITestCase.shot`, attaches the screenshot and writes it to the run's folder) using the final file name without the folder; a runner script copies the files into `docs/img/`. Shots come from the screen that hosts the app (`appScreen`), not `XCUIScreen.main`.
-- Drive the app into the state with the `--wt-view` launch argument (a named view description, such as `split.lastUsed`) or the `debug.view.step` steps (`pick:expose`, `pressSplitToggle`, ...), so every capture is reproducible.
+- Drive the app into the state with the `--ttg-view` launch argument (a named view description, such as `split.lastUsed`) or the `debug.view.step` steps (`pick:expose`, `pressSplitToggle`, ...), so every capture is reproducible.
 
 ## 3. Proposed capture test class (not written yet)
 
-`WebtmuxUITests/DocShotsUITests.swift`, a subclass of `UITestCase`, one test method per posture (five), each posing once and capturing every feature that makes sense in that posture:
+`TmuxToGoUITests/DocShotsUITests.swift`, a subclass of `UITestCase`, one test method per posture (five), each posing once and capturing every feature that makes sense in that posture:
 
 - `testDocShotsClosed`: recents, stoplights, alerts, help, link, linkmenu, scrollback, find.
 - `testDocShotsPropped`: sidebar, newcmds, preview, expose, help, capture, copymode, keyboard, rendering, hero.
@@ -75,7 +75,7 @@ Refreshed with the harness (`run.sh`, `DRIVER=driver-features.js`, `run-gifs.sh`
 
 Needs manual capture (or a driver fix), old file kept:
 - Row 6 `help-overlay.jpg`: no driver takes it. Show: the hold-Ctrl+Alt help overlay on the 220x50 staged session, terminal dimmed, recents strip outlined, arrows from notes to the options menu, stoplight, time in state, the tab and its hover x, plus the pinned bar Float/Mount control.
-- Row 17 `copy-buffers.gif`: scene `copy-buffers` in `driver-gifs.js` fails on the current UI (`webtmux-sidebar h3.clip-h` is not visible, so the hover never happens). Fix the driver (open the Copy buffers section first), then `SCENES=copy-buffers run-gifs.sh`.
+- Row 17 `copy-buffers.gif`: scene `copy-buffers` in `driver-gifs.js` fails on the current UI (`tmuxtogo-sidebar h3.clip-h` is not visible, so the hover never happens). Fix the driver (open the Copy buffers section first), then `SCENES=copy-buffers run-gifs.sh`.
 - Row 21 `save-file.gif`: scene `save-file` fails (the "Save all" button stays disabled; the save form flow changed). Fix the driver, then `SCENES=save-file`.
 
 ## 6. Duo shots still owed (2026-12-08)

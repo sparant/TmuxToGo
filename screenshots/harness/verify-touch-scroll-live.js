@@ -3,7 +3,7 @@
 // the window" while another browser on the same session was).
 //
 // Phone size, real touch input via CDP (Input.dispatchTouchEvent), a fake native
-// host (window.webkit.messageHandlers.webtmuxHost) with the app's profile:
+// host (window.webkit.messageHandlers.tmuxToGoHost) with the app's profile:
 // hostInput on and the page's status/tools/mode/sidebar controls hidden. A program
 // prints "LIVE <n>" every 200 ms (and writes n to a file); "live" below means the
 // newest n is on the phone's screen within ~1 s.
@@ -47,8 +47,8 @@ function check(name, ok, detail = '') {
 
 const fakeHost = ({ profile }) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-  window.__webtmuxHostInit = { v: 2, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+  window.__tmuxToGoHostInit = { v: 2, profile };
 };
 const PROFILE = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], hostInput: true };
 
@@ -95,7 +95,7 @@ const unitState = () => page.evaluate(() => {
   return { cm: u.inCopyMode, pan: !!u._pan?.view?.pan, oy: u._pan?.view?.oy, holding: !!u._touchHolding, v: u._pan?.view && [u._pan.view.cw, u._pan.view.ch, u._pan.view.ww, u._pan.view.wh].join(",") };
 });
 const liveButton = () => page.evaluate(() => {
-  const el = document.querySelector('.wt-live-button');
+  const el = document.querySelector('.ttg-live-button');
   if (!el || el.style.display === 'none') return null;
   const r = el.getBoundingClientRect();
   const x = r.x + r.width / 2, y = r.y + r.height / 2;
@@ -212,16 +212,16 @@ async function main() {
 
   // 5. Host text / paste while back.
   await drag(x, top, bot);
-  await page.evaluate(() => window.webtmuxHost.command('text', 'x'));
+  await page.evaluate(() => window.tmuxToGoHost.command('text', 'x'));
   l = await isLive();
   check('host text while scrolled back: live within 1 s', l.ok, l.d);
-  await page.evaluate(() => window.webtmuxHost.command('key', { key: 'Backspace' }));
+  await page.evaluate(() => window.tmuxToGoHost.command('key', { key: 'Backspace' }));
   await toLive();
   await drag(x, top, bot);
-  await page.evaluate(() => window.webtmuxHost.command('paste', 'y'));
+  await page.evaluate(() => window.tmuxToGoHost.command('paste', 'y'));
   l = await isLive();
   check('host paste while scrolled back: live within 1 s', l.ok, l.d);
-  await page.evaluate(() => window.webtmuxHost.command('key', { key: 'Backspace' }));
+  await page.evaluate(() => window.tmuxToGoHost.command('key', { key: 'Backspace' }));
   await toLive();
 
   // 6. Endings that never arrive as a touchend: the gesture ends at once.
@@ -242,7 +242,7 @@ async function main() {
     else { const lv = await isLive(); check(`${label} mid-drag: live within 1 s`, lv.ok, lv.d); }
     await toLive();
   };
-  await midDrag('host profile change', () => page.evaluate((p) => window.webtmuxHost.setProfile({ ...p, insets: { top: 0, left: 0, bottom: 20, right: 0 } }), PROFILE));
+  await midDrag('host profile change', () => page.evaluate((p) => window.tmuxToGoHost.setProfile({ ...p, insets: { top: 0, left: 0, bottom: 20, right: 0 } }), PROFILE));
   await midDrag('viewport resize', () => page.setViewportSize({ width: 390, height: 600 }));
   await page.setViewportSize({ width: 390, height: 664 });
   await sleep(800);
@@ -257,7 +257,7 @@ async function main() {
   check('long-press select, blur before the lift: the hold ends', !(await unitState()).holding, JSON.stringify(await unitState()));
   await T('touchEnd', []);
   await sleep(400);
-  await page.evaluate(() => { window.splitManager.focusedUnit._touchDismissSelection?.(); document.querySelectorAll('.wt-touch-bubble').forEach((e) => e.remove()); });
+  await page.evaluate(() => { window.splitManager.focusedUnit._touchDismissSelection?.(); document.querySelectorAll('.ttg-touch-bubble').forEach((e) => e.remove()); });
   await toLive();
   l = await isLive();
   check('after the select blur: live', l.ok, l.d);
@@ -313,12 +313,12 @@ async function main() {
   await sleep(1000);
   await two(250);
   check('second pan: held', (await unitState()).pan, JSON.stringify(await unitState()));
-  await page.evaluate(() => window.webtmuxHost.command('text', 'x'));
+  await page.evaluate(() => window.tmuxToGoHost.command('text', 'x'));
   l = await isLive();
   check('two-finger pan, then host text: live within 1 s', l.ok, l.d);
   await sleep(400);
   check('two-finger pan, then host text: not panned, no button', !(await unitState()).pan && !(await liveButton()));
-  await page.evaluate(() => window.webtmuxHost.command('key', { key: 'Backspace' }));
+  await page.evaluate(() => window.tmuxToGoHost.command('key', { key: 'Backspace' }));
   big.kill();
 
   await browser.close();

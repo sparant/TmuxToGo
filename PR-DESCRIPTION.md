@@ -1,4 +1,4 @@
-# webtmux: a tmux-native UI on top of gotty
+# tmuxtogo: a tmux-native UI on top of gotty
 
 Draft body for a pull request from the `pr/upstream` branch. Kept on `local-main`
 and pasted in by hand — it is not part of the branch it describes (see the last
@@ -50,7 +50,7 @@ controller and capture store), and `webtty/`'s tmux message handling.
 
 **Knowing which window wants you**
 
-- A window self-reports through one tmux option, `@wt_working`
+- A window self-reports through one tmux option, `@ttg_working`
   (`1` working / `2` prompting / `0` idle / unset "not reporting"), and every
   surface showing that window renders the dot. That is the entire contract — any
   script, shell hook, or agent lifecycle hook can write it.
@@ -73,10 +73,10 @@ controller and capture store), and `webtty/`'s tmux message handling.
   drag-to-edge auto-scrolls. Click-and-drag selects text **even over a program
   holding the mouse** (vim, htop, a TUI agent), via a four-step
   `click+drag:` / `copymode on scroll:` pair of dropdowns.
-- **Save a pane's buffer** — download it, or write it on the machine webtmux runs
+- **Save a pane's buffer** — download it, or write it on the machine tmuxtogo runs
   on, container-aware and explained up front rather than guessed
-  (`WEBTMUX_SAVE_DIR` / `WEBTMUX_PATH_MAP` / `WEBTMUX_HOME` /
-  `WEBTMUX_IN_CONTAINER`).
+  (`TMUXTOGO_SAVE_DIR` / `TMUXTOGO_PATH_MAP` / `TMUXTOGO_HOME` /
+  `TMUXTOGO_IN_CONTAINER`).
 - **Keyboard** — global Ctrl+Alt chords mirroring tmux letters, an alt-tab-style
   MRU cycle with deferred commit, and a shortcuts overlay (Ctrl+Alt+/) that
   labels modifiers for your OS.
@@ -87,7 +87,7 @@ controller and capture store), and `webtty/`'s tmux message handling.
   across connections, freshness-coalesced so overlapping UI polls never storm
   tmux; clients mirror it in a cache that powers every thumbnail and preview.
 - **State in tmux** — shared UI state lives in the tmux server itself (global
-  option `@wt_state`), so it survives reloads, reconnects and webtmux restarts and
+  option `@ttg_state`), so it survives reloads, reconnects and tmuxtogo restarts and
   is shared by every browser. Per-tab state (focus, split widths) stays in the tab
   so two browsers do not fight.
 - **Per-connection tmux controller** — each browser region follows its own pane's
@@ -107,7 +107,7 @@ controller and capture store), and `webtty/`'s tmux message handling.
   before every build, then copied into `bindata/static/` for `go:embed`. The whole
   UI loads as one module graph, so a single syntax error blanks the page — hence
   the check being a build gate rather than a lint.
-- **`@wt_state` and the capture protocol are the two places with real
+- **`@ttg_state` and the capture protocol are the two places with real
   concurrency.** Both have test suites (`test/*.test.mjs` for the client half,
   `pkg/tmux/*_test.go` and `webtty/*_test.go` for the server half) and a
   two-browser Playwright driver (`verify-state-sync.js`).
@@ -149,7 +149,7 @@ The Go side adds no dependencies beyond what gotty already had
 ```sh
 make test          # go test + go vet, node --test test/, bash test/stoplight-hooks.sh
 make check-js      # parse every UI module as ESM (also a prerequisite of `make build`)
-make build         # sync assets into bindata/ and build ./webtmux
+make build         # sync assets into bindata/ and build ./tmuxtogo
 ```
 
 `make test-js` needs node and `make test-hooks` needs tmux; both skip with a note
@@ -160,7 +160,7 @@ Then the real thing, in a browser, with no host setup beyond Docker:
 ```sh
 # build the binary the harness drives
 docker run --rm -v "$PWD":/src -w /src -e CGO_ENABLED=0 -e HOME=/tmp golang:1.23 \
-  go build -buildvcs=false -o webtmux-test .
+  go build -buildvcs=false -o tmuxtogo-test .
 
 # assertion drivers: PASS/FAIL lines, non-zero exit on failure
 docker run --rm -v "$PWD":/src mcr.microsoft.com/playwright:v1.48.0-jammy \

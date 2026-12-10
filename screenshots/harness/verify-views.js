@@ -1,7 +1,7 @@
 // Verification driver: independent VIEWS of one tmux server (resources/js/view-identity.js,
 // DESIGN-multiwindow.md phase 1). Three browser contexts on one tmux server:
 //
-//   A — the first app window: a fake native host (window.webkit.messageHandlers.webtmuxHost,
+//   A — the first app window: a fake native host (window.webkit.messageHandlers.tmuxToGoHost,
 //       recording every message), profile { focusView: true }, the page at `/`;
 //   B — a second app window: a fake host too, the page at `/?view=b2`;
 //   C — a plain browser (no host) at `/?view=c3`, which must be ignored.
@@ -45,10 +45,10 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 59
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 const BREAKS = {
@@ -138,7 +138,7 @@ const freeWindow = (p, avoid, session = null) => p.evaluate(({ avoid, session })
   return w ? { id: w.id, session: w.session } : null;
 }, { avoid, session });
 const go = (p, w) => p.evaluate((w) => window.splitManager.goToWindow(w.id, w.session), w);
-const notice = (p) => p.evaluate(() => document.querySelector('webtmux-toolbar')?.notice || '');
+const notice = (p) => p.evaluate(() => document.querySelector('tmuxtogo-toolbar')?.notice || '');
 
 async function main() {
   const browser = await chromium.launch();
@@ -156,7 +156,7 @@ async function main() {
   check("B says hello with view 'b2'", !!helloB && helloB.view === 'b2' && helloB.features.includes('views'), JSON.stringify(helloB && helloB.view));
   let a = await view(A.page), b = await view(B.page), c = await view(C.page);
   check('C (plain browser) ignores ?view=: the primary view on the shared base',
-    c.id === null && c.session0 === '' && !(await C.page.evaluate(() => !!window.webtmuxHost)), JSON.stringify(c));
+    c.id === null && c.session0 === '' && !(await C.page.evaluate(() => !!window.tmuxToGoHost)), JSON.stringify(c));
   check('B\'s primary is on its own grouped session web-v-b2', b.session0 === 'web-v-b2' && tmuxSessions().includes('web-v-b2'),
     `${b.session0} / ${tmuxSessions().join(',')}`);
   check('B starts on a window A does not show', !!b.wins[0] && b.wins[0] !== a.wins[0], `A ${a.wins} B ${b.wins}`);
@@ -209,7 +209,7 @@ async function main() {
   check('recents: a window visited in B is in A\'s recents (shared)', r.ok, JSON.stringify(r.v));
   const sort0 = await A.page.evaluate(() => window.splitManager._split.store.section('expose').sort || 'session');
   const sort1 = sort0 === 'recent' ? 'session' : 'recent';
-  const setOk = await B.page.evaluate((v) => window.webtmuxHost.command('setSetting', { id: 'expose.sort', value: v }), sort1);
+  const setOk = await B.page.evaluate((v) => window.tmuxToGoHost.command('setSetting', { id: 'expose.sort', value: v }), sort1);
   r = await until(() => A.page.evaluate(() => window.splitManager._split.store.section('expose').sort), (v) => v === sort1);
   check('settings: a setting changed in B is in A (shared)', setOk && r.ok, `${sort0} -> ${r.v}`);
 
@@ -224,7 +224,7 @@ async function main() {
   check('picking in B a window A shows does not show it in B', JSON.stringify(b2.wins) === JSON.stringify(b.wins), `B ${b.wins} -> ${b2.wins}`);
   check("…and posts focusView { view: null, window } to B's host",
     sent.length === 1 && sent[0].view === null && sent[0].window === a.wins[0], JSON.stringify(sent));
-  await B.page.evaluate(() => window.webtmuxHost.setProfile({}));
+  await B.page.evaluate(() => window.tmuxToGoHost.setProfile({}));
   const n1 = (await msgs(B.page)).length;
   await go(B.page, { id: a.wins[0], session: a.sessions[0] });
   await sleep(800);
@@ -233,7 +233,7 @@ async function main() {
   const nB = await notice(B.page);
   check('without the host\'s focusView: refused with the notice, nothing posted',
     JSON.stringify(b2.wins) === JSON.stringify(b.wins) && sent.length === 0 && /shown in another view/i.test(nB), `notice "${nB}" sent ${sent.length}`);
-  await B.page.evaluate(() => window.webtmuxHost.setProfile({ focusView: true }));
+  await B.page.evaluate(() => window.tmuxToGoHost.setProfile({ focusView: true }));
   const nA0 = (await msgs(A.page)).length;
   await A.page.evaluate(() => window.splitManager.focus(window.splitManager.units[0]));
   await go(A.page, { id: b.wins[0], session: b.sessions[0] });

@@ -10,9 +10,9 @@ import (
 )
 
 // Item 279 against a REAL tmux server, with the process table switched off (what
-// webtmux sees from its container): a pane runs a program tmux names "docker" (bash
+// tmuxtogo sees from its container): a pane runs a program tmux names "docker" (bash
 // under that name, as `docker exec -it box claude` looks from the host), which then
-// sets Claude Code's title with OSC 2. The wt-panes subscription must carry the
+// sets Claude Code's title with OSC 2. The ttg-panes subscription must carry the
 // title's key so the layout changes with no other refresh (Safety is an hour), the
 // app must be claude via pane_title, and no pane may ever enter a mode (item 242:
 // nothing here runs a command whose output tmux could show in a pane).

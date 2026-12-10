@@ -26,12 +26,12 @@ function check(name, ok, detail = '') {
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
 const press = async (k, ms = 900) => { await page.keyboard.press(`Control+Alt+${k}`); await sleep(ms); };
 const expose = () => page.evaluate(() => {
-  const n = document.querySelector('webtmux-expose');
+  const n = document.querySelector('tmuxtogo-expose');
   const tile = n.shadowRoot.querySelector('.grid .tile');
   return { open: n.open, grid: n.density, w: tile ? Math.round(tile.getBoundingClientRect().width) : null };
 });
 const clickGrid = (label) => page.evaluate((l) => {
-  const rr = document.querySelector('webtmux-expose').shadowRoot;
+  const rr = document.querySelector('tmuxtogo-expose').shadowRoot;
   [...rr.querySelectorAll('.sort button')].find((b) => b.textContent.trim() === l).click();
 }, label);
 async function pinch(dir) {
@@ -120,11 +120,11 @@ async function main() {
   await sleep(1800);
   check('setup: focused on the throwaway window', (await focusedWin()) === doomed);
   await press('Shift+Digit7', 1200);
-  const asking = await page.evaluate(() => !!document.querySelector('webtmux-sidebar')._confirm?.open);
+  const asking = await page.evaluate(() => !!document.querySelector('tmuxtogo-sidebar')._confirm?.open);
   check('⌃⌥& asks before killing', asking);
   check('…and nothing is killed while it asks', tmux('list-windows', '-a', '-F', '#{window_id}').split('\n').includes(doomed));
   await page.evaluate(() => {
-    const sb = document.querySelector('webtmux-sidebar');
+    const sb = document.querySelector('tmuxtogo-sidebar');
     [...sb.shadowRoot.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Kill').click();
   });
   await sleep(2000);
@@ -136,7 +136,7 @@ async function main() {
   const ph = winId('dev:pastehere');
   await mgr((m, id) => m.goToWindow(id, m.logicalSession(m.focusedUnit)), ph);
   await sleep(1800);
-  // The page's own module instance (same URL as webtmux.js imports), so this is the
+  // The page's own module instance (same URL as tmuxtogo.js imports), so this is the
   // ring the chord reads.
   await page.evaluate(() => import('/js/copy-buffer-store.js')
     .then(({ copyBuffers }) => copyBuffers.copy('echo pasted-by-bracket')));

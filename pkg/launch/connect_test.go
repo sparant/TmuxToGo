@@ -11,7 +11,7 @@ func testChooser(input string, interactive bool) (*chooser, *bytes.Buffer) {
 	return &chooser{in: strings.NewReader(input), out: out, interactive: interactive}, out
 }
 
-// Step 1: exactly one running webtmux is taken without a word.
+// Step 1: exactly one running tmuxtogo is taken without a word.
 func TestOneInstanceIsAdoptedSilently(t *testing.T) {
 	c, out := testChooser("", true)
 	got, err := pickInstance([]instance{{PID: 1, Port: 8080}}, 0, c, nil)
@@ -146,26 +146,26 @@ func TestSessionLineParsing(t *testing.T) {
 	}
 }
 
-// Step 4's reuse gate: an existing webtmux is only reused when we can be sure it
+// Step 4's reuse gate: an existing tmuxtogo is only reused when we can be sure it
 // is the build we expect.
-func TestWebtmuxVersionMatching(t *testing.T) {
+func TestTmuxToGoVersionMatching(t *testing.T) {
 	cases := []struct {
 		reported, want string
 		match          bool
 	}{
-		{"webtmux version v0.1.0", "v0.1.0", true},
+		{"tmuxtogo version v0.1.0", "v0.1.0", true},
 		{"v0.1.0", "v0.1.0", true},
-		{"webtmux version v0.1.0", "v0.2.0", false},
-		{"webtmux version dev", "v0.1.0", false},
+		{"tmuxtogo version v0.1.0", "v0.2.0", false},
+		{"tmuxtogo version dev", "v0.1.0", false},
 		// "dev" on both sides is still not a match: a dev build carries no
 		// identity, so "they agree" would be an illusion.
-		{"webtmux version dev", "dev", false},
+		{"tmuxtogo version dev", "dev", false},
 		// "latest" is unpinned — it could be anything, so it can never confirm.
-		{"webtmux version v0.1.0", "latest", false},
+		{"tmuxtogo version v0.1.0", "latest", false},
 		{"", "v0.1.0", false},
 	}
 	for _, c := range cases {
-		if got := webtmuxVersionMatches(c.reported, c.want); got != c.match {
+		if got := tmuxToGoVersionMatches(c.reported, c.want); got != c.match {
 			t.Errorf("match(%q, %q) = %v, want %v", c.reported, c.want, got, c.match)
 		}
 	}

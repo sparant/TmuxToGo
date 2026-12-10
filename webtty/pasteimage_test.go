@@ -8,14 +8,14 @@ import (
 )
 
 func TestPastePathForPane(t *testing.T) {
-	t.Setenv("WEBTMUX_PATH_MAP", "/home/you/Projects=/workspace")
+	t.Setenv("TMUXTOGO_PATH_MAP", "/home/you/Projects=/workspace")
 	cases := []struct{ local, paneMap, want string }{
-		// No pane map: the tmux host's view (WEBTMUX_PATH_MAP reversed).
-		{"/workspace/.webtmux-paste/a.png", "", "/home/you/Projects/.webtmux-paste/a.png"},
+		// No pane map: the tmux host's view (TMUXTOGO_PATH_MAP reversed).
+		{"/workspace/.tmuxtogo-paste/a.png", "", "/home/you/Projects/.tmuxtogo-paste/a.png"},
 		// A container pane that mounts ~/Projects at /workspace.
-		{"/workspace/.webtmux-paste/a.png", "/home/you/Projects=/workspace", "/workspace/.webtmux-paste/a.png"},
+		{"/workspace/.tmuxtogo-paste/a.png", "/home/you/Projects=/workspace", "/workspace/.tmuxtogo-paste/a.png"},
 		// A pane map that does not cover the path leaves the host path.
-		{"/workspace/.webtmux-paste/a.png", "/srv=/data", "/home/you/Projects/.webtmux-paste/a.png"},
+		{"/workspace/.tmuxtogo-paste/a.png", "/srv=/data", "/home/you/Projects/.tmuxtogo-paste/a.png"},
 		// Outside every map: unchanged.
 		{"/tmp/p/a.png", "", "/tmp/p/a.png"},
 		// Boundary: /workspacex is not under /workspace.
@@ -42,20 +42,20 @@ func TestPasteImageExt(t *testing.T) {
 
 func TestPasteImageDir(t *testing.T) {
 	d := t.TempDir()
-	t.Setenv("WEBTMUX_PASTE_DIR", "")
-	t.Setenv("WEBTMUX_SAVE_DIR", d)
+	t.Setenv("TMUXTOGO_PASTE_DIR", "")
+	t.Setenv("TMUXTOGO_SAVE_DIR", d)
 	got, err := PasteImageDir()
-	if err != nil || got != filepath.Join(d, ".webtmux-paste") {
+	if err != nil || got != filepath.Join(d, ".tmuxtogo-paste") {
 		t.Fatalf("PasteImageDir() = %q, %v", got, err)
 	}
-	t.Setenv("WEBTMUX_PASTE_DIR", filepath.Join(d, "own"))
+	t.Setenv("TMUXTOGO_PASTE_DIR", filepath.Join(d, "own"))
 	if got, err := PasteImageDir(); err != nil || got != filepath.Join(d, "own") {
-		t.Fatalf("with WEBTMUX_PASTE_DIR: %q, %v", got, err)
+		t.Fatalf("with TMUXTOGO_PASTE_DIR: %q, %v", got, err)
 	}
 	// A container with nothing declared refuses.
-	t.Setenv("WEBTMUX_PASTE_DIR", "")
-	t.Setenv("WEBTMUX_SAVE_DIR", "")
-	t.Setenv("WEBTMUX_IN_CONTAINER", "1")
+	t.Setenv("TMUXTOGO_PASTE_DIR", "")
+	t.Setenv("TMUXTOGO_SAVE_DIR", "")
+	t.Setenv("TMUXTOGO_IN_CONTAINER", "1")
 	if got, err := PasteImageDir(); err == nil {
 		t.Fatalf("undeclared container: got %q, want refusal", got)
 	}

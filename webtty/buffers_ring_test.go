@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"testing"
 
-	"webtmux/pkg/tmux"
+	"tmuxtogo/pkg/tmux"
 )
 
 // ringCtrl records the ring ops the buffer action handler dispatches.
@@ -104,7 +104,7 @@ func TestRingActionsReachTheController(t *testing.T) {
 func TestRingActionReplyNamesTheBufferItTouched(t *testing.T) {
 	_, reply := ringAction(t, `{"token":6,"op":"pin","slot":1,"id":"abc"}`)
 	ref, _ := reply["ref"].(map[string]any)
-	if ref["name"] != "wt-pin-abc" {
+	if ref["name"] != "ttg-pin-abc" {
 		t.Fatalf("ref = %v", reply["ref"])
 	}
 }

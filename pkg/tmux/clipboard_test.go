@@ -7,7 +7,7 @@ import "testing"
 // "(c to copy)", tmux drops the escape, and nothing anywhere reports it — so every
 // property below is one that would fail the same silent way.
 //
-//  1. forwarding is turned on when webtmux attaches, because tmux's default
+//  1. forwarding is turned on when tmuxtogo attaches, because tmux's default
 //     ("external") drops an application's OSC 52 and there is no error to see;
 //  2. that is a DEFAULT, so a user who has said no is left alone by the next
 //     attach — and there is one attach per split region, so "the next attach" is
@@ -18,7 +18,7 @@ import "testing"
 //  4. two regions attaching must not overwrite the memory with "on", which is what
 //     a naive "remember the current value" does the second time it runs.
 
-// The default: nothing said either way, so webtmux turns forwarding on and
+// The default: nothing said either way, so tmuxtogo turns forwarding on and
 // remembers what tmux had.
 func TestApplyClipboardDefaultForwardsAndRemembers(t *testing.T) {
 	f := &fakeServer{options: map[string]string{"global/set-clipboard": "external"}}

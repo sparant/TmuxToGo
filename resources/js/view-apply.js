@@ -2,7 +2,7 @@
 // `view` the host sends, made safe to apply, and the plan that turns it into the page's own
 // commands. Pure: no DOM, no page objects (test/view-apply.test.mjs). host-bridge.js applies it.
 //
-// The message (app → page, `window.webtmuxHost.view(v)`):
+// The message (app → page, `window.tmuxToGoHost.view(v)`):
 //   { rev,                         integer, rises with every change the app makes
 //     panels: { windows|clipboard|marks|pinned|expose|workQueue|lastUsed:
 //                 { shown, presentation, collapsed, section } },   ViewScene.panels, frames only

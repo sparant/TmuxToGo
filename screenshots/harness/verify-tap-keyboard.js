@@ -1,7 +1,7 @@
 // Verification driver: a tap raises the host's keyboard (resources/js/tap-keyboard.js;
 // hello feature tapKeyboard, profile tapKeyboard, message { type: 'raiseKeyboard' }).
 //
-// A fake native host (window.webkit.messageHandlers.webtmuxHost recording every message) at
+// A fake native host (window.webkit.messageHandlers.tmuxToGoHost recording every message) at
 // phone size with real touch taps on the terminal:
 //   - hello lists the feature tapKeyboard and the applied profile carries tapKeyboard;
 //   - a shell pane: a tap posts raiseKeyboard (one per tap);
@@ -28,10 +28,10 @@ const tmux = (...args) => execFileSync('tmux', ['-S', SOCK, ...args], { encoding
 
 const fakeHost = ({ tapKeyboard }) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: {
+  window.webkit = { messageHandlers: { tmuxToGoHost: {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
-  window.__webtmuxHostInit = { v: 2, profile: { toolbar: 'recents', tapKeyboard } };
+  window.__tmuxToGoHostInit = { v: 2, profile: { toolbar: 'recents', tapKeyboard } };
 };
 const msgs = (page) => page.evaluate(() => window.__hostMsgs || []);
 const raises = async (page) => (await msgs(page)).filter((m) => m.type === 'raiseKeyboard').length;

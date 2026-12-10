@@ -10,9 +10,9 @@ package launch
 // The service's security policy is never changed: when its Content-Security-
 // Policy (a header, or a <meta> in the head) would refuse the script, the
 // screen passes without it. The script's configuration is port numbers and
-// webtmux's own origins: no token, ticket or cookie. The script also draws the
-// page as a small picture (item 354b) when webtmux's frame asks or the page is
-// hidden: it reads the page's content for that, sends it only to webtmux's
+// tmuxtogo's own origins: no token, ticket or cookie. The script also draws the
+// page as a small picture (item 354b) when tmuxtogo's frame asks or the page is
+// hidden: it reads the page's content for that, sends it only to tmuxtogo's
 // origins, and makes no request but same-origin cache reads (see SECURITY.md).
 
 import (
@@ -37,9 +37,9 @@ var fixLinksScript string
 
 const (
 	// fixLinksPath is reserved on every private service's origin.
-	fixLinksPath        = "/__webtmux/fix-links.js"
+	fixLinksPath        = "/__tmuxtogo/fix-links.js"
 	fixLinksTag         = `<script src="` + fixLinksPath + `"></script>`
-	fixLinksPlaceholder = "__WEBTMUX_FIX_CONFIG__"
+	fixLinksPlaceholder = "__TMUXTOGO_FIX_CONFIG__"
 	// maxHTMLHead bounds how much of a screen is held to find its head; a
 	// longer head passes without the script.
 	maxHTMLHead = 256 << 10

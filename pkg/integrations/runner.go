@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	intfs "webtmux/integrations"
-	"webtmux/pkg/launch"
+	intfs "tmuxtogo/integrations"
+	"tmuxtogo/pkg/launch"
 )
 
 // Transport is how the runner reaches a machine: any launch.Transport.
@@ -184,9 +184,9 @@ func (s *Set) Load(id string) (*Integration, error) {
 func shq(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 const (
-	dataRel   = ".local/share/webtmux/integrations"
-	stageRel  = ".local/state/webtmux/stage"
-	backupRel = ".local/state/webtmux/backups"
+	dataRel   = ".local/share/tmuxtogo/integrations"
+	stageRel  = ".local/state/tmuxtogo/stage"
+	backupRel = ".local/state/tmuxtogo/backups"
 )
 
 func (s *Set) timeout() time.Duration {
@@ -313,8 +313,8 @@ func (s *Set) unstage(ctx context.Context, t Transport, id string) {
 type srcKind int
 
 const (
-	srcInstalled srcKind = iota // WT_INT_SRC = WT_INT_DIR
-	srcStaged                   // WT_INT_SRC = the staged copy of the carried payload
+	srcInstalled srcKind = iota // TTG_INT_SRC = TTG_INT_DIR
+	srcStaged                   // TTG_INT_SRC = the staged copy of the carried payload
 )
 
 type execOpts struct {
@@ -344,11 +344,11 @@ func (s *Set) exec(ctx context.Context, t Transport, in *Integration, name strin
 		script = string(g) + "\n" + script
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "WT_INT_DIR=%s\nWT_INT_SRC=%s\n", dir, src)
-	fmt.Fprintf(&b, "WT_INT_VERSION=%s\nWT_INT_DRYRUN=%s\n", shq(in.Version), dry)
-	fmt.Fprintf(&b, "WT_INT_BACKUP=\"$HOME/%s/%s/%s\"\n", backupRel, in.ID, o.stamp)
-	fmt.Fprintf(&b, "WT_INT_REQUIRES=%s\nWT_INT_APPLIES=%s\n", shq(strings.Join(in.Requires, " ")), shq(in.Applies))
-	b.WriteString("export WT_INT_DIR WT_INT_SRC WT_INT_VERSION WT_INT_DRYRUN WT_INT_BACKUP WT_INT_REQUIRES WT_INT_APPLIES\n")
+	fmt.Fprintf(&b, "TTG_INT_DIR=%s\nTTG_INT_SRC=%s\n", dir, src)
+	fmt.Fprintf(&b, "TTG_INT_VERSION=%s\nTTG_INT_DRYRUN=%s\n", shq(in.Version), dry)
+	fmt.Fprintf(&b, "TTG_INT_BACKUP=\"$HOME/%s/%s/%s\"\n", backupRel, in.ID, o.stamp)
+	fmt.Fprintf(&b, "TTG_INT_REQUIRES=%s\nTTG_INT_APPLIES=%s\n", shq(strings.Join(in.Requires, " ")), shq(in.Applies))
+	b.WriteString("export TTG_INT_DIR TTG_INT_SRC TTG_INT_VERSION TTG_INT_DRYRUN TTG_INT_BACKUP TTG_INT_REQUIRES TTG_INT_APPLIES\n")
 	b.WriteString("sh -c " + shq(script) + " </dev/null\n")
 	b.WriteString("rc=$?\n")
 	b.WriteString("exit $rc\n")

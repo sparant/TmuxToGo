@@ -2,9 +2,9 @@
 // that is remembered.
 //
 // In a browser: per TAB (sessionStorage). Every tab's first connection shows the
-// help — closing a tab and opening webtmux again is a fresh start — while a reload
+// help — closing a tab and opening tmuxtogo again is a fresh start — while a reload
 // or reconnect of the same tab does not nag again. That is on purpose: a new tab is
-// someone sitting down to webtmux, and the overlay is how it teaches itself.
+// someone sitting down to tmuxtogo, and the overlay is how it teaches itself.
 //
 // In a native host (the iPhone app's web view: the host's message handler is
 // present, host-bridge.js findHandler): per ORIGIN (localStorage). The app makes a
@@ -17,7 +17,7 @@
 // Plain data and an injected window, so it runs under node (test/help-seen.test.mjs).
 import { findHandler } from './host-bridge.js';
 
-export const SEEN_KEY = 'webtmux-help-seen';
+export const SEEN_KEY = 'tmuxtogo-help-seen';
 
 // The storage that holds the flag for this page, or null when none is reachable
 // (storage blocked: the help is then shown on each first connection).

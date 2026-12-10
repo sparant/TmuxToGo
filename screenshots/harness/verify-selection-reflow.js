@@ -7,15 +7,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 600000).unref();
 let bad = 0, total = 0, page;
 const check = (n, ok, d = '') => { total++; if (!ok) bad++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${d ? ' — ' + d : ''}`); };
-const unit = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager?.focusedUnit || window.webtmux, a), [fn.toString(), arg]);
+const unit = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager?.focusedUnit || window.tmuxtogo, a), [fn.toString(), arg]);
 const state = () => page.evaluate(() => {
-  const u = window.splitManager?.focusedUnit || window.webtmux;
+  const u = window.splitManager?.focusedUnit || window.tmuxtogo;
   const vis = (s) => [...document.querySelectorAll(s)].filter((e) => getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0).length;
-  return { sel: u.terminal.hasSelection(), cols: u.terminal.cols, rows: u.terminal.rows, handles: vis('.wt-sel-handle'), bubble: vis('.wt-touch-bubble') };
+  return { sel: u.terminal.hasSelection(), cols: u.terminal.cols, rows: u.terminal.rows, handles: vis('.ttg-sel-handle'), bubble: vis('.ttg-touch-bubble') };
 });
 const fakeHost = () => {
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: () => {} } } };
-  window.__webtmuxHostInit = { v: 2, profile: { hostControls: ['status', 'tools', 'mode', 'sidebar', 'expose', 'pinned'], hostInput: true } };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: () => {} } } };
+  window.__tmuxToGoHostInit = { v: 2, profile: { hostControls: ['status', 'tools', 'mode', 'sidebar', 'expose', 'pinned'], hostInput: true } };
 };
 async function session(engine, touch, hosted) {
   const browser = await pw[engine].launch();
@@ -35,7 +35,7 @@ async function session(engine, touch, hosted) {
 }
 async function find() {
   const r = await page.evaluate(() => {
-    const u = window.splitManager?.focusedUnit || window.webtmux, b = u.terminal.buffer.active;
+    const u = window.splitManager?.focusedUnit || window.tmuxtogo, b = u.terminal.buffer.active;
     for (let i = 0; i < u.terminal.rows; i++) { const s = b.getLine(b.viewportY + i)?.translateToString(true) || ''; if (s.startsWith('alpha-one')) return { row: i, col: s.indexOf('charlie-three') + 3 }; }
     return null;
   });

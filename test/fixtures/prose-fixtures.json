@@ -1,7 +1,7 @@
 {
   "about": [
     "Prose font (item 278): every user example is a fixture here, with what it must look like as data.",
-    "Standing design: /workspace/webtmux-ios/DESIGN-prose-font.md ('Cases'); a new user example goes into this manifest BEFORE any rule change.",
+    "Standing design: /workspace/tmuxtogo-ios/DESIGN-prose-font.md ('Cases'); a new user example goes into this manifest BEFORE any rule change.",
     "test/prose-fixtures.test.mjs checks every entry against prose-classify.js and fails on a fixture file without an entry or an entry without a file;",
     "screenshots/harness/verify-prose-font.js renders every entry in Monospace and Smart, checks it pixel by pixel (±1 px) and writes .scratch-prose/gallery/.",
     "Fields: file (relative to test/fixtures/), origin (who/when/why), width (the pane's columns as the user had them),",
@@ -119,7 +119,7 @@
     {
       "name": "prose-wrap-gaps2",
       "file": "prose-wrap-gaps2.txt",
-      "origin": "User's screenshot cfe6d9, 2026-12-04, transcribed from the coordinator (pane 140 columns assumed; the text is exact): a wrapped paragraph in Claude's input box with wide gaps on single lines. Line 1's run was cut at a single space where line 2's 'we need' (after a 5-space gap) started, then right-anchored by its end (the end of line 2's '~/.webtmux?)'), drawn indented ~400px. Now one line's gap makes no column and a run cut off at a single space never anchors by its end: every line's first run is left at its indent, the runs after the gaps flow or sit by their own start. Known limit: rows 2 and 3 still end on one column (126) by chance and are right-anchored (two runs, each set off by a gap).",
+      "origin": "User's screenshot cfe6d9, 2026-12-04, transcribed from the coordinator (pane 140 columns assumed; the text is exact): a wrapped paragraph in Claude's input box with wide gaps on single lines. Line 1's run was cut at a single space where line 2's 'we need' (after a 5-space gap) started, then right-anchored by its end (the end of line 2's '~/.tmuxtogo?)'), drawn indented ~400px. Now one line's gap makes no column and a run cut off at a single space never anchors by its end: every line's first run is left at its indent, the runs after the gaps flow or sit by their own start. Known limit: rows 2 and 3 still end on one column (126) by chance and are right-anchored (two runs, each set off by a gap).",
       "width": 140,
       "cursor": null,
       "prose": [0, 1, 2, 3, 4, 5, 6, 7],
@@ -172,7 +172,7 @@
       "mono": [13, 16],
       "runs": [[7, "**Note:** the server reads `~/.tmux.conf` like any other tmux client.", "L"]],
       "columns": [],
-      "marks": [[2, "tmux", "bold"], [6, "go build ./...", "code"], [6, "./webtmux --port 8090", "code"], [7, "Note:", "bold"], [7, "~/.tmux.conf", "code"], [9, "prefix [", "code"], [9, "q", "code"], [14, "--port", "code"]],
+      "marks": [[2, "tmux", "bold"], [6, "go build ./...", "code"], [6, "./tmuxtogo --port 8090", "code"], [7, "Note:", "bold"], [7, "~/.tmux.conf", "code"], [9, "prefix [", "code"], [9, "q", "code"], [14, "--port", "code"]],
       "nomarks": [0, 4, 10, 12, 17, 18]
     },
     {

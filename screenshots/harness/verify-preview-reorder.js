@@ -18,7 +18,7 @@
 //   5. A floating corner box dragged onto the bar docks AT the gap it was dropped in —
 //      the drag's other half, and the one the ▬ button cannot express.
 //   6. The pinned windows are left pinned and are not renumbered by a bar reorder.
-//   7. The order rides @wt_state: it survives a reload.
+//   7. The order rides @ttg_state: it survives a reload.
 //   8. The drag is ours alone — a private MIME type, so the terminal regions (which
 //      accept a RECENTS tab drop) do not light up for it and cannot swallow it.
 //   9. And the whole gesture done once with a REAL pointer, because every check above
@@ -40,7 +40,7 @@ function check(name, ok, detail = '') {
 
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
 const pip = (fn, arg) => page.evaluate(([f, a]) => {
-  const el = document.querySelector('webtmux-pip');
+  const el = document.querySelector('tmuxtogo-pip');
   return eval(f)(el, el.shadowRoot, a);
 }, [fn.toString(), arg]);
 
@@ -75,7 +75,7 @@ const slotsOf = () => pip((el) => Object.fromEntries((el._wins || []).map((w) =>
 // handler reads is a real position over real tiles and not an index we handed it.
 async function dragTileToGap(id, gap, { drop = true } = {}) {
   return page.evaluate(([wid, g, doDrop]) => {
-    const el = document.querySelector('webtmux-pip');
+    const el = document.querySelector('tmuxtogo-pip');
     const rr = el.shadowRoot;
     const bar = rr.querySelector('.bar');
     const tiles = [...rr.querySelectorAll('.bar .tg-cell .ptile')].sort((a, b) => Number(a.dataset.at) - Number(b.dataset.at));
@@ -125,11 +125,11 @@ async function nativeDragToFront(bar) {
       }, true);
     }
   });
-  const dst = `webtmux-pip .ptile[data-window="${bar[0]}"] .plabel`;
+  const dst = `tmuxtogo-pip .ptile[data-window="${bar[0]}"] .plabel`;
   try {
     const box = await page.locator(dst).boundingBox();
     await page.dragAndDrop(
-      `webtmux-pip .ptile[data-window="${bar[bar.length - 1]}"] .pframe`,
+      `tmuxtogo-pip .ptile[data-window="${bar[bar.length - 1]}"] .pframe`,
       dst,
       { timeout: 20000, targetPosition: { x: 4, y: box.height / 2 } },
     );
@@ -153,7 +153,7 @@ const endDrag = (id) => pip((el, rr, a) => {
 // Does a terminal region claim a PREVIEW drag? It claims a recents-tab one, and the two
 // must stay told apart — see PREVIEW_DRAG_TYPE / RECENT_DRAG_TYPE.
 const offerToRegion = (id) => page.evaluate((wid) => {
-  const rr = document.querySelector('webtmux-pip').shadowRoot;
+  const rr = document.querySelector('tmuxtogo-pip').shadowRoot;
   const src = rr.querySelector(`.ptile[data-window="${wid}"]`);
   const region = document.querySelector('#app .region');
   const dt = new DataTransfer();
@@ -205,14 +205,14 @@ async function main() {
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await sleep(4000);
 
-  // A previous run's preview rides the shared @wt_state blob, so start from a known
+  // A previous run's preview rides the shared @ttg_state blob, so start from a known
   // one: nothing previewed, bar docked at the bottom, and the right-edge sidebar
   // overlay parked so it cannot sit on the bar.
   await mgr((m) => {
     for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id);
     m.pip.setHidden(false);
     m.pip.setEdge('bottom');
-    for (const sb of document.querySelectorAll('webtmux-sidebar')) { sb.collapsed = true; sb.overlay = true; }
+    for (const sb of document.querySelectorAll('tmuxtogo-sidebar')) { sb.collapsed = true; sb.overlay = true; }
   });
   await sleep(800);
 
@@ -306,7 +306,7 @@ async function main() {
 
   // ---- 6. the drag is ours alone ---------------------------------------------
   check('the drag rides its own private MIME type',
-    (r.types || []).join() === 'application/x-webtmux-preview', JSON.stringify(r.types));
+    (r.types || []).join() === 'application/x-tmuxtogo-preview', JSON.stringify(r.types));
   check('a terminal region does not light up for a preview drag (it is not a recents tab)',
     (await offerToRegion(want[0])) === false);
 
@@ -358,7 +358,7 @@ async function main() {
     JSON.stringify(d.bar) === JSON.stringify(want) && (await slotsOf())[stillPinned] === 'bl',
     `${JSON.stringify(d.bar)} want ${JSON.stringify(want)} / ${JSON.stringify(await slotsOf())}`);
 
-  // ---- 10. the order rides @wt_state ------------------------------------------
+  // ---- 10. the order rides @ttg_state ------------------------------------------
   const beforeReload = (await drawn()).bar;
   await page.reload({ waitUntil: 'domcontentloaded' });
   await sleep(6000);

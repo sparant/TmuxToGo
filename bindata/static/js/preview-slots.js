@@ -225,7 +225,7 @@ export function tileTip(w, slot) {
 // the preview bar is not this gesture (it means "preview this window", which the
 // toolbar's ⌃⌥I already says), and the terminal regions must go on ignoring a preview
 // drag entirely rather than lighting up as targets for it.
-export const PREVIEW_DRAG_TYPE = 'application/x-webtmux-preview';
+export const PREVIEW_DRAG_TYPE = 'application/x-tmuxtogo-preview';
 
 // A previewed window is identified by its window id alone. Unlike a recents tab it
 // needs no session: the preview holds one entry per window, whichever session it was
@@ -292,10 +292,10 @@ export function foreignWins(pip, { services = false } = {}) {
 // ---- the bar's THICKNESS (drag-resizable) -----------------------------------------
 //
 // The docked bar's thickness — its height on top/bottom, its width on left/right — is
-// dragged by the bar's inner edge and persisted in the shared @wt_state blob, but
-// keyed by WEBTMUX INSTANCE: several webtmux servers (different ports, see
-// webtmux-launch) can front one tmux server, and each keeps its own size. The key is
-// the instance's listen port, served in config.js as `webtmux_instance`; it is the
+// dragged by the bar's inner edge and persisted in the shared @ttg_state blob, but
+// keyed by TMUXTOGO INSTANCE: several tmuxtogo servers (different ports, see
+// tmuxtogo-launch) can front one tmux server, and each keeps its own size. The key is
+// the instance's listen port, served in config.js as `tmuxtogo_instance`; it is the
 // server's port, not location.port, so an ssh -L tunnel on another local port still
 // lands on the same entry. Within an instance the size is shared by every browser,
 // like the edge. Each axis remembers its own size: a good height for a bottom bar is

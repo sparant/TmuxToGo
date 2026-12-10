@@ -2,8 +2,8 @@
 // iPhone app's WKWebView) tells the page what layout to use, drives it with named
 // commands, and learns its state. The contract is in README.md ("Host bridge").
 //
-//   app → page, before load   window.__webtmuxHostInit = { v: 1, profile: {…} }
-//   page → app                window.webkit.messageHandlers.webtmuxHost.postMessage(msg)
+//   app → page, before load   window.__tmuxToGoHostInit = { v: 1, profile: {…} }
+//   page → app                window.webkit.messageHandlers.tmuxToGoHost.postMessage(msg)
 //                             { type: 'hello', bridge: 2, commands: [...], features: [...], state }
 //                             { type: 'state', state }   (on change, one per frame)
 //                             { type: 'profile', profile, layout }   (after each setProfile)
@@ -21,12 +21,12 @@
 //                             { type: 'cursorTap', x, y }   (feature cursorTap, profile cursorTap)
 //                             { type: 'appTrace', id, trace } or { type: 'appTrace', id, error }
 //                               (feature appTrace: the answer to the host's appTrace command, once)
-//   app → page, after load    window.webtmuxHost.setProfile(p)
-//                             window.webtmuxHost.command(name, args) → true | false
-//                             window.webtmuxHost.getProfile() / getLayout()
-//                             window.webtmuxHost.getSettings()   (feature settings)
-//                             window.webtmuxHost.getClips() / getClip(id) / getViewText()   (feature compose)
-//                             window.webtmuxHost.getCursorTarget()   (feature cursorTap)
+//   app → page, after load    window.tmuxToGoHost.setProfile(p)
+//                             window.tmuxToGoHost.command(name, args) → true | false
+//                             window.tmuxToGoHost.getProfile() / getLayout()
+//                             window.tmuxToGoHost.getSettings()   (feature settings)
+//                             window.tmuxToGoHost.getClips() / getClip(id) / getViewText()   (feature compose)
+//                             window.tmuxToGoHost.getCursorTarget()   (feature cursorTap)
 //
 // Cursor tap (feature `cursorTap`, still bridge 2; cursor-tap.js, worklist item 167): with the
 // profile flag cursorTap, a tap on the cursor's tap target (the cursor's cell enlarged to 44 px,
@@ -47,7 +47,7 @@
 // openSettings (feature `openSettings`, with settings): a page control that stands for
 // a group the host draws (Exposé's options button, with 'expose' in hostSettings)
 // asks the host to open its settings on that group: { type: 'openSettings', group }.
-// The page raises a cancelable window event 'webtmux-open-settings' { detail: { group } };
+// The page raises a cancelable window event 'tmuxtogo-open-settings' { detail: { group } };
 // the installed bridge posts the message and cancels the event, so the control knows
 // it was handled (else it draws its own in-page options).
 //
@@ -57,7 +57,7 @@
 // paint its own chrome to match (term-theme.js themeEcho). Injected as `theme`.
 //
 // INERT WITHOUT THE HOST'S HANDLER. installHostBridge() returns null and defines
-// nothing when window.webkit.messageHandlers.webtmuxHost is absent, so a normal
+// nothing when window.webkit.messageHandlers.tmuxToGoHost is absent, so a normal
 // browser never sees a hosted layout: there is no query flag, no storage key and no
 // server option that turns this on. Only a native host can register that handler.
 //
@@ -78,7 +78,7 @@
 // put in the page address as ?view=<id>), state.views counts windows for a "New Window"
 // offer, the profile field focusView says the host can bring another view forward, and a
 // pick of a window another view shows posts { type: 'focusView', view, window } (the page
-// raises the cancelable window event 'webtmux-focus-view'; the installed bridge posts and
+// raises the cancelable window event 'tmuxtogo-focus-view'; the installed bridge posts and
 // cancels it, so the page knows it was handled, else it shows a notice).
 // Feature `viewReturn` comes with `views`: a view coming back checks the other views
 // before it beats again, and gives up a window another view took meanwhile.
@@ -91,11 +91,11 @@
 // the profile field pasteToHost: the page's paste actions (the touch Paste, a clip's
 // Paste, the bottom bar, Ctrl/Cmd+V) post { type: 'paste', text } instead of pasting
 // (text null: the system clipboard, which the host reads itself). The page raises the
-// cancelable window event 'webtmux-host-paste' { detail: { text } }; the installed bridge
+// cancelable window event 'tmuxtogo-host-paste' { detail: { text } }; the installed bridge
 // posts and cancels it when the profile asks, else the page pastes as before.
 //
 // The view (feature `view`, still bridge 2; view-apply.js, view-gate.js, view-feeds.js): the app's
-// scene, the page's part, as one message `window.webtmuxHost.view(v)` { rev, panels, recents,
+// scene, the page's part, as one message `window.tmuxToGoHost.view(v)` { rev, panels, recents,
 // pinnedBar, profile, feeds }. The page puts up exactly that (each panel draws its own inside),
 // idempotently, drops a view older than the one applied, and echoes the rev it applied as
 // state.viewRev. From the first view on the app is the one writer: a tap in the page that would
@@ -226,7 +226,7 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // field sidebarSection; sidebar-sections.js), viewProfile (hello.viewProfile = { platform,
 // name, key }: which saved view profile this page reads and writes, view-profile.js;
 // always present), recentsStrip (the profile's `barStrip` { side, width }: the system's
-// side strip the recents track runs on under, to the screen edge; the --wt-host-strip-*
+// side strip the recents track runs on under, to the screen edge; the --ttg-host-strip-*
 // variables; recents-strip.js stripTrack), cornerCover (the profile's `cornerCover` { x, y,
 // width, height }: the system's status cluster over an end of the toolbar row; the recents
 // track runs on under it and scrolls clear, Exposé keeps below it; recents-strip.js
@@ -802,7 +802,7 @@ export function readState(manager, panels = null, input = null) {
 // treated as absent.
 export function findHandler(win) {
   try {
-    const h = win?.webkit?.messageHandlers?.webtmuxHost;
+    const h = win?.webkit?.messageHandlers?.tmuxToGoHost;
     return h && typeof h.postMessage === 'function' ? h : null;
   } catch {
     return null;
@@ -810,8 +810,8 @@ export function findHandler(win) {
 }
 
 // The bridge itself. `handler` receives the messages; `init` is the host's
-// __webtmuxHostInit; `schedule` runs a callback on the next frame; `root` is the
-// element whose style takes the --wt-host-inset-* variables (document.documentElement);
+// __tmuxToGoHostInit; `schedule` runs a callback on the next frame; `root` is the
+// element whose style takes the --ttg-host-inset-* variables (document.documentElement);
 // `panels` is the panel region (panel-host.js), which then sets those variables itself
 // — widened to keep out of the region — and answers showPanel. `input` delivers
 // keys and says where typing goes (host-input.js createInputHost); `flag` is the
@@ -885,7 +885,7 @@ export function createHostBridge({
       st.find = isObj(f) ? copy(f) : null;
     }
     // Feature findKeepsSize: the size kept, the pan, whether the current match is shown, and
-    // the focused terminal's cols x rows with a count of its resizes (webtmux-ios item 245).
+    // the focused terminal's cols x rows with a count of its resizes (tmuxtogo-ios item 245).
     if (findOn && panels) {
       const t = manager?.focusedUnit?.terminal;
       st.findKeep = { ...findKeep.state(), cols: t?.cols ?? 0, rows: t?.rows ?? 0, resizes: termResizes };
@@ -983,10 +983,10 @@ export function createHostBridge({
       // The box the full-screen panels fill (full-panels.js fullBox): the profile's own
       // insets and blocked rectangles, which the terminal-area variables do not carry.
       if (on) {
-        for (const s of SIDES) root?.style?.setProperty?.(`--wt-full-inset-${s}`, `${profile.insets[s]}px`);
+        for (const s of SIDES) root?.style?.setProperty?.(`--ttg-full-inset-${s}`, `${profile.insets[s]}px`);
         root?.setAttribute?.('data-wt-full-blocked', JSON.stringify(profile.blocked || []));
       } else if (fullOn) {
-        for (const s of SIDES) root?.style?.removeProperty?.(`--wt-full-inset-${s}`);
+        for (const s of SIDES) root?.style?.removeProperty?.(`--ttg-full-inset-${s}`);
         root?.removeAttribute?.('data-wt-full-blocked');
       }
     } catch { /* no DOM */ }
@@ -1022,14 +1022,14 @@ export function createHostBridge({
     applyFull();
     if (panels) panels.apply(profile);
     else if (root?.style?.setProperty) {
-      for (const s of SIDES) root.style.setProperty(`--wt-host-inset-${s}`, `${profile.insets[s]}px`);
+      for (const s of SIDES) root.style.setProperty(`--ttg-host-inset-${s}`, `${profile.insets[s]}px`);
     }
     // The occluded side strip, for the recents track that runs on under it (toolbar.js).
     // Set only while there is one, and taken away with it: no strip leaves the root as it was.
     if (root?.style?.setProperty) {
       for (const s of ['left', 'right']) {
-        if (profile.barStrip) root.style.setProperty(`--wt-host-strip-${s}`, `${profile.barStrip.side === s ? profile.barStrip.width : 0}px`);
-        else if (root.style.getPropertyValue?.(`--wt-host-strip-${s}`)) root.style.removeProperty?.(`--wt-host-strip-${s}`);
+        if (profile.barStrip) root.style.setProperty(`--ttg-host-strip-${s}`, `${profile.barStrip.side === s ? profile.barStrip.width : 0}px`);
+        else if (root.style.getPropertyValue?.(`--ttg-host-strip-${s}`)) root.style.removeProperty?.(`--ttg-host-strip-${s}`);
       }
     }
     // Set before the components get the profile, so their re-render reads it (key-hints.js).
@@ -1074,7 +1074,7 @@ export function createHostBridge({
       scheduleState();
     }
     // An open full-screen panel is placed again for the new profile (full-panels.js).
-    try { globalThis.dispatchEvent?.(new CustomEvent('webtmux-full-layout')); } catch { /* no DOM */ }
+    try { globalThis.dispatchEvent?.(new CustomEvent('tmuxtogo-full-layout')); } catch { /* no DOM */ }
     syncFocus();
   };
 
@@ -2027,10 +2027,10 @@ export function installHostBridge(win = globalThis) {
   // beside its own controls) take the terminal's colour, not the toolbar's (index.html).
   try { win.document?.documentElement?.setAttribute('data-wt-hosted', ''); } catch { /* no DOM */ }
   // Driven (link-driven.js): the host's ladder recovers the sockets, the page does not.
-  setDriven(win.__webtmuxHostInit?.driven === true);
+  setDriven(win.__tmuxToGoHostInit?.driven === true);
   const bridge = createHostBridge({
     handler,
-    init: win.__webtmuxHostInit,
+    init: win.__tmuxToGoHostInit,
     // One message per frame, and still delivered when frames are not being drawn (a
     // hidden page): whichever of the frame and the fallback timer comes first.
     schedule: (fn) => {
@@ -2059,9 +2059,9 @@ export function installHostBridge(win = globalThis) {
     compose: true,
     // The host's find field (SplitManager hostFindOpen/Set/Step/Close/State).
     hostFind: true,
-    // Exposé's filter typed in the host's field (WebtmuxExpose hostFilter*).
+    // Exposé's filter typed in the host's field (TmuxToGoExpose hostFilter*).
     hostExposeFilter: true,
-    // The page's one-line notices (SplitManager showNotice, the webtmux-host-notice event).
+    // The page's one-line notices (SplitManager showNotice, the tmuxtogo-host-notice event).
     hostNotice: true,
     // state.landing / state.shownWindow (TerminalUnit landingNow, SplitManager _refreshLanding).
     landing: true,
@@ -2073,16 +2073,16 @@ export function installHostBridge(win = globalThis) {
   });
   onSocketClosed((u) => bridge.socketClosed(u));
   // A focused text field of a panel stays above the keyboard the profile reports (field-lift.js,
-  // webtmux-ios item 285): the keyboard covers the web view without resizing it.
+  // tmuxtogo-ios item 285): the keyboard covers the web view without resizing it.
   installFieldLift(() => bridge.profile, { win, doc: win.document });
   // The other terminal changed (on, off, its window): the state follows.
-  win.addEventListener?.('webtmux-other-terminal', () => bridge.overlayChanged());
-  // A prose layer came or went (prose-layer.js 'webtmux-prose'): state.prose follows.
-  win.addEventListener?.('webtmux-prose', () => bridge.overlayChanged());
+  win.addEventListener?.('tmuxtogo-other-terminal', () => bridge.overlayChanged());
+  // A prose layer came or went (prose-layer.js 'tmuxtogo-prose'): state.prose follows.
+  win.addEventListener?.('tmuxtogo-prose', () => bridge.overlayChanged());
   // A look applied (split-manager.js _applyLook: the menu, setSetting, the storage
   // event below, or a look change from another device of this view profile, which
   // split-manager.js _followLook applies) may have changed the theme.
-  win.addEventListener?.('webtmux-look', () => bridge.themeChanged());
+  win.addEventListener?.('tmuxtogo-look', () => bridge.themeChanged());
   // Another tab of this browser picked a theme: follow it (hosted only — a plain
   // browser tab keeps its own until reload, as before). Since the look moved into the
   // view profile this fires only before the profile's look is migrated; kept for that.
@@ -2091,52 +2091,52 @@ export function installHostBridge(win = globalThis) {
   });
   // Exposé opening or closing changes `current` with no toolbar change (full screen,
   // outside a panel region): tell the registry.
-  win.addEventListener?.('webtmux-expose-open', () => { pageSettings.notify(); bridge.overlayChanged(); });
+  win.addEventListener?.('tmuxtogo-expose-open', () => { pageSettings.notify(); bridge.overlayChanged(); });
   // The "Last used" overlay opening or closing (setLastUsed, a pick, Escape, a tap).
-  win.addEventListener?.('webtmux-last-used-open', () => bridge.overlayChanged());
+  win.addEventListener?.('tmuxtogo-last-used-open', () => bridge.overlayChanged());
   // The sidebar would have peeked (a capture, a mark) where the host draws its button.
-  win.addEventListener?.('webtmux-host-peek', (ev) => {
+  win.addEventListener?.('tmuxtogo-host-peek', (ev) => {
     if (bridge.peekRequested(ev?.detail?.tag)) ev.preventDefault?.();
   });
   // A page control asks for the host's settings on a group it draws (Exposé's
   // options button): post openSettings and tell the control it was handled.
-  win.addEventListener?.('webtmux-open-settings', (ev) => {
+  win.addEventListener?.('tmuxtogo-open-settings', (ev) => {
     if (bridge.openSettings(ev?.detail?.group)) ev.preventDefault?.();
   });
   // A pick of a window another view shows: post focusView and tell the page it was
   // handled (else it shows "Shown in another view").
-  win.addEventListener?.('webtmux-focus-view', (ev) => {
+  win.addEventListener?.('tmuxtogo-focus-view', (ev) => {
     if (bridge.focusView(ev?.detail?.view, ev?.detail?.window)) ev.preventDefault?.();
   });
   // A paste action of the page (the touch Paste, a clip's Paste, Ctrl/Cmd+V): to the
   // host's compose bar when its profile asks, and the page does not paste.
-  win.addEventListener?.('webtmux-host-notice', (ev) => {
+  win.addEventListener?.('tmuxtogo-host-notice', (ev) => {
     if (bridge.noticeRequested(ev?.detail?.text)) ev.preventDefault?.();
   });
-  win.addEventListener?.('webtmux-host-paste', (ev) => {
+  win.addEventListener?.('tmuxtogo-host-paste', (ev) => {
     if (bridge.pasteToHost(ev?.detail?.text ?? null)) ev.preventDefault?.();
   });
   // The find the host drives changed: the state follows. A page entry point to find:
   // to the host when its profile asks (hostFind), and the page draws no field.
-  win.addEventListener?.('webtmux-host-raise-keyboard', (ev) => {
+  win.addEventListener?.('tmuxtogo-host-raise-keyboard', (ev) => {
     if (bridge.raiseKeyboardRequested()) ev.preventDefault?.();
   });
-  win.addEventListener?.('webtmux-host-cursor-tap', (ev) => {
+  win.addEventListener?.('tmuxtogo-host-cursor-tap', (ev) => {
     if (bridge.cursorTapRequested(ev?.detail?.x, ev?.detail?.y)) ev.preventDefault?.();
   });
-  win.addEventListener?.('webtmux-host-swipe-step', () => bridge.swipeStepRequested());
-  win.addEventListener?.('webtmux-host-swipe', (ev) => {
+  win.addEventListener?.('tmuxtogo-host-swipe-step', () => bridge.swipeStepRequested());
+  win.addEventListener?.('tmuxtogo-host-swipe', (ev) => {
     if (bridge.swipeRequested(ev?.detail?.dir, ev?.detail?.where)) ev.preventDefault?.();
   });
-  win.addEventListener?.('webtmux-host-find', () => bridge.findChanged());
+  win.addEventListener?.('tmuxtogo-host-find', () => bridge.findChanged());
   // Find keeps the terminal's size: the pan and the focused terminal's size are in the state.
   findKeep.onChange = () => bridge.findChanged();
-  win.addEventListener?.('webtmux-term-resized', () => { termResizes += 1; bridge.findChanged(); });
-  win.addEventListener?.('webtmux-host-expose-filter', () => bridge.exposeFilterChanged());
-  win.addEventListener?.('webtmux-host-expose-filter-request', (ev) => {
+  win.addEventListener?.('tmuxtogo-term-resized', () => { termResizes += 1; bridge.findChanged(); });
+  win.addEventListener?.('tmuxtogo-host-expose-filter', () => bridge.exposeFilterChanged());
+  win.addEventListener?.('tmuxtogo-host-expose-filter-request', (ev) => {
     if (bridge.exposeFilterRequested()) ev.preventDefault?.();
   });
-  win.addEventListener?.('webtmux-host-find-request', (ev) => {
+  win.addEventListener?.('tmuxtogo-host-find-request', (ev) => {
     if (bridge.findRequested()) ev.preventDefault?.();
   });
   const api = {
@@ -2157,9 +2157,9 @@ export function installHostBridge(win = globalThis) {
     view: (v) => bridge.view(v),
   };
   try {
-    Object.defineProperty(win, 'webtmuxHost', { value: Object.freeze(api), configurable: false, writable: false });
+    Object.defineProperty(win, 'tmuxToGoHost', { value: Object.freeze(api), configurable: false, writable: false });
   } catch {
-    win.webtmuxHost = api;
+    win.tmuxToGoHost = api;
   }
   return bridge;
 }

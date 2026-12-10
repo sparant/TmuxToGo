@@ -2,10 +2,10 @@ package launch
 
 // Supervision, readiness and the browser.
 //
-// webtmux is disposable — the tmux server holds all the state and outlives it.
+// tmuxtogo is disposable — the tmux server holds all the state and outlives it.
 // So there is no remote daemon to supervise, no PID file, no orphan to reap.
 // One SSH invocation carries both the forward and the remote process; the
-// connection dying kills webtmux with it, and the restart re-attaches to tmux
+// connection dying kills tmuxtogo with it, and the restart re-attaches to tmux
 // panes that never moved. Two hard problems ("keep the binary alive", "keep the
 // tunnel alive") collapse into ONE supervised subprocess.
 
@@ -22,7 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"webtmux/pkg/launch/ladder"
+	"tmuxtogo/pkg/launch/ladder"
 )
 
 type supervisor struct {
@@ -36,7 +36,7 @@ type supervisor struct {
 	out       io.Writer
 
 	// stdinLine is written to the remote command's stdin, one line, before
-	// each attempt: how the sign-in key reaches webtmux without being in its
+	// each attempt: how the sign-in key reaches tmuxtogo without being in its
 	// command line. Empty for adopt mode.
 	stdinLine string
 	// signIn, when set, replaces opening url: it opens a one-time login.
@@ -49,7 +49,7 @@ type supervisor struct {
 	onNoAnswer func() bool
 
 	noBrowser bool
-	// onPortCollision lets the caller reallocate a remote port when webtmux
+	// onPortCollision lets the caller reallocate a remote port when tmuxtogo
 	// could not bind. Returns the new port, or 0 to give up on reallocation.
 	onPortCollision func() int
 	// urlFor recomputes url after a collision moved the port. Only local mode
@@ -75,7 +75,7 @@ type supervisor struct {
 	// netReady fires when the network changed, or the machine woke from sleep,
 	// and the SSH server is reachable again. run starts it with netWatch
 	// (Env.NetReady) unless a test set it; local mode has no network between
-	// it and webtmux, so none, and neither has a front-end without a watcher.
+	// it and tmuxtogo, so none, and neither has a front-end without a watcher.
 	netReady <-chan struct{}
 	netWatch func(ctx context.Context, target string, woke func()) <-chan struct{}
 	// state hears the supervisor's progress (Deps.State); nil for none.
@@ -104,11 +104,11 @@ type supervisor struct {
 	// openFragment is added to the address opened in the browser (never
 	// printed or logged): an adopted launcher's minted token as "#wlt=<token>".
 	openFragment string
-	// handoff: launchToken was minted here (adopted webtmux, no launch key),
+	// handoff: launchToken was minted here (adopted tmuxtogo, no launch key),
 	// so /_launcher/handoff gives it to the page this front served (see
 	// handoffAllowed). Off, the page has the token another way.
 	handoff bool
-	// cookieName is webtmux's session cookie name, never passed to a private
+	// cookieName is tmuxtogo's session cookie name, never passed to a private
 	// service (cookies on 127.0.0.1 are shared across ports).
 	cookieName string
 	// tmuxPath is the remote tmux for the services option read ("" = tmux).
@@ -194,9 +194,9 @@ const (
 	// often than not), so an attempt not up after this is started over.
 	defaultWakeStuck = 2 * time.Second
 
-	// probeHeader marks the launcher's own health checks; webtmux's request
+	// probeHeader marks the launcher's own health checks; tmuxtogo's request
 	// log skips requests carrying it (server/middleware.go).
-	probeHeader = "X-Webtmux-Probe"
+	probeHeader = "X-TmuxToGo-Probe"
 )
 
 // run supervises the connection until ctx is cancelled (Ctrl-C). The
@@ -214,7 +214,7 @@ func (s *supervisor) run(ctx context.Context) error {
 	// write to: it stays open exactly as long as this process lives, signal or
 	// no signal, and closes even on SIGKILL. Passing the terminal instead would
 	// let a stray keystroke reach it, and /dev/null would read EOF immediately
-	// and kill webtmux the moment it started.
+	// and kill tmuxtogo the moment it started.
 	//
 	// One pipe for the whole supervisor, not one per attempt: os/exec passes an
 	// *os.File straight through without closing it, so reusing it costs nothing
@@ -537,7 +537,7 @@ func (s *supervisor) startHealth() {
 			return
 		}
 		if s.ssh.Local() {
-			fmt.Fprintf(s.out, "\rwebtmux stopped answering; restarting\n")
+			fmt.Fprintf(s.out, "\rtmuxtogo stopped answering; restarting\n")
 		} else {
 			fmt.Fprintf(s.out, "\rtunnel stopped answering; reconnecting\n")
 		}
@@ -592,11 +592,11 @@ func watchHealth(ctx context.Context, client *http.Client, url string, every tim
 	}
 }
 
-// answers reports whether webtmux is reachable through the forward. 401 counts:
-// it is up and asking for a sign-in — the launcher's own webtmux, whose pages
+// answers reports whether tmuxtogo is reachable through the forward. 401 counts:
+// it is up and asking for a sign-in — the launcher's own tmuxtogo, whose pages
 // need the browser's session cookie, or an adopted instance's basic auth.
 //
-// The request carries probeHeader, which webtmux leaves out of its request log:
+// The request carries probeHeader, which tmuxtogo leaves out of its request log:
 // a check every 5s would otherwise be most of that log. Ending ctx abandons
 // the check.
 func answers(ctx context.Context, client *http.Client, url string) bool {
@@ -624,7 +624,7 @@ func answerErr(ctx context.Context, client *http.Client, url string) error {
 	return fmt.Errorf("answered %d", resp.StatusCode)
 }
 
-// IsPortCollision recognises webtmux failing to bind the remote port. webtmux
+// IsPortCollision recognises tmuxtogo failing to bind the remote port. tmuxtogo
 // has no --port 0, so the port is chosen blind and a collision can only be
 // detected here.
 func IsPortCollision(stderr string) bool {

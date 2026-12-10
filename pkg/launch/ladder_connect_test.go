@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"webtmux/pkg/launch"
-	"webtmux/pkg/launch/ladder"
-	"webtmux/pkg/launch/sshx"
-	"webtmux/pkg/launch/sshx/sshtest"
+	"tmuxtogo/pkg/launch"
+	"tmuxtogo/pkg/launch/ladder"
+	"tmuxtogo/pkg/launch/sshx"
+	"tmuxtogo/pkg/launch/sshx/sshtest"
 )
 
 type lines struct {

@@ -6,18 +6,18 @@
 //   2. the browser's own paste event (Edit ▸ Paste) with an image -> [Image #2]
 //   3. dropping an image file on the terminal -> [Image #3]
 //   4. Ctrl+V with TEXT still pastes the text
-//   5. without @wt_path_map the pane gets the tmux host's path, which this
+//   5. without @ttg_path_map the pane gets the tmux host's path, which this
 //      "container" cannot open -> stays text (why the pane option exists)
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 
 const URL = 'http://localhost:8090/';
-const SOCK = '/tmp/wt-img.sock';
+const SOCK = '/tmp/ttg-img.sock';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const tmux = (...a) => execFileSync('tmux', ['-S', SOCK, ...a], { encoding: 'utf8' });
 const prompt = () => tmux('capture-pane', '-p', '-t', 'img:claude').split('\n').filter((l) => l.startsWith('❯')).join(' | ');
-const pasted = () => (fs.existsSync('/share/.webtmux-paste') ? fs.readdirSync('/share/.webtmux-paste') : []).filter((f) => f.startsWith('paste-'));
+const pasted = () => (fs.existsSync('/share/.tmuxtogo-paste') ? fs.readdirSync('/share/.tmuxtogo-paste') : []).filter((f) => f.startsWith('paste-'));
 
 let fails = 0;
 function check(name, ok, detail = '') {
@@ -95,18 +95,18 @@ const makePng = () => new Promise((res) => {
   await page.keyboard.press('Control+v');
   check('Ctrl+V with text still pastes the text', await waitFor(() => prompt().includes('plain words')), prompt());
 
-  // 5. Without the pane's @wt_path_map: the host path, which this pane cannot open.
+  // 5. Without the pane's @ttg_path_map: the host path, which this pane cannot open.
   tmux('send-keys', '-t', 'img:claude', 'C-u');
   await sleep(300);
-  tmux('set', '-p', '-u', '-t', 'img:claude', '@wt_path_map');
+  tmux('set', '-p', '-u', '-t', 'img:claude', '@ttg_path_map');
   await page.evaluate(async (mk) => {
     const blob = await eval(mk)();
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
   }, `(${makePng})`);
   await focusTerm();
   await page.keyboard.press('Control+v');
-  check('without @wt_path_map the pane is given the tmux host path (and Claude keeps it as text)',
-    await waitFor(() => prompt().includes('/hostproj/.webtmux-paste/paste-')), prompt());
+  check('without @ttg_path_map the pane is given the tmux host path (and Claude keeps it as text)',
+    await waitFor(() => prompt().includes('/hostproj/.tmuxtogo-paste/paste-')), prompt());
 
   await page.screenshot({ path: '/src/screenshots/verify-image-paste.png' });
   await browser.close();

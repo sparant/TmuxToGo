@@ -6,7 +6,7 @@
 // something is asking for them: the sidebar's poll (open panel only), an open Exposé,
 // a preview, a hover. So after a browser refresh with the sidebar collapsed there were
 // no captures, the candidate list came back empty, and the chord silently did nothing.
-// The recency ORDER was never lost — it rides the shared @wt_state blob and reloads
+// The recency ORDER was never lost — it rides the shared @ttg_state blob and reloads
 // fine — the candidate SET was missing. That bug was invisible from the code that had
 // it, and untestable in place (split-manager.js imports lit and cannot load under
 // `node --test`), so the ranking moved here where the reload case can be pinned.
@@ -29,7 +29,7 @@
 
 // Read a recency sequence out of either a Map or a plain object. The live caller hands
 // a Map (captureCache.accessed); the persisted blob shape is entry pairs, and a test
-// (or a future reader of @wt_state) may reasonably hand an object.
+// (or a future reader of @ttg_state) may reasonably hand an object.
 function seqOf(accessed, id) {
   if (!accessed || !id) return 0;
   const v = typeof accessed.get === 'function' ? accessed.get(id) : accessed[id];

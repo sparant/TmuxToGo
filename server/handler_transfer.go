@@ -32,7 +32,7 @@ import (
 	"strings"
 	"time"
 
-	"webtmux/webtty"
+	"tmuxtogo/webtty"
 )
 
 // transferProbe is the JSON answer to "could I download this, and what would I
@@ -107,11 +107,11 @@ func (server *Server) transferEnv(r *http.Request) webtty.SaveEnv {
 // distinction is the whole rule.
 func (server *Server) transferAllowed() (bool, string) {
 	if !server.options.PermitWrite {
-		return false, "This webtmux is read-only (started without -w), so it will not transfer files. " +
+		return false, "This tmuxtogo is read-only (started without -w), so it will not transfer files. " +
 			"Downloading the pane's buffer above still works — it only hands back what is already on your screen."
 	}
 	if server.captureStore == nil {
-		return false, "File transfer is unavailable — this webtmux is not attached to a tmux session."
+		return false, "File transfer is unavailable — this tmuxtogo is not attached to a tmux session."
 	}
 	return true, ""
 }
@@ -198,7 +198,7 @@ func (server *Server) downloadFile(w http.ResponseWriter, r *http.Request, resol
 	}
 	w.Header().Set("Content-Disposition", contentDisposition(name))
 	// Deliberately generic. Serving a .html from someone's home directory as
-	// text/html would let it run as a same-origin page on the webtmux that served
+	// text/html would let it run as a same-origin page on the tmuxtogo that served
 	// it, which is a cross-site-scripting hole dressed as a convenience; a
 	// download does not need the type to be right, only the bytes.
 	w.Header().Set("Content-Type", "application/octet-stream")
@@ -363,7 +363,7 @@ func (server *Server) handleTransferUpload(w http.ResponseWriter, r *http.Reques
 	mr, err := r.MultipartReader()
 	if err != nil {
 		writeTransferJSON(w, http.StatusBadRequest, uploadOutcome{
-			Dir: destDir, Error: "that upload was not a file upload webtmux could read",
+			Dir: destDir, Error: "that upload was not a file upload tmuxtogo could read",
 		})
 		return
 	}
@@ -431,7 +431,7 @@ func (server *Server) storeUploadPart(env webtty.SaveEnv, destDir, rel string, o
 				filepath.Base(target))
 		}
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(target), ".webtmux-upload-*")
+	tmp, err := os.CreateTemp(filepath.Dir(target), ".tmuxtogo-upload-*")
 	if err != nil {
 		return 0, fmt.Errorf("could not write into %s: %v", filepath.Dir(target), err)
 	}

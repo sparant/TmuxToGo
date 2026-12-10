@@ -111,15 +111,15 @@ func TestPageSocketTokenIsPerKeyAndPurpose(t *testing.T) {
 }
 
 // IsCookieName must match every key's CookieName (the launcher relies on it to
-// strip an adopted webtmux's session cookie it cannot name) and nothing wider.
+// strip an adopted tmuxtogo's session cookie it cannot name) and nothing wider.
 func TestIsCookieNameMatchesEveryKeysCookieName(t *testing.T) {
 	for i := 0; i < 200; i++ {
 		if n := mustKey(t).CookieName(); !IsCookieName(n) {
 			t.Fatalf("CookieName %q not matched", n)
 		}
 	}
-	for _, n := range []string{"webtmux_", "webtmux_svc_8888", "webtmux_theme", "webtmux_0123456789ab0",
-		"webtmux_0123456789a", "webtmux_0123456789AB", "xwebtmux_0123456789ab", "_xsrf", ""} {
+	for _, n := range []string{"tmuxtogo_", "tmuxtogo_svc_8888", "tmuxtogo_theme", "tmuxtogo_0123456789ab0",
+		"tmuxtogo_0123456789a", "tmuxtogo_0123456789AB", "xtmuxtogo_0123456789ab", "_xsrf", ""} {
 		if IsCookieName(n) {
 			t.Fatalf("%q matched", n)
 		}

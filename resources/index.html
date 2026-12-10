@@ -7,11 +7,11 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 
-  <!-- First paint: the loading screen (#wt-loader, first thing in <body>). No module,
+  <!-- First paint: the loading screen (#ttg-loader, first thing in <body>). No module,
        no network: it paints in this browser's terminal theme as soon as the HTML is
        here, says how long the page has been loading and what it is waiting for, and is
        taken away once the terminal has drawn its first frame (terminal-unit.js calls
-       window.__wtLoader). The theme table below must match term-theme.js THEMES —
+       window.__ttgLoader). The theme table below must match term-theme.js THEMES —
        test/first-paint.test.mjs fails when it does not. Nothing in this block may use
        a backtick or a regex literal (html/template parses it as JS). -->
   <style>
@@ -22,42 +22,42 @@
        value is the terminal's default stack, font-family.js DEFAULT_STACK
        (test/ui-font-lint.test.mjs holds the two equal). */
     :root {
-      --wt-ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-      --wt-code-font: "Monaspace Argon", "DejaVu Sans Mono", Menlo, Monaco, "Cascadia Mono", "Noto Sans Mono", "Liberation Mono", "Courier New", "Symbols Nerd Font", monospace;
+      --ttg-ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      --ttg-code-font: "Monaspace Argon", "DejaVu Sans Mono", Menlo, Monaco, "Cascadia Mono", "Noto Sans Mono", "Liberation Mono", "Courier New", "Symbols Nerd Font", monospace;
     }
-    #wt-loader {
+    #ttg-loader {
       position: fixed; inset: 0; z-index: 2147483000;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       gap: 6px; padding: 16px; box-sizing: border-box; text-align: center;
-      background: var(--wt-loader-bg, #1f1e1d); color: var(--wt-loader-fg, #e3e0d8);
-      font: 14px/1.4 var(--wt-ui-font);
+      background: var(--ttg-loader-bg, #1f1e1d); color: var(--ttg-loader-fg, #e3e0d8);
+      font: 14px/1.4 var(--ttg-ui-font);
       transition: opacity 0.15s ease-out;
     }
-    #wt-loader .wt-loader-main { opacity: 0.7; font-variant-numeric: tabular-nums; }
-    #wt-loader .wt-loader-phase { opacity: 0.5; font-size: 12px; min-height: 1.4em; }
-    #wt-loader .wt-loader-error { font-size: 13px; max-width: 34em; opacity: 0.95; }
-    #wt-loader .wt-loader-error:empty { display: none; }
+    #ttg-loader .ttg-loader-main { opacity: 0.7; font-variant-numeric: tabular-nums; }
+    #ttg-loader .ttg-loader-phase { opacity: 0.5; font-size: 12px; min-height: 1.4em; }
+    #ttg-loader .ttg-loader-error { font-size: 13px; max-width: 34em; opacity: 0.95; }
+    #ttg-loader .ttg-loader-error:empty { display: none; }
     /* Leaving: fades into the terminal (the same colour) underneath. */
-    #wt-loader.wt-loader-out { opacity: 0; pointer-events: none; }
+    #ttg-loader.ttg-loader-out { opacity: 0; pointer-events: none; }
     /* Stepped aside (a lost socket, or tmux slow to draw): a card over the page, so
        the page's own connection state shows around it. */
-    #wt-loader.wt-loader-aside {
+    #ttg-loader.ttg-loader-aside {
       inset: auto; left: 50%; top: 50%; transform: translate(-50%, -50%);
       max-width: calc(100vw - 32px); border-radius: 10px; pointer-events: none;
       box-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
     }
-    @media (prefers-reduced-motion: reduce) { #wt-loader { transition: none; } }
+    @media (prefers-reduced-motion: reduce) { #ttg-loader { transition: none; } }
   </style>
   <script>
     (function () {
       // FIRST-PAINT-THEMES (generated from term-theme.js THEMES: [background, foreground])
-      var THEMES = {"soft":["#1f1e1d","#e3e0d8"],"light":["#f9f9f7","#1f1e1d"],"cream":["#faf7f0","#2f2b25"],"linen":["#f5efe3","#352c22"],"parchment":["#efe6d4","#3b2f21"],"webtmux":["#000000","#eaeaea"],"classic":["#000000","#33ff66"],"powershell":["#012456","#eeedf0"]};
-      var THEME_KEY = 'webtmux-theme';
+      var THEMES = {"soft":["#1f1e1d","#e3e0d8"],"light":["#f9f9f7","#1f1e1d"],"cream":["#faf7f0","#2f2b25"],"linen":["#f5efe3","#352c22"],"parchment":["#efe6d4","#3b2f21"],"tmuxtogo":["#000000","#eaeaea"],"classic":["#000000","#33ff66"],"powershell":["#012456","#eeedf0"]};
+      var THEME_KEY = 'tmuxtogo-theme';
       var THEME_DEFAULT = 'soft';
-      var APPEARANCE_KEY = 'webtmux-appearance';
-      var DARK_THEME_KEY = 'webtmux-theme-dark';
-      var LIGHT_THEME_KEY = 'webtmux-theme-light';
-      var DARK_THEMES = ['soft', 'webtmux', 'classic', 'powershell'];
+      var APPEARANCE_KEY = 'tmuxtogo-appearance';
+      var DARK_THEME_KEY = 'tmuxtogo-theme-dark';
+      var LIGHT_THEME_KEY = 'tmuxtogo-theme-light';
+      var DARK_THEMES = ['soft', 'tmuxtogo', 'classic', 'powershell'];
       var LIGHT_THEMES = ['light', 'cream', 'linen', 'parchment'];
       var DARK_DEFAULT = 'soft';
       var LIGHT_DEFAULT = 'cream';
@@ -71,33 +71,33 @@
       // one, else the OS. Only this window's localStorage is known this early.
       function ls(k) { try { return win.localStorage.getItem(k); } catch (e) { return null; } }
       var hostAp = null;
-      try { hostAp = win.__webtmuxHostInit.profile.appearance; } catch (e) { hostAp = null; }
+      try { hostAp = win.__tmuxToGoHostInit.profile.appearance; } catch (e) { hostAp = null; }
       var ap = (hostAp === 'dark' || hostAp === 'light') ? hostAp : ls(APPEARANCE_KEY);
       var sysDark = true;
       try { if (win.matchMedia) sysDark = win.matchMedia('(prefers-color-scheme: dark)').matches; } catch (e) { sysDark = true; }
       var light = ap === 'light' || (ap !== 'dark' && !sysDark);
       var legacy = ls(THEME_KEY);
-      if (legacy === 'classic') legacy = 'webtmux';
+      if (legacy === 'classic') legacy = 'tmuxtogo';
       var name = ls(light ? LIGHT_THEME_KEY : DARK_THEME_KEY);
       if (name == null && legacy != null) name = legacy;
       var group = light ? LIGHT_THEMES : DARK_THEMES;
       if (typeof name !== 'string' || group.indexOf(name) < 0) name = light ? LIGHT_DEFAULT : DARK_DEFAULT;
       var bg = THEMES[name][0], fg = THEMES[name][1];
       var st = root.style;
-      st.setProperty('--wt-loader-bg', bg);
-      st.setProperty('--wt-loader-fg', fg);
+      st.setProperty('--ttg-loader-bg', bg);
+      st.setProperty('--ttg-loader-fg', fg);
       // What term-theme.js applyThemeCss sets for the same theme, early.
       st.setProperty('--term-bg', bg);
       st.setProperty('--term-fg', fg);
 
       var now = function () { return win.performance && performance.now ? performance.now() : 0; };
       var phase = 'code', error = '', finished = false, timer = 0, asideTimer = 0;
-      var el = function (cls) { var l = doc.getElementById('wt-loader'); return l && (cls ? l.querySelector('.' + cls) : l); };
+      var el = function (cls) { var l = doc.getElementById('ttg-loader'); return l && (cls ? l.querySelector('.' + cls) : l); };
       function render() {
         var l = el();
         if (!l || finished) return;
         var s = Math.floor(now() / 1000);
-        var main = el('wt-loader-main'), ph = el('wt-loader-phase'), er = el('wt-loader-error');
+        var main = el('ttg-loader-main'), ph = el('ttg-loader-phase'), er = el('ttg-loader-error');
         if (main) main.textContent = s >= 1 ? 'Loading… ' + s + ' s' : 'Loading…';
         if (ph) ph.textContent = now() >= PHASE_AFTER_MS ? PHASES[phase] + '…' : '';
         if (er) er.textContent = error;
@@ -109,12 +109,12 @@
       }
       function post(msg) {
         try {
-          var h = win.webkit && win.webkit.messageHandlers && win.webkit.messageHandlers.webtmuxHost;
+          var h = win.webkit && win.webkit.messageHandlers && win.webkit.messageHandlers.tmuxToGoHost;
           if (h && typeof h.postMessage === 'function') h.postMessage(msg);
         } catch (e) { /* a broken host must not break the page */ }
       }
-      function aside(on) { var l = el(); if (l) l.classList.toggle('wt-loader-aside', on); }
-      win.__wtLoader = {
+      function aside(on) { var l = el(); if (l) l.classList.toggle('ttg-loader-aside', on); }
+      win.__ttgLoader = {
         theme: name,
         get phase() { return phase; },
         get done() { return finished; },
@@ -145,7 +145,7 @@
           var l = el();
           if (!l) return;
           var reduce = win.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-          l.classList.add('wt-loader-out');
+          l.classList.add('ttg-loader-out');
           setTimeout(function () { if (l.parentNode) l.parentNode.removeChild(l); }, reduce ? 0 : 160);
         },
       };
@@ -155,17 +155,17 @@
       win.addEventListener('error', function (ev) {
         var t = ev.target;
         if (t && t.tagName === 'SCRIPT' && t.type === 'module') {
-          win.__wtLoader.fail('The page’s code did not load (' + (t.getAttribute('src') || 'a module') + ' or one of the files it needs). Check the connection and reload.');
+          win.__ttgLoader.fail('The page’s code did not load (' + (t.getAttribute('src') || 'a module') + ' or one of the files it needs). Check the connection and reload.');
         } else if (ev.message && !(t && t.tagName)) {
-          win.__wtLoader.fail('The page’s code stopped with an error: ' + ev.message);
+          win.__ttgLoader.fail('The page’s code stopped with an error: ' + ev.message);
         }
       }, true);
-      // Called by the one-line script right after #wt-loader in <body>: start the clock
+      // Called by the one-line script right after #ttg-loader in <body>: start the clock
       // and, once the loader is on screen, tell a native host (the iPhone app) the page
       // has painted, with its colours, so it can hand over from its own connecting
       // screen. Additive to the host bridge (README "Host bridge"); nothing is sent
       // without the host's handler.
-      win.__wtLoader.shown = function () {
+      win.__ttgLoader.shown = function () {
         if (timer || finished) return;
         tick();
         var raf = win.requestAnimationFrame || function (f) { return setTimeout(f, 16); };
@@ -175,8 +175,8 @@
   </script>
 
   <!-- xterm.js styles. Loaded without holding up the first paint (media swap);
-       webtmux.js waits for it before any terminal opens, as xterm measures with it. -->
-  <link id="wt-xterm-css" rel="stylesheet" media="print" onload="this.media='all'" onerror="this.media='all'"
+       tmuxtogo.js waits for it before any terminal opens, as xterm measures with it. -->
+  <link id="ttg-xterm-css" rel="stylesheet" media="print" onload="this.media='all'" onerror="this.media='all'"
         href="./vendor/xterm.css" />
 
   <style>
@@ -206,7 +206,7 @@
     }
     /* Terminal colours (term-theme.js applyThemeCss sets these at boot and on a
        theme change); the soft theme's values until then. */
-    :root { --term-bg: var(--wt-c-1f1e1d, #1f1e1d); --term-fg: var(--wt-c-e3e0d8, #e3e0d8); }
+    :root { --term-bg: var(--ttg-c-1f1e1d, #1f1e1d); --term-fg: var(--ttg-c-e3e0d8, #e3e0d8); }
     /* Dim text (SGR 2) in light themes. xterm's DOM renderer paints dim as the colour at 50%
        alpha (about 2.9:1 on Cream); redraw default-colour and palette dim at --term-dim-alpha
        (term-theme.js DIM_ALPHA_LIGHT, about 5:1). Dark themes keep xterm's own rule. */
@@ -235,56 +235,56 @@
          and the copy-buffer sidebar. Each publishes its own; the floating copy
          panel offsets by the windows one so the two stack, and the PiP box clears
          them both. */
-      --wt-toolbar-h: 44px; --wt-sidebar-w: 0px;
+      --ttg-toolbar-h: 44px; --ttg-sidebar-w: 0px;
       /* The part of those widths taken by a MOUNTED panel (0 while it floats or is
          closed). A right-docked preview bar sits just inside these, so the mounted
          panels keep the screen edge and the bar goes between them and the terminal. */
-      --wt-sidebar-dock-w: 0px;
+      --ttg-sidebar-dock-w: 0px;
       /* Space reserved by a docked preview BAR on each edge (0 unless the multi-
          window preview bar is docked there). #app pads by these so its regions
          shrink and the bar sits beside the terminal rather than over it. */
-      --wt-preview-top: 0px; --wt-preview-bottom: 0px;
-      --wt-preview-left: 0px; --wt-preview-right: 0px;
+      --ttg-preview-top: 0px; --ttg-preview-bottom: 0px;
+      --ttg-preview-left: 0px; --ttg-preview-right: 0px;
       /* Edges a native host keeps for itself (its profile's insets; see
          js/host-bridge.js), widened to keep out of its panel region and hinge
          (js/panel-region.js). Set only by a host; 0 in a browser. The body pads by
          them — so the terminals shrink out of the region — and the fixed panels
          (sidebar, preview bar and corner boxes, tools tray) keep inside. */
-      --wt-host-inset-top: 0px; --wt-host-inset-right: 0px;
-      --wt-host-inset-bottom: 0px; --wt-host-inset-left: 0px;
+      --ttg-host-inset-top: 0px; --ttg-host-inset-right: 0px;
+      --ttg-host-inset-bottom: 0px; --ttg-host-inset-left: 0px;
       /* The panel region's rectangle (js/panel-host.js): where the one panel —
          sidebar, preview or Exposé — is drawn while a host gives the page a region. */
-      --wt-panel-x: 0px; --wt-panel-y: 0px; --wt-panel-w: 0px; --wt-panel-h: 0px;
+      --ttg-panel-x: 0px; --ttg-panel-y: 0px; --ttg-panel-w: 0px; --ttg-panel-h: 0px;
     }
     /* The panel region's backdrop. Present only while a host's profile has a region
        (html[data-wt-panel-region]); the panel shown in it draws over it, and with
        none shown it stays empty (the host may draw its own keyboard there). */
-    #wt-panel-host { display: none; }
-    html[data-wt-panel-region] #wt-panel-host {
+    #ttg-panel-host { display: none; }
+    html[data-wt-panel-region] #ttg-panel-host {
       display: block;
       position: fixed;
-      left: var(--wt-panel-x); top: var(--wt-panel-y);
-      width: var(--wt-panel-w); height: var(--wt-panel-h);
+      left: var(--ttg-panel-x); top: var(--ttg-panel-y);
+      width: var(--ttg-panel-w); height: var(--ttg-panel-h);
       z-index: 20;
-      background: var(--wt-c-10142a, #10142a);
+      background: var(--ttg-c-10142a, #10142a);
     }
     /* While the panel is the windows sidebar (or one of its sections) the backdrop is the
        sidebar's own colour: the sidebar's scrolling box stops above the host's bottom
        reserve and its shadow paints the reserve, but when the reserve is more than half the
        region the two do not meet — the gap shows the backdrop, which must read as the panel
        and not as the terminal. The panel always fills its whole region, content or none. */
-    html[data-wt-panel-region][data-wt-panel="sidebar"] #wt-panel-host,
-    html[data-wt-panel-region][data-wt-panel="windows"] #wt-panel-host,
-    html[data-wt-panel-region][data-wt-panel="marks"] #wt-panel-host,
-    html[data-wt-panel-region][data-wt-panel="clipboard"] #wt-panel-host {
-      background: var(--wt-c-16213e, #16213e);
+    html[data-wt-panel-region][data-wt-panel="sidebar"] #ttg-panel-host,
+    html[data-wt-panel-region][data-wt-panel="windows"] #ttg-panel-host,
+    html[data-wt-panel-region][data-wt-panel="marks"] #ttg-panel-host,
+    html[data-wt-panel-region][data-wt-panel="clipboard"] #ttg-panel-host {
+      background: var(--ttg-c-16213e, #16213e);
     }
     html, body {
       margin: 0;
       padding: 0;
       height: 100%;
       overflow: hidden;
-      background: var(--wt-c-1a1a2e, #1a1a2e);
+      background: var(--ttg-c-1a1a2e, #1a1a2e);
       /* Every scrollbar, form control and default UA colour in here is a DARK-theme
          one. Without this the browser assumes light and paints its own widgets to
          match — which is where the white bar down the side of the terminal came from:
@@ -299,7 +299,7 @@
        indicator, the room beside its own controls — show the terminal's colour, so they
        read as part of the terminal rather than as a band of the toolbar's blue. */
     html[data-wt-hosted], html[data-wt-hosted] body { background: var(--term-bg); }
-    /*wt-no-hshift*/
+    /*ttg-no-hshift*/
     /* Hosted (the iPhone app's web view): xterm's hidden input is pinned at the left edge of
        its terminal, one pixel wide. xterm sets its left to the cursor's x; at the far right
        of a wide layout that has since narrowed (the Duo folded), or after any geometry change,
@@ -315,7 +315,7 @@
     }
     /* …and the terminal's scrollbar is hidden outright, because it can never scroll.
        xterm's stylesheet sets `overflow-y: scroll` on the viewport, so the track is
-       permanently there — but webtmux keeps the terminal sized to the tmux pane and
+       permanently there — but tmuxtogo keeps the terminal sized to the tmux pane and
        sends the wheel to tmux (copy-mode) or to the program, so the browser-side
        viewport holds no scrollback for that bar to move through. It was 15px of
        reserved width that did nothing; hidden, those columns go back to the terminal. */
@@ -331,12 +331,12 @@
     /* Column layout: the toolbar sits at the top, #app (the regions) fills the rest. */
     body {
       /* The UI font for everything the page draws; the shadow-rooted components inherit it. */
-      font-family: var(--wt-ui-font);
+      font-family: var(--ttg-ui-font);
       display: flex;
       flex-direction: column;
       box-sizing: border-box;
-      padding: var(--wt-host-inset-top) var(--wt-host-inset-right)
-        var(--wt-host-inset-bottom) var(--wt-host-inset-left);
+      padding: var(--ttg-host-inset-top) var(--ttg-host-inset-right)
+        var(--ttg-host-inset-bottom) var(--ttg-host-inset-left);
     }
     #app {
       flex: 1;
@@ -347,13 +347,13 @@
       /* Shrink the region area by any docked preview bar's reserved edge space. The
          right edge's is a margin on .split-root instead, so a mounted sidebar stays
          outermost and the bar's gap opens between it and the terminal. */
-      padding: var(--wt-preview-top) 0 var(--wt-preview-bottom) var(--wt-preview-left);
+      padding: var(--ttg-preview-top) 0 var(--ttg-preview-bottom) var(--ttg-preview-left);
     }
     /* Find keeps the terminal's size (host profile findKeepsSize; js/find-keep.js): the
        terminals keep their box under the host's keyboard and find bar, and are moved (the
        current match brought into view, a drag) by the pan. */
     html[data-wt-find-keep] .split-root {
-      transform: translate(var(--wt-find-pan-x, 0px), var(--wt-find-pan-y, 0px));
+      transform: translate(var(--ttg-find-pan-x, 0px), var(--ttg-find-pan-y, 0px));
     }
     /* …and stay inside their own box: never over the toolbar row above them. */
     html[data-wt-find-keep] #app { overflow: hidden; }
@@ -362,35 +362,35 @@
        flows beside them, #app — and the bottom bar under it — is cut back to the
        terminal area, and nothing is drawn in the gaps (the page background). */
     html[data-wt-blocked] body {
-      padding: var(--wt-blk-body-top) var(--wt-blk-body-right)
-        var(--wt-blk-body-bottom) var(--wt-blk-body-left);
+      padding: var(--ttg-blk-body-top) var(--ttg-blk-body-right)
+        var(--ttg-blk-body-bottom) var(--ttg-blk-body-left);
     }
-    html[data-wt-blocked] webtmux-toolbar {
-      margin: 0 var(--wt-blk-bar-right) 0 var(--wt-blk-bar-left);
+    html[data-wt-blocked] tmuxtogo-toolbar {
+      margin: 0 var(--ttg-blk-bar-right) 0 var(--ttg-blk-bar-left);
     }
     html[data-wt-blocked] #app {
       width: auto;
-      margin: var(--wt-blk-app-top) var(--wt-blk-app-right) 0 var(--wt-blk-app-left);
+      margin: var(--ttg-blk-app-top) var(--ttg-blk-app-right) 0 var(--ttg-blk-app-left);
     }
-    html[data-wt-blocked] webtmux-mobile-controls {
-      margin: 0 var(--wt-blk-app-right) 0 var(--wt-blk-app-left);
+    html[data-wt-blocked] tmuxtogo-mobile-controls {
+      margin: 0 var(--ttg-blk-app-right) 0 var(--ttg-blk-app-left);
     }
     /* A native host's toolbar row at the top of its panel region (profile
        toolbarPlace 'panel'; js/panel-region.js toolbarVars, set by js/panel-host.js
        only while the region is shown): the row leaves the column, so #app — the
        terminals — takes the whole terminal side, and is drawn over the region's top.
-       Its height is --wt-bar-h, because --wt-toolbar-h is 0 then (nothing hangs
+       Its height is --ttg-bar-h, because --ttg-toolbar-h is 0 then (nothing hangs
        under a toolbar on the terminal side). */
-    html[data-wt-toolbar-panel] webtmux-toolbar {
+    html[data-wt-toolbar-panel] tmuxtogo-toolbar {
       position: fixed;
-      left: var(--wt-bar-x); top: var(--wt-bar-y);
-      width: var(--wt-bar-w); height: var(--wt-bar-h);
+      left: var(--ttg-bar-x); top: var(--ttg-bar-y);
+      width: var(--ttg-bar-w); height: var(--ttg-bar-h);
       margin: 0;
     }
     /* A native host's profile toolbarHidden (js/panel-host.js): no toolbar row at all
        (the host draws its own row there, e.g. a key row while its keyboard is up);
-       --wt-toolbar-h is 0 then, so #app and the floating chrome take its room. */
-    html[data-wt-toolbar-hidden] webtmux-toolbar { display: none; }
+       --ttg-toolbar-h is 0 then, so #app and the floating chrome take its room. */
+    html[data-wt-toolbar-hidden] tmuxtogo-toolbar { display: none; }
     /* The split view (SplitManager._renderLayout): .split-root holds a tree of
        .split-node boxes — a flex ROW for a left | right split, a COLUMN for top /
        bottom — whose leaves are the .region elements, with a .divider between every
@@ -400,7 +400,7 @@
       min-width: 0;
       min-height: 0;
       display: flex;
-      margin-right: var(--wt-preview-right);
+      margin-right: var(--ttg-preview-right);
     }
     .split-node {
       display: flex;
@@ -440,7 +440,7 @@
       inset: 0;
       z-index: 5;
     }
-    .reader-region.covering webtmux-region-head { display: flex; }
+    .reader-region.covering tmuxtogo-region-head { display: flex; }
     .region.previewing > .reader-region.covering { visibility: hidden; }
     /* …and a reader pane, with no live view under it, draws the preview on a
        terminal of its own (ReaderView.previewHost), below its strip. */
@@ -456,34 +456,34 @@
     }
     .reader-preview.on { visibility: visible; }
     .reader-preview-term { flex: 1; min-width: 0; min-height: 0; }
-    .reader-icon { color: var(--wt-c-f0a742, #f0a742); }
-    .reader-status { color: var(--wt-c-8fa3c8, #8fa3c8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .reader-icon { color: var(--ttg-c-f0a742, #f0a742); }
+    .reader-status { color: var(--ttg-c-8fa3c8, #8fa3c8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .reader-new {
       font: inherit;
-      color: var(--wt-c-16213e, #16213e);
-      background: var(--wt-c-f0a742, #f0a742);
+      color: var(--ttg-c-16213e, #16213e);
+      background: var(--ttg-c-f0a742, #f0a742);
       border: 0;
       border-radius: 9px;
       padding: 1px 8px;
       cursor: pointer;
     }
-    .reader-new:hover { background: var(--wt-c-ffc66b, #ffc66b); }
+    .reader-new:hover { background: var(--ttg-c-ffc66b, #ffc66b); }
     /* Beside it, taking back the last re-read you asked for (ReaderView.undoReload). */
     .reader-undo {
       font: inherit;
-      color: var(--wt-c-cfe0ff, #cfe0ff);
+      color: var(--ttg-c-cfe0ff, #cfe0ff);
       background: transparent;
-      border: 1px solid var(--wt-c-2c5a94, #2c5a94);
+      border: 1px solid var(--ttg-c-2c5a94, #2c5a94);
       border-radius: 9px;
       padding: 0 8px;
       margin-left: 4px;
       cursor: pointer;
     }
-    .reader-undo:hover { background: var(--wt-c-2c5a94, #2c5a94); }
+    .reader-undo:hover { background: var(--ttg-c-2c5a94, #2c5a94); }
     /* A marked line (scrollback-marks.js): a band across it, an edge on its left. */
-    .reader-term .wt-mark {
+    .reader-term .ttg-mark {
       background: rgba(240, 167, 66, 0.14);
-      box-shadow: inset 3px 0 0 var(--wt-c-f0a742, #f0a742);
+      box-shadow: inset 3px 0 0 var(--ttg-c-f0a742, #f0a742);
       pointer-events: none;
     }
     .reader-body {
@@ -498,38 +498,38 @@
        shown while there is somewhere to scroll, rather than fading out once the
        pointer leaves, and in the reader's colour. */
     .reader-term .xterm .xterm-scrollable-element > .scrollbar.invisible.fade { opacity: 1; pointer-events: auto; transition: none; }
-    .reader-term .xterm .xterm-scrollable-element > .scrollbar > .slider { background: var(--wt-c-2c5a94, #2c5a94); border-radius: 4px; }
+    .reader-term .xterm .xterm-scrollable-element > .scrollbar > .slider { background: var(--ttg-c-2c5a94, #2c5a94); border-radius: 4px; }
     /* The header strip (components/region-head.js) only exists while split: a lone
        view looks exactly as it always did. */
-    webtmux-region-head { display: none; }
-    #app.split-active webtmux-region-head { display: flex; }
+    tmuxtogo-region-head { display: none; }
+    #app.split-active tmuxtogo-region-head { display: flex; }
     .divider {
       flex: 0 0 4px;
-      background: var(--wt-c-0f3460, #0f3460);
+      background: var(--ttg-c-0f3460, #0f3460);
     }
     .divider { touch-action: none; }
     .divider.row { cursor: col-resize; }
     .divider.col { cursor: row-resize; }
-    .divider:hover { background: var(--wt-c-2c5a94, #2c5a94); }
+    .divider:hover { background: var(--ttg-c-2c5a94, #2c5a94); }
     /* The FOCUSED view — the one every switcher changes — wears a frame, drawn the way
        the help overlay outlines what it is explaining (a rounded line with a soft
        halo), in cyan rather than the overlay's amber so the two never read as the
        same thing. A pseudo-element over the region rather than a border, so it costs
        the terminal no columns and never resizes the tmux pane as focus moves. Only
        while split, so a lone view looks exactly as before. Also while the other terminal
-       is drawn in a book split's panel region (body.wt-two-drawn: outside the split tree
+       is drawn in a book split's panel region (body.ttg-two-drawn: outside the split tree
        and outside #app, worklist item 216): two terminals on screen, so the frame says
        which one has the focus there too. */
     #app.split-active .region.focused::before,
-    body.wt-two-drawn .region.focused::before,
+    body.ttg-two-drawn .region.focused::before,
     .region.has-keys::before {
       content: '';
       position: absolute;
       inset: 1px;
       z-index: 15;
-      border: 2px solid var(--wt-c-4fd6ff, #4fd6ff);
+      border: 2px solid var(--ttg-c-4fd6ff, #4fd6ff);
       border-radius: 6px;
-      box-shadow: 0 0 0 3px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.22), inset 0 0 14px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.16);
+      box-shadow: 0 0 0 3px rgba(var(--ttg-c-4fd6ff-rgb, 79, 214, 255), 0.22), inset 0 0 14px rgba(var(--ttg-c-4fd6ff-rgb, 79, 214, 255), 0.16);
       pointer-events: none;
     }
     /* The frame now also means "the keys go here" (item 293, focus-ring.js): drawn on
@@ -539,9 +539,9 @@
     .region.keys-dim:not(.previewing, .holds-hovered)::before { opacity: 0.45; }
     /* A keyboard panel holding the keys (the Windows sidebar, Last used; item 296) wears the same
        frame, drawn by focus-ring.js: an inset outline, so it stays inside the section's own box. */
-    webtmux-sidebar.has-keys,
-    webtmux-last-used.has-keys {
-      outline: 2px solid var(--wt-c-4fd6ff, #4fd6ff);
+    tmuxtogo-sidebar.has-keys,
+    tmuxtogo-last-used.has-keys {
+      outline: 2px solid var(--ttg-c-4fd6ff, #4fd6ff);
       outline-offset: -2px;
     }
     /* A view the focused control is previewing: the same frame, dashed like a hovered one. */
@@ -561,7 +561,7 @@
       position: absolute;
       inset: 1px;
       z-index: 15;
-      border: 2px dashed var(--wt-c-4fd6ff, #4fd6ff);
+      border: 2px dashed var(--ttg-c-4fd6ff, #4fd6ff);
       border-radius: 6px;
       pointer-events: none;
     }
@@ -573,9 +573,9 @@
       position: absolute;
       inset: 1px;
       z-index: 15;
-      border: 2px solid var(--wt-c-4fd6ff, #4fd6ff);
+      border: 2px solid var(--ttg-c-4fd6ff, #4fd6ff);
       border-radius: 6px;
-      box-shadow: 0 0 0 3px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.22), inset 0 0 14px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.16);
+      box-shadow: 0 0 0 3px rgba(var(--ttg-c-4fd6ff-rgb, 79, 214, 255), 0.22), inset 0 0 14px rgba(var(--ttg-c-4fd6ff-rgb, 79, 214, 255), 0.16);
       pointer-events: none;
       animation: holds-hovered-throb 0.9s ease-in-out infinite alternate;
     }
@@ -601,9 +601,9 @@
       position: absolute;
       inset: 1px;
       z-index: 15;
-      border: 2px solid var(--wt-c-4fd6ff, #4fd6ff);
+      border: 2px solid var(--ttg-c-4fd6ff, #4fd6ff);
       border-radius: 6px;
-      box-shadow: 0 0 0 3px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.22), inset 0 0 14px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.16);
+      box-shadow: 0 0 0 3px rgba(var(--ttg-c-4fd6ff-rgb, 79, 214, 255), 0.22), inset 0 0 14px rgba(var(--ttg-c-4fd6ff-rgb, 79, 214, 255), 0.16);
       pointer-events: none;
       animation: holds-hovered-throb 0.9s ease-in-out infinite alternate;
     }
@@ -627,10 +627,10 @@
       z-index: 20;
       padding: 2px 8px;
       border-radius: 4px;
-      background: rgba(var(--wt-c-090d1c-rgb, 9, 13, 28), 0.88);
-      border: 1px solid var(--wt-c-4fd6ff, #4fd6ff);
-      color: var(--wt-c-bdeeff, #bdeeff);
-      font: 11px var(--wt-ui-font);
+      background: rgba(var(--ttg-c-090d1c-rgb, 9, 13, 28), 0.88);
+      border: 1px solid var(--ttg-c-4fd6ff, #4fd6ff);
+      color: var(--ttg-c-bdeeff, #bdeeff);
+      font: 11px var(--ttg-ui-font);
       pointer-events: none;
     }
     .region.previewing[data-preview-how="touch"]::after {
@@ -664,15 +664,15 @@
       z-index: 16;
       display: flex;
       background: var(--term-bg);
-      border: 2px solid var(--wt-c-4fd6ff, #4fd6ff);
+      border: 2px solid var(--ttg-c-4fd6ff, #4fd6ff);
       border-radius: 6px;
-      box-shadow: 0 0 0 3px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.22), inset 0 0 14px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.16);
+      box-shadow: 0 0 0 3px rgba(var(--ttg-c-4fd6ff-rgb, 79, 214, 255), 0.22), inset 0 0 14px rgba(var(--ttg-c-4fd6ff-rgb, 79, 214, 255), 0.16);
       animation: buffer-preview-throb 0.9s ease-in-out infinite alternate;
       pointer-events: none;
     }
     @keyframes buffer-preview-throb {
-      from { border-color: var(--wt-c-4fd6ff, #4fd6ff); }
-      to { border-color: rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.25); }
+      from { border-color: var(--ttg-c-4fd6ff, #4fd6ff); }
+      to { border-color: rgba(var(--ttg-c-4fd6ff-rgb, 79, 214, 255), 0.25); }
     }
     @media (prefers-reduced-motion: reduce) {
       .buffer-preview { animation: none; border-style: dashed; }
@@ -697,24 +697,24 @@
       line-height: 1.35;
       padding: 2px 8px;
       border-radius: 4px;
-      background: rgba(var(--wt-c-090d1c-rgb, 9, 13, 28), 0.88);
-      border: 1px solid var(--wt-c-4fd6ff, #4fd6ff);
-      color: var(--wt-c-bdeeff, #bdeeff);
-      font: 11px var(--wt-ui-font);
+      background: rgba(var(--ttg-c-090d1c-rgb, 9, 13, 28), 0.88);
+      border: 1px solid var(--ttg-c-4fd6ff, #4fd6ff);
+      color: var(--ttg-c-bdeeff, #bdeeff);
+      font: 11px var(--ttg-ui-font);
       pointer-events: none;
     }
     /* A recents tab is in flight. Every region shows a faint edge from the moment the
        tab lifts — a drop target the pointer has to FIND first is one nobody discovers,
        and the region under the pointer can only speak for itself (dragover). */
     #app.recent-drag .region:not(.reader-region) {
-      outline: 1px dashed var(--wt-c-2c5a94, #2c5a94);
+      outline: 1px dashed var(--ttg-c-2c5a94, #2c5a94);
       outline-offset: -2px;
     }
     /* …and the one under the pointer says so properly. Declared after .previewing so
        that, on the same specificity, the drop label wins the ::after — a drag cancels
        any browse, but the class can still be on the element for a frame. */
     #app.recent-drag .region.drop-target {
-      outline: 2px solid var(--wt-c-4a9eff, #4a9eff);
+      outline: 2px solid var(--ttg-c-4a9eff, #4a9eff);
       outline-offset: -2px;
     }
     #app.recent-drag .region.drop-target::after {
@@ -725,10 +725,10 @@
       z-index: 20;
       padding: 2px 8px;
       border-radius: 4px;
-      background: rgba(var(--wt-c-090d1c-rgb, 9, 13, 28), 0.9);
-      border: 1px solid var(--wt-c-4a9eff, #4a9eff);
-      color: var(--wt-c-cfe0ff, #cfe0ff);
-      font: 11px var(--wt-ui-font);
+      background: rgba(var(--ttg-c-090d1c-rgb, 9, 13, 28), 0.9);
+      border: 1px solid var(--ttg-c-4a9eff, #4a9eff);
+      color: var(--ttg-c-cfe0ff, #cfe0ff);
+      font: 11px var(--ttg-ui-font);
       pointer-events: none;
     }
     .xterm {
@@ -762,8 +762,8 @@
 
 <body class="bg-gray-900">
   <!-- The loading screen (the first-paint block in <head>): gone once the terminal draws. -->
-  <div id="wt-loader" role="status" aria-live="polite"><div class="wt-loader-main">Loading…</div><div class="wt-loader-phase"></div><div class="wt-loader-error"></div></div>
-  <script>window.__wtLoader && window.__wtLoader.shown();</script>
+  <div id="ttg-loader" role="status" aria-live="polite"><div class="ttg-loader-main">Loading…</div><div class="ttg-loader-phase"></div><div class="ttg-loader-error"></div></div>
+  <script>window.__ttgLoader && window.__ttgLoader.shown();</script>
   <!-- The SplitManager fills #app with region(s); each region has its own
        terminal + sidebar. Single-view = one region (looks/behaves as before). -->
   <div id="app"></div>
@@ -771,10 +771,10 @@
   <!-- The bottom bar: an alternative view of the windows sidebar, shown only when
        picked (its side | bottom toggle) — see js/bottom-bar.js. Hidden until the
        component reads that choice. -->
-  <webtmux-mobile-controls hidden></webtmux-mobile-controls>
+  <tmuxtogo-mobile-controls hidden></tmuxtogo-mobile-controls>
 
   <script src="./auth_token.js"></script>
   <script src="./config.js"></script>
-  <script type="module" src="./js/webtmux.js"></script>
+  <script type="module" src="./js/tmuxtogo.js"></script>
 </body>
 </html>

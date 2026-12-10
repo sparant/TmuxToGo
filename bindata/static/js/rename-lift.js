@@ -1,4 +1,4 @@
-// Keep a row being renamed above the keyboard (webtmux-ios item 152).
+// Keep a row being renamed above the keyboard (tmuxtogo-ios item 152).
 //
 // A double tap on a window (or session) in the windows sidebar starts its rename, and focusing
 // the name field raises the keyboard. The sidebar is not always shortened by the keyboard (a

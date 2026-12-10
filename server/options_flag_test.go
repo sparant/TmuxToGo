@@ -3,7 +3,7 @@ package server
 import (
 	"testing"
 
-	"webtmux/utils"
+	"tmuxtogo/utils"
 )
 
 // The base path is --url-path. The upstream --path / -m spellings are gone, not

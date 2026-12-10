@@ -379,7 +379,7 @@ export function pruneRecency({
 // Now lives in the shared StateStore under the 'recent' section:
 //   { seq, windows: [[windowId, seq], …], gone: [[windowId, firstMissedAt], …] }
 // so "Last accessed" survives a reload AND is shared across clients (it rides the
-// tmux @wt_state blob). Stale ids (a tmux server restart reusing @N) are harmless:
+// tmux @ttg_state blob). Stale ids (a tmux server restart reusing @N) are harmless:
 // all() only ranks windows currently present in the capture set.
 function loadAccess() {
   return readRecencySection(stateStore.section('recent'));

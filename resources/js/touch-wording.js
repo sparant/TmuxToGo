@@ -17,7 +17,7 @@
 // lists no auto+ and shows a stored auto+ as Auto, never rewriting it (foldMouse).
 import { isCoarsePointer } from './touch-bubble.js';
 
-export const inputKind = () => (isCoarsePointer() || !!globalThis.webtmuxHost ? 'touch' : 'mouse');
+export const inputKind = () => (isCoarsePointer() || !!globalThis.tmuxToGoHost ? 'touch' : 'mouse');
 
 const WORDS = Object.freeze({
   mouse: Object.freeze({

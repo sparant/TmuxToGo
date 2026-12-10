@@ -48,8 +48,8 @@ const BASE = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'si
 const BOOK = { ...BASE, sidebar: undefined, toolbarPlace: 'panel', panelRegion: { x: 487, y: 0, width: 464, height: 669 }, hinge: { x: 467, y: 0, width: 20, height: 669 } };
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 // A session of many windows, one with a long name, made once.
@@ -235,10 +235,10 @@ async function touchPart(browser, errors, label, vp, profile, open) {
   const errors = [];
   await desktop(browser, errors);
   await touchPart(browser, errors, 'closed phone (floating)', { width: 382, height: 678 }, BASE, async (page) => {
-    await page.evaluate(() => { const m = window.splitManager; if (m.sidebar.collapsed) window.webtmuxHost.command('toggleSidebar'); });
+    await page.evaluate(() => { const m = window.splitManager; if (m.sidebar.collapsed) window.tmuxToGoHost.command('toggleSidebar'); });
   });
   await touchPart(browser, errors, 'book (panel region)', { width: 951, height: 669 }, BOOK, async (page) => {
-    await page.evaluate(() => window.webtmuxHost.command('showPanel', 'sidebar'));
+    await page.evaluate(() => window.tmuxToGoHost.command('showPanel', 'sidebar'));
   });
   await browser.close();
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));

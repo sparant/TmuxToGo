@@ -12,10 +12,10 @@ const COLOR = '#ff2d95';
 // text under the toolbar doesn't compete with them.
 async function annotate(page, marks, { band } = {}) {
   await page.evaluate(([marks, band, COLOR]) => {
-    document.getElementById('__wt_annot')?.remove();
+    document.getElementById('__ttg_annot')?.remove();
     const NS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(NS, 'svg');
-    svg.id = '__wt_annot';
+    svg.id = '__ttg_annot';
     Object.assign(svg.style, { position: 'fixed', inset: '0', width: '100vw', height: '100vh',
       pointerEvents: 'none', zIndex: 2147483647 });
     const el = (tag, attrs) => {
@@ -25,7 +25,7 @@ async function annotate(page, marks, { band } = {}) {
     };
     const defs = el('defs', {});
     const m = document.createElementNS(NS, 'marker');
-    for (const [k, v] of Object.entries({ id: 'wtHead', markerWidth: 8, markerHeight: 8, refX: 6, refY: 4, orient: 'auto' })) m.setAttribute(k, v);
+    for (const [k, v] of Object.entries({ id: 'ttgHead', markerWidth: 8, markerHeight: 8, refX: 6, refY: 4, orient: 'auto' })) m.setAttribute(k, v);
     const head = document.createElementNS(NS, 'path');
     head.setAttribute('d', 'M0,0 L8,4 L0,8 Z'); head.setAttribute('fill', COLOR);
     m.appendChild(head); defs.appendChild(m);
@@ -39,7 +39,7 @@ async function annotate(page, marks, { band } = {}) {
       if (dir === 'none') continue;
       const tip = dir === 'below' ? r.y + r.height + pad + 4 : r.y - pad - 4;
       const tail = dir === 'below' ? tip + 46 : tip - 46;
-      el('line', { x1: cx, y1: tail, x2: cx, y2: tip, stroke: COLOR, 'stroke-width': 3, 'marker-end': 'url(#wtHead)' });
+      el('line', { x1: cx, y1: tail, x2: cx, y2: tip, stroke: COLOR, 'stroke-width': 3, 'marker-end': 'url(#ttgHead)' });
       if (mk.label) {
         const t = el('text', { x: Math.max(8, cx), y: dir === 'below' ? tail + 18 : tail - 8, fill: COLOR,
           'font-family': 'Inter, system-ui, sans-serif', 'font-size': 15, 'font-weight': 700,
@@ -52,7 +52,7 @@ async function annotate(page, marks, { band } = {}) {
 }
 
 async function clearAnnotations(page) {
-  await page.evaluate(() => document.getElementById('__wt_annot')?.remove());
+  await page.evaluate(() => document.getElementById('__ttg_annot')?.remove());
 }
 
 // Rect of an element inside a host's shadow root (CSS px), or null.

@@ -13,19 +13,19 @@ import { trimPastedName } from '../resources/js/paste-name.js';
 
 test('the reported case: a path to a plan file becomes the plan name', () => {
   assert.equal(
-    trimPastedName('webtmux/plan-webtmux-portable-deps.md'),
-    'plan-webtmux-portable-deps',
+    trimPastedName('tmuxtogo/plan-tmuxtogo-portable-deps.md'),
+    'plan-tmuxtogo-portable-deps',
   );
 });
 
 test('only the last path segment survives, however deep', () => {
-  assert.equal(trimPastedName('/workspace/webtmux/resources/js/split-manager.js'), 'split-manager');
+  assert.equal(trimPastedName('/workspace/tmuxtogo/resources/js/split-manager.js'), 'split-manager');
   assert.equal(trimPastedName('a/b/c/d'), 'd');
 });
 
 test('a trailing slash means a directory, not an empty name', () => {
-  assert.equal(trimPastedName('webtmux/'), 'webtmux');
-  assert.equal(trimPastedName('/workspace/webtmux///'), 'webtmux');
+  assert.equal(trimPastedName('tmuxtogo/'), 'tmuxtogo');
+  assert.equal(trimPastedName('/workspace/tmuxtogo///'), 'tmuxtogo');
 });
 
 test('a plain word is left exactly as it is', () => {
@@ -59,7 +59,7 @@ test('a name that is nothing BUT a suffix is kept rather than emptied', () => {
 });
 
 test('multi-line and whitespace-padded pastes collapse to one line', () => {
-  assert.equal(trimPastedName('  webtmux/notes.md\n'), 'notes');
+  assert.equal(trimPastedName('  tmuxtogo/notes.md\n'), 'notes');
   assert.equal(trimPastedName('src/a.js\nsrc/b.js'), 'b');
 });
 
@@ -70,7 +70,7 @@ test('nothing usable yields the empty string, so the caller can fall through', (
 });
 
 test('windows-style separators are left alone (a tmux name may contain a backslash)', () => {
-  // Only `/` is a path separator here: webtmux talks to a tmux running on a unix host,
+  // Only `/` is a path separator here: tmuxtogo talks to a tmux running on a unix host,
   // and treating `\` as one would mangle a legitimate name.
   assert.equal(trimPastedName('a\\b\\c.md'), 'a\\b\\c');
 });

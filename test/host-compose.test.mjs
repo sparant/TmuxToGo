@@ -136,25 +136,25 @@ test('installed: the page\'s paste event goes to the host when asked, and is can
   const h = recorder();
   const listeners = {};
   const win = {
-    webkit: { messageHandlers: { webtmuxHost: h } },
+    webkit: { messageHandlers: { tmuxToGoHost: h } },
     document: { documentElement: { style: { setProperty() {} }, setAttribute() {}, dataset: {} } },
     addEventListener: (name, fn) => { listeners[name] = fn; },
-    __webtmuxHostInit: { v: 1, profile: { pasteToHost: true } },
+    __tmuxToGoHostInit: { v: 1, profile: { pasteToHost: true } },
   };
   const bridge = installHostBridge(win);
-  assert.equal(typeof win.webtmuxHost.getClips, 'function');
-  assert.equal(typeof win.webtmuxHost.getClip, 'function');
-  assert.equal(typeof win.webtmuxHost.getViewText, 'function');
+  assert.equal(typeof win.tmuxToGoHost.getClips, 'function');
+  assert.equal(typeof win.tmuxToGoHost.getClip, 'function');
+  assert.equal(typeof win.tmuxToGoHost.getViewText, 'function');
   bridge.attach(fakeManager());
   await tick();
   let prevented = false;
-  listeners['webtmux-host-paste']({ detail: { text: 'from a clip' }, preventDefault: () => { prevented = true; } });
+  listeners['tmuxtogo-host-paste']({ detail: { text: 'from a clip' }, preventDefault: () => { prevented = true; } });
   assert.equal(prevented, true);
   assert.deepEqual(h.msgs.filter((x) => x.type === 'paste'), [{ type: 'paste', text: 'from a clip' }]);
-  assert.equal(win.webtmuxHost.getClip('7'), 'make test');
+  assert.equal(win.tmuxToGoHost.getClip('7'), 'make test');
 
   bridge.setProfile({});
   prevented = false;
-  listeners['webtmux-host-paste']({ detail: { text: null }, preventDefault: () => { prevented = true; } });
+  listeners['tmuxtogo-host-paste']({ detail: { text: null }, preventDefault: () => { prevented = true; } });
   assert.equal(prevented, false, 'not asked: the page pastes itself');
 });

@@ -25,17 +25,17 @@ func ownEnv(t *testing.T) Env {
 	return env
 }
 
-// ownProbe: a box where a webtmux started by a launcher is running, from the
+// ownProbe: a box where a tmuxtogo started by a launcher is running, from the
 // cache, built at built, with key hash keysha.
 func ownProbe(exeSHA, built, keysha string) string {
-	bin := "webtmux-" + exeSHA[:12]
-	return probeNothingRunning + "WTL_CACHE=" + bin + "\nWTL_PID=5151\n" +
-		"WTL_CMDLINE=5151 /home/dev/.cache/webtmux/" + bin + " -w --launcher-auth --unix-socket /home/dev/.cache/webtmux/run/webtmux-41234.sock --url-path /tmux/main@fakebox/ --reconnect /home/dev/.cache/webtmux/attach-x.sh\n" +
-		"WTL_ENVIRON=5151 WEBTMUX_SESSION=main\n" +
-		"WTL_EXESHA=5151 " + exeSHA + "\n" +
-		"WTL_ETIME=5151 3000\n" +
-		"WTL_EXEVER=5151 webtmux version v0.5.0-100-g1111111 commit 1111111 built " + built + "\n" +
-		"WTL_KEYSHA=5151 " + keysha + "\n"
+	bin := "tmuxtogo-" + exeSHA[:12]
+	return probeNothingRunning + "TTGL_CACHE=" + bin + "\nTTGL_PID=5151\n" +
+		"TTGL_CMDLINE=5151 /home/dev/.cache/tmuxtogo/" + bin + " -w --launcher-auth --unix-socket /home/dev/.cache/tmuxtogo/run/tmuxtogo-41234.sock --url-path /tmux/main@fakebox/ --reconnect /home/dev/.cache/tmuxtogo/attach-x.sh\n" +
+		"TTGL_ENVIRON=5151 TMUXTOGO_SESSION=main\n" +
+		"TTGL_EXESHA=5151 " + exeSHA + "\n" +
+		"TTGL_ETIME=5151 3000\n" +
+		"TTGL_EXEVER=5151 tmuxtogo version v0.5.0-100-g1111111 commit 1111111 built " + built + "\n" +
+		"TTGL_KEYSHA=5151 " + keysha + "\n"
 }
 
 const oldSHA = "1111111111111111111111111111111111111111111111111111111111111111"
@@ -56,25 +56,25 @@ func (f *fakeTarget) binaryPushes() int {
 	defer f.mu.Unlock()
 	n := 0
 	for dest := range f.pushed {
-		if strings.Contains(dest, "/webtmux-") {
+		if strings.Contains(dest, "/tmuxtogo-") {
 			n++
 		}
 	}
 	return n
 }
 
-// Case 3: the webtmux this app installed earlier runs an OLDER build than the
+// Case 3: the tmuxtogo this app installed earlier runs an OLDER build than the
 // bundled one: it is stopped and the bundled build installed and started.
 func TestOwnOlderInstanceIsUpdated(t *testing.T) {
 	dir := writeBundle(t, map[string][]byte{"linux-amd64": []byte("new bundled build")}) // built 2026-11-17T20:00
 	f := newFakeTarget(t, ownProbe(oldSHA, "2026-10-01_10:00:00", keySHA(ownKey)))
-	r := startFakeRun(t, f, ownEnv(t), "--webtmux-bundle", dir)
+	r := startFakeRun(t, f, ownEnv(t), "--tmuxtogo-bundle", dir)
 	r.waitFor(t, "the sign-in", func() bool { return r.ui.shown() == 1 })
 	out := r.ui.out.String()
-	if !strings.Contains(out, "updating the webtmux this app installed: build 1111111 → v0.5.0-212-gabc1234 (the build bundled with this app)") {
+	if !strings.Contains(out, "updating the tmuxtogo this app installed: build 1111111 → v0.5.0-212-gabc1234 (the build bundled with this app)") {
 		t.Errorf("no update line:\n%s", out)
 	}
-	if !f.ranMatching("kill -TERM 5151") || !strings.Contains(out, "stopping the webtmux this app started earlier (pid 5151)") {
+	if !f.ranMatching("kill -TERM 5151") || !strings.Contains(out, "stopping the tmuxtogo this app started earlier (pid 5151)") {
 		t.Errorf("the old process was not stopped:\n%s", out)
 	}
 	if f.binaryPushes() != 1 {
@@ -89,7 +89,7 @@ func TestOwnSameBuildIsReused(t *testing.T) {
 	b, _ := loadBundle(dir)
 	sha := b.m.Files["linux-amd64"].SHA256
 	f := newFakeTarget(t, ownProbe(sha, "2026-11-17_20:00:00", keySHA(ownKey)))
-	r := startFakeRun(t, f, ownEnv(t), "--webtmux-bundle", dir)
+	r := startFakeRun(t, f, ownEnv(t), "--tmuxtogo-bundle", dir)
 	r.waitFor(t, "the sign-in", func() bool { return r.ui.shown() == 1 })
 	if f.binaryPushes() != 0 {
 		t.Errorf("pushed %v for the same build", keys(f.pushed))
@@ -97,7 +97,7 @@ func TestOwnSameBuildIsReused(t *testing.T) {
 	if !strings.Contains(r.ui.out.String(), "the same build, started again with this connection") || !f.ranMatching("kill -TERM 5151") {
 		t.Errorf("log:\n%s", r.ui.out.String())
 	}
-	if spec := f.spec(0); !strings.Contains(spec.Remote, "webtmux-"+sha[:12]) {
+	if spec := f.spec(0); !strings.Contains(spec.Remote, "tmuxtogo-"+sha[:12]) {
 		t.Errorf("not started from the installed binary: %s", spec.Remote)
 	}
 }
@@ -106,7 +106,7 @@ func TestOwnSameBuildIsReused(t *testing.T) {
 func TestOwnNewerInstanceIsNotDowngraded(t *testing.T) {
 	dir := writeBundle(t, map[string][]byte{"linux-amd64": []byte("older bundled build")}) // built 2026-11-17T20:00
 	f := newFakeTarget(t, ownProbe(oldSHA, "2026-11-18_09:00:00", keySHA(ownKey)))
-	r := startFakeRun(t, f, ownEnv(t), "--webtmux-bundle", dir)
+	r := startFakeRun(t, f, ownEnv(t), "--tmuxtogo-bundle", dir)
 	r.waitFor(t, "the sign-in", func() bool { return r.ui.shown() == 1 })
 	if f.binaryPushes() != 0 {
 		t.Errorf("pushed %v over a newer build", keys(f.pushed))
@@ -114,7 +114,7 @@ func TestOwnNewerInstanceIsNotDowngraded(t *testing.T) {
 	if !strings.Contains(r.ui.out.String(), "not downgraded") {
 		t.Errorf("log:\n%s", r.ui.out.String())
 	}
-	if spec := f.spec(0); !strings.Contains(spec.Remote, "webtmux-"+oldSHA[:12]) {
+	if spec := f.spec(0); !strings.Contains(spec.Remote, "tmuxtogo-"+oldSHA[:12]) {
 		t.Errorf("the newer binary was not started again: %s", spec.Remote)
 	}
 }
@@ -124,40 +124,40 @@ func TestOwnInstanceWithoutABuildTimeIsKept(t *testing.T) {
 	dir := writeBundle(t, map[string][]byte{"linux-amd64": []byte("bundled")})
 	probe := strings.Replace(ownProbe(oldSHA, "x", keySHA(ownKey)), " built x", "", 1)
 	f := newFakeTarget(t, probe)
-	r := startFakeRun(t, f, ownEnv(t), "--webtmux-bundle", dir)
+	r := startFakeRun(t, f, ownEnv(t), "--tmuxtogo-bundle", dir)
 	r.waitFor(t, "the sign-in", func() bool { return r.ui.shown() == 1 })
 	if f.binaryPushes() != 0 || !strings.Contains(r.ui.out.String(), "cannot be compared") {
 		t.Errorf("pushed %v; log:\n%s", keys(f.pushed), r.ui.out.String())
 	}
 }
 
-// Another launcher's webtmux (a different key) is neither stopped nor replaced
+// Another launcher's tmuxtogo (a different key) is neither stopped nor replaced
 // nor adopted: this launcher starts its own beside it.
 func TestAnotherLaunchersInstanceIsLeftAlone(t *testing.T) {
 	dir := writeBundle(t, map[string][]byte{"linux-amd64": []byte("bundled")})
 	f := newFakeTarget(t, ownProbe(oldSHA, "2026-10-01_10:00:00", keySHA("someone else's key")))
-	r := startFakeRun(t, f, ownEnv(t), "--webtmux-bundle", dir)
+	r := startFakeRun(t, f, ownEnv(t), "--tmuxtogo-bundle", dir)
 	r.waitFor(t, "the sign-in", func() bool { return r.ui.shown() == 1 })
 	out := r.ui.out.String()
 	if f.ranMatching("kill -TERM 5151") || strings.Contains(out, "this app installed") {
-		t.Fatalf("another launcher's webtmux was treated as ours:\n%s", out)
+		t.Fatalf("another launcher's tmuxtogo was treated as ours:\n%s", out)
 	}
 	if f.binaryPushes() != 1 {
 		t.Errorf("want our own bundled build started beside it, got %v", keys(f.pushed))
 	}
 }
 
-// Case 1: a webtmux the user started is adopted: nothing transferred, nothing
+// Case 1: a tmuxtogo the user started is adopted: nothing transferred, nothing
 // stopped.
 func TestUsersInstanceIsAdoptedWithNoTransfer(t *testing.T) {
 	dir := writeBundle(t, map[string][]byte{"linux-amd64": []byte("bundled")})
 	f := newFakeTarget(t, probeOneRunning)
-	r := startFakeRun(t, f, ownEnv(t), "--webtmux-bundle", dir)
+	r := startFakeRun(t, f, ownEnv(t), "--tmuxtogo-bundle", dir)
 	r.waitFor(t, "ready", func() bool { return r.states.count(StateReady) > 0 })
 	if f.pushedCount() != 0 || f.ranMatching("kill -TERM") {
-		t.Fatalf("pushed %v / stopped something on a target running the user's webtmux", keys(f.pushed))
+		t.Fatalf("pushed %v / stopped something on a target running the user's tmuxtogo", keys(f.pushed))
 	}
-	if !strings.Contains(r.ui.out.String(), "adopting webtmux pid 4242") {
+	if !strings.Contains(r.ui.out.String(), "adopting tmuxtogo pid 4242") {
 		t.Errorf("not adopted:\n%s", r.ui.out.String())
 	}
 }
@@ -200,7 +200,7 @@ func TestDecideOwn(t *testing.T) {
 // The stop script only kills a process that still carries our key.
 func TestStopOwnChecksTheKeyAgain(t *testing.T) {
 	cmd := stopOwnCommand([]instance{{PID: 5151}}, ownKey)
-	for _, want := range []string{"/proc/5151/environ", "WEBTMUX_LAUNCH_KEY", keySHA(ownKey), "kill -TERM 5151", "kill -KILL 5151"} {
+	for _, want := range []string{"/proc/5151/environ", "TMUXTOGO_LAUNCH_KEY", keySHA(ownKey), "kill -TERM 5151", "kill -KILL 5151"} {
 		if !strings.Contains(cmd, want) {
 			t.Errorf("stop script lacks %q:\n%s", want, cmd)
 		}
@@ -212,7 +212,7 @@ func TestStopOwnChecksTheKeyAgain(t *testing.T) {
 
 // The probe really reports the key's hash, read from a running process's
 // environment, and never the key (Linux: /proc).
-func TestProbeReportsTheKeyHashOfARunningWebtmux(t *testing.T) {
+func TestProbeReportsTheKeyHashOfARunningTmuxToGo(t *testing.T) {
 	if _, err := os.Stat("/proc/self/environ"); err != nil {
 		t.Skip("no /proc")
 	}
@@ -221,13 +221,13 @@ func TestProbeReportsTheKeyHashOfARunningWebtmux(t *testing.T) {
 		t.Skip("no sleep")
 	}
 	dir := t.TempDir()
-	fake := filepath.Join(dir, "webtmux-keyprobe")
+	fake := filepath.Join(dir, "tmuxtogo-keyprobe")
 	b, _ := os.ReadFile(sleep)
 	if err := os.WriteFile(fake, b, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(fake, "30")
-	cmd.Env = append(os.Environ(), "WEBTMUX_LAUNCH_KEY="+ownKey)
+	cmd.Env = append(os.Environ(), "TMUXTOGO_LAUNCH_KEY="+ownKey)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

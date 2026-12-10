@@ -85,8 +85,8 @@ async function newPage(browser, pose, errors) {
   }
   await ctx.addInitScript((profile) => {
     window.__hostMsgs = [];
-    window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
-    window.__webtmuxHostInit = { v: 1, profile };
+    window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+    window.__tmuxToGoHostInit = { v: 1, profile };
   }, pose.profile);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -142,7 +142,7 @@ const tap = async (cdp, p) => {
 };
 
 async function surface(page, cdp, poseName, pose, S) {
-  const c = (n, a) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [n, a]);
+  const c = (n, a) => page.evaluate(([n, a]) => window.tmuxToGoHost?.command(n, a), [n, a]);
   const L = `${poseName} ${S.id}`;
   await page.evaluate(([ids]) => {
     const m = window.splitManager, l = m.focusedUnit.layout;

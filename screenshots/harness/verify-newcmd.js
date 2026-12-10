@@ -1,4 +1,4 @@
-// Verification driver for the per-session NEW-WINDOW MENU (@wt_newcmds).
+// Verification driver for the per-session NEW-WINDOW MENU (@ttg_newcmds).
 //
 // The Go tests prove the server half against a real tmux, and the node tests pin
 // the wire payloads and the caption derivation. Neither can see the half this
@@ -29,7 +29,7 @@ const el = (tag) => (fn, arg) => page.evaluate(([t, f, a]) => {
   const node = document.querySelector(t);
   return eval(f)(node, node.shadowRoot, a);
 }, [tag, fn.toString(), arg]);
-const sidebar = el('webtmux-sidebar');
+const sidebar = el('tmuxtogo-sidebar');
 
 const tmux = (...args) => {
   try {
@@ -50,7 +50,7 @@ const sessId = (sess) => {
 // The stored menu, decoded. $ / | are JSON escapes the encoder uses so a
 // '$' or a '|' can survive a tmux option — JSON.parse puts them back.
 const storedMenu = (sess) => {
-  const raw = tmux('show-options', '-t', sessId(sess), '-qv', '@wt_newcmds');
+  const raw = tmux('show-options', '-t', sessId(sess), '-qv', '@ttg_newcmds');
   if (!raw || raw.startsWith('<<')) return null;
   try { return JSON.parse(raw); } catch (e) { return { parseError: raw }; }
 };
@@ -95,7 +95,7 @@ async function main() {
     { label: '', cmd: `printf ran > ${MARK0}` },   // no label: caption is derived
     { label: 'claude', cmd: `printf ran > ${MARK2}` },
   ];
-  tmux('set-option', '-t', sessId('dev'), '@wt_newcmds', JSON.stringify(seeded));
+  tmux('set-option', '-t', sessId('dev'), '@ttg_newcmds', JSON.stringify(seeded));
 
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await sleep(4000);

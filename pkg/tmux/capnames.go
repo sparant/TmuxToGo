@@ -7,9 +7,9 @@ package tmux
 // browser (and the iPhone app) on the server, and shows in plain tmux's
 // choose-buffer. The name carries everything the page needs to list it:
 //
-//	webtmux-cap-w<window number>-<unix milliseconds>-<window name, sanitized>
+//	tmuxtogo-cap-w<window number>-<unix milliseconds>-<window name, sanitized>
 //
-// for example `webtmux-cap-w12-1731942000123-build-logs`. The window number is
+// for example `tmuxtogo-cap-w12-1731942000123-build-logs`. The window number is
 // the digits of tmux's window id (@12), so captures group per window; the
 // milliseconds make the name unique and order captures; the trailing slug is
 // only a label for people using tmux (and the title of a capture whose window
@@ -29,9 +29,9 @@ import (
 
 // CapturePrefix starts every capture buffer's name; the copy-buffer panel hides
 // buffers that carry it.
-const CapturePrefix = "webtmux-cap-"
+const CapturePrefix = "tmuxtogo-cap-"
 
-var captureNamePattern = regexp.MustCompile(`^webtmux-cap-w([0-9]{1,9})-([0-9]{10,16})-([A-Za-z0-9._-]{0,40})$`)
+var captureNamePattern = regexp.MustCompile(`^tmuxtogo-cap-w([0-9]{1,9})-([0-9]{10,16})-([A-Za-z0-9._-]{0,40})$`)
 
 // IsCaptureName says whether name is a capture buffer's.
 func IsCaptureName(name string) bool {

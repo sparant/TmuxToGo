@@ -4,7 +4,7 @@ import "strings"
 
 // App recognition without a process table (item 279).
 //
-// webtmux often cannot read the argv of a pane's foreground process: it runs in a
+// tmuxtogo often cannot read the argv of a pane's foreground process: it runs in a
 // container with its own PID namespace (the host's panes are not in its /proc, and
 // `ps -t pts/N` there names the CONTAINER's pts/N), and a program started with
 // `docker exec -it`/`docker run -it` is, even on the host, a docker CLI in the
@@ -86,7 +86,7 @@ func titleKey(title string) string {
 
 // titleKeyFormat is the same choice made by tmux: a format that expands to the key of
 // the first title rule matching #{pane_title}, or to nothing. The layout watcher's
-// wt-panes subscription carries it, so a program setting its title triggers a refresh
+// ttg-panes subscription carries it, so a program setting its title triggers a refresh
 // only when the recognised key changes (not on every spinner frame).
 func titleKeyFormat() string {
 	out := ""
@@ -120,7 +120,7 @@ func isWrapperName(cmd string) bool {
 // its program is the one tmux names in #{pane_current_command}. tmux takes the
 // foreground group leader's argv[0], cuts it at the first space and takes the
 // basename (on macOS, the process's p_comm, at most 16 bytes). A table that is not the
-// host's (webtmux in a container) gives another process's argv, which this refuses.
+// host's (tmuxtogo in a container) gives another process's argv, which this refuses.
 // An empty command (no answer from tmux) checks nothing.
 func argvIsPanes(argv []string, command string) bool {
 	if command == "" {

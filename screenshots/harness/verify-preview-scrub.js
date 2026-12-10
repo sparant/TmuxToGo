@@ -68,8 +68,8 @@ const POSES = {
 };
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 async function newPage(browser, opts, profile, errors) {
@@ -305,7 +305,7 @@ async function regionPart(browser, label, pose, errors) {
   const { ctx, page } = await newPage(browser, opts, profile, errors);
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await sleep(3500);
-  const shown = await page.evaluate(() => window.webtmuxHost?.command('showPanel', 'preview'));
+  const shown = await page.evaluate(() => window.tmuxToGoHost?.command('showPanel', 'preview'));
   check(`${label}: showPanel('preview')`, shown === true);
   await sleep(600);
   const placement = await page.evaluate(() => window.splitManager.pip.placement);

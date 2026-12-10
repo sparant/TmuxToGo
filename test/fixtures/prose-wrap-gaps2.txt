@@ -1,6 +1,6 @@
 ❯ while those fixes are in flight - lets talk about how service settings are persisted.  my expectation is that the machine
-  webtmux is running on has a settings file.  (maybe in ~/.webtmux?)     we need to make sure this setting file - whatever it is -
-  is persisted outside our /scripts/webtmux-docker container - so a arebuild of that container doesn't lose the settings.    i
+  tmuxtogo is running on has a settings file.  (maybe in ~/.tmuxtogo?)     we need to make sure this setting file - whatever it is -
+  is persisted outside our /scripts/tmuxtogo-docker container - so a arebuild of that container doesn't lose the settings.    i
   would expect the services configuration to be shared inside that setting file.  (since it's a per-machine configuration that
   every time a user  connecting to the tmux on that machine might want?)      that same setting file i imagine has 1) definition
   of applicaitons and how to detect them. 2) which sequence groups those applications are enabled 3) other application settings

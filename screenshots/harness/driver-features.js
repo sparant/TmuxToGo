@@ -17,11 +17,11 @@ let page;
 const failures = [];
 const chord = (key) => page.keyboard.press(`Control+Alt+${key}`);
 const jpg = (name) => ({ path: `${OUT}/${name}.jpg`, type: 'jpeg', quality: 90 });
-const tb = (sel) => page.evaluate((s) => !!document.querySelector('webtmux-toolbar').shadowRoot.querySelector(s), sel);
+const tb = (sel) => page.evaluate((s) => !!document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelector(s), sel);
 
 async function exposeOpen() {
   return page.evaluate(() => {
-    const el = document.querySelector('webtmux-expose');
+    const el = document.querySelector('tmuxtogo-expose');
     return !!el && el.hasAttribute('open');
   });
 }
@@ -29,7 +29,7 @@ async function goTo(name) {
   for (let i = 0; i < 4 && await exposeOpen(); i++) { await page.keyboard.press('Escape'); await sleep(300); }
   await chord('f'); await sleep(600);
   if (!await exposeOpen()) { await chord('f'); await sleep(600); }
-  const filtering = await page.evaluate(() => !!document.querySelector('webtmux-expose').shadowRoot.querySelector('.head .filter'));
+  const filtering = await page.evaluate(() => !!document.querySelector('tmuxtogo-expose').shadowRoot.querySelector('.head .filter'));
   if (filtering) { await page.keyboard.press('Escape'); await sleep(300); }
   await page.keyboard.type(name, { delay: 40 }); await sleep(500);
   await page.keyboard.press('Enter'); await sleep(1500);
@@ -67,8 +67,8 @@ async function clipOf(host, sel, pad = 8, extra = {}) {
 // A dropdown shot that also shows WHERE it opens from: the toolbar button is
 // ringed and the crop runs from the top of the toolbar down through the menu.
 async function menuShot(name, buttonSel, menuSel) {
-  const btn = await rectOf(page, 'webtmux-toolbar', buttonSel);
-  const menu = await rectOf(page, 'webtmux-toolbar', menuSel);
+  const btn = await rectOf(page, 'tmuxtogo-toolbar', buttonSel);
+  const menu = await rectOf(page, 'tmuxtogo-toolbar', menuSel);
   await annotate(page, [{ rect: btn, arrow: 'none' }]);
   const x = Math.max(0, Math.min(btn.x, menu.x) - 12);
   const right = Math.min(1600, Math.max(btn.x + btn.width, menu.x + menu.width) + 12);
@@ -76,9 +76,9 @@ async function menuShot(name, buttonSel, menuSel) {
   await clearAnnotations(page);
 }
 
-const setTools = (open) => page.evaluate((o) => { document.querySelector('webtmux-toolbar').toolsOpen = o; }, open);
+const setTools = (open) => page.evaluate((o) => { document.querySelector('tmuxtogo-toolbar').toolsOpen = o; }, open);
 const setSidebar = (collapsed, overlay) => page.evaluate(([c, o]) => {
-  const sb = document.querySelector('webtmux-sidebar'); sb.collapsed = c; sb.overlay = o;
+  const sb = document.querySelector('tmuxtogo-sidebar'); sb.collapsed = c; sb.overlay = o;
 }, [collapsed, overlay]);
 
 (async () => {
@@ -92,7 +92,7 @@ const setSidebar = (collapsed, overlay) => page.evaluate(([c, o]) => {
 
   // A new-window menu on the dev session, the way a launcher script declares it.
   const devId = tmux(`display -p -t dev '#{session_id}'`).trim();
-  tmux(`set-option -t '${devId}' @wt_newcmds '${JSON.stringify([
+  tmux(`set-option -t '${devId}' @ttg_newcmds '${JSON.stringify([
     { label: 'shell', cmd: '' },
     { label: 'secure', cmd: 'docker exec -it dev-box bash' },
     { label: 'claude', cmd: 'claude' },
@@ -106,8 +106,8 @@ const setSidebar = (collapsed, overlay) => page.evaluate(([c, o]) => {
   // Durations: each agent says when it entered its current state.
   const now = Math.floor(Date.now() / 1000);
   const light = (t, v, ago) => {
-    tmux(`set -w -t ${t} @wt_working ${v}`);
-    tmux(`set -w -t ${t} @wt_working_since ${now - ago}`);
+    tmux(`set -w -t ${t} @ttg_working ${v}`);
+    tmux(`set -w -t ${t} @ttg_working_since ${now - ago}`);
   };
   light('dev:build', 1, 7 * 60);
   light('dev:tests', 0, 42 * 60);
@@ -118,8 +118,8 @@ const setSidebar = (collapsed, overlay) => page.evaluate(([c, o]) => {
   await sleep(2500);
 
   await shot('stoplight-duration', async () => {
-    const tb = await rectOf(page, 'webtmux-toolbar', null);
-    const ages = await page.evaluate(() => [...document.querySelector('webtmux-toolbar').shadowRoot
+    const tb = await rectOf(page, 'tmuxtogo-toolbar', null);
+    const ages = await page.evaluate(() => [...document.querySelector('tmuxtogo-toolbar').shadowRoot
       .querySelectorAll('.rtab:not(.spare) .work-age')].map((e) => {
         const r = e.getBoundingClientRect(); return { t: e.textContent.trim(), x: r.x, y: r.y, width: r.width, height: r.height };
       }));
@@ -131,30 +131,30 @@ const setSidebar = (collapsed, overlay) => page.evaluate(([c, o]) => {
 
   await shot('sidebar-newcmds', async () => {
     await setSidebar(false, false); await sleep(1200);
-    const plus = page.locator('webtmux-sidebar').getByText('claude', { exact: false }).first();
+    const plus = page.locator('tmuxtogo-sidebar').getByText('claude', { exact: false }).first();
     await plus.hover().catch(() => {}); await sleep(1200);
-    const c = await clipOf('webtmux-sidebar', null, 0);
+    const c = await clipOf('tmuxtogo-sidebar', null, 0);
     await page.screenshot({ ...jpg('sidebar-newcmds'), clip: { ...c, height: Math.min(c.height, 600) } });
   });
 
   await shot('sidebar-tree', async () => {
     await page.mouse.move(400, 500);
-    await page.evaluate(() => document.querySelector('webtmux-sidebar').toggleTree());
+    await page.evaluate(() => document.querySelector('tmuxtogo-sidebar').toggleTree());
     await sleep(1500);
-    await page.screenshot({ ...jpg('sidebar-tree'), clip: await clipOf('webtmux-sidebar', null, 0) });
-    await page.evaluate(() => document.querySelector('webtmux-sidebar').toggleTree());
+    await page.screenshot({ ...jpg('sidebar-tree'), clip: await clipOf('tmuxtogo-sidebar', null, 0) });
+    await page.evaluate(() => document.querySelector('tmuxtogo-sidebar').toggleTree());
     await setSidebar(true, true); await sleep(800);
   });
 
   await shot('scrollback-menu', async () => {
     await goTo('server'); // a rolling log, so the gauge has something to show
     await setTools(true); await sleep(400);   // the scrollback settings are in the mouse & text menu, behind ⋯
-    await page.locator('webtmux-toolbar').getByLabel('Mouse capture').click();
+    await page.locator('tmuxtogo-toolbar').getByLabel('Mouse capture').click();
     await sleep(600);
-    await page.locator('webtmux-toolbar').locator('button[data-scrollback]').click();
+    await page.locator('tmuxtogo-toolbar').locator('button[data-scrollback]').click();
     await sleep(1800);
     // The form is a surface of its own: the clip is its panel, annotated at the menu's button.
-    const btn = await rectOf(page, 'webtmux-toolbar', '.mouse-wrap .tbtn');
+    const btn = await rectOf(page, 'tmuxtogo-toolbar', '.mouse-wrap .tbtn');
     const panel = await page.evaluate(() => {
       const r = document.querySelector('[data-wt-toolform]').shadowRoot.querySelector('.panel').getBoundingClientRect();
       return { x: r.left, y: r.top, width: r.width, height: r.height };
@@ -171,7 +171,7 @@ const setSidebar = (collapsed, overlay) => page.evaluate(([c, o]) => {
 
   await shot('file-transfer', async () => {
     await setTools(true); await sleep(400);
-    await page.locator('webtmux-toolbar').getByText("⇄").first().click();
+    await page.locator('tmuxtogo-toolbar').getByText("⇄").first().click();
     await sleep(1800);
     await menuShot('file-transfer', 'button[aria-label="Transfer files between the machines"]', '.save-menu');
     await page.keyboard.press('Escape'); await page.mouse.click(300, 600); await sleep(600);
@@ -179,7 +179,7 @@ const setSidebar = (collapsed, overlay) => page.evaluate(([c, o]) => {
   });
 
   await shot('link-menu', async () => {
-    await page.evaluate(() => document.querySelector('webtmux-toolbar').shadowRoot.querySelector('.spin').click());
+    await page.evaluate(() => document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelector('.spin').click());
     await sleep(1500);
     await menuShot('link-menu', '.spin', '.link-menu');
     await page.keyboard.press('Escape'); await page.mouse.click(800, 600); await sleep(600);
@@ -218,12 +218,12 @@ const setSidebar = (collapsed, overlay) => page.evaluate(([c, o]) => {
     await sleep(800);
     await setTools(true); await sleep(500);   // the find field is one of the ⋯ tools
     const findQ = async (q) => {
-      await page.evaluate(() => document.querySelector('webtmux-toolbar').shadowRoot.querySelector('.find-q').focus());
+      await page.evaluate(() => document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelector('.find-q').focus());
       await page.keyboard.press('Control+a');
       await page.keyboard.type(q, { delay: 30 }); await sleep(900);
     };
     await findQ('capture');
-    await page.evaluate(() => document.querySelector('webtmux-toolbar').shadowRoot
+    await page.evaluate(() => document.querySelector('tmuxtogo-toolbar').shadowRoot
       .querySelector('.find-b[aria-label="Highlight this find in its own colour"]').click());
     await sleep(700);
     await findQ('window');

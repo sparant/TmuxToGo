@@ -1,9 +1,9 @@
 // Copy text to the system clipboard, from whichever browser context this page
 // happens to be in.
 //
-// navigator.clipboard exists only in a SECURE context. webtmux is normally
+// navigator.clipboard exists only in a SECURE context. tmuxtogo is normally
 // reached through an ssh tunnel at http://localhost:8090 — which counts as
-// secure — but the LAN fallback (WEBTMUX_BIND=0.0.0.0, plain http to a host IP)
+// secure — but the LAN fallback (TMUXTOGO_BIND=0.0.0.0, plain http to a host IP)
 // does not, and there the API is simply missing. A copy button that silently
 // does nothing on half the ways this app is reached isn't a button, so fall back
 // to the old execCommand('copy') trick on a throwaway textarea.

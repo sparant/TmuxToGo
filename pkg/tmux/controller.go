@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"webtmux/pkg/tmuxtext"
+	"tmuxtogo/pkg/tmuxtext"
 )
 
 // Every tmux -F format in this package follows one rule, because tmux SANITIZES
@@ -32,13 +32,13 @@ import (
 const allWindowsSep = "|"
 const allWindowsFields = 7
 
-// #{@wt_working_since} and #{window_activity} are both machine fields (empty or a
+// #{@ttg_working_since} and #{window_activity} are both machine fields (empty or a
 // bare integer — tmux never lets a user option or its own activity clock contain
 // '|'), so they sit with the other machine fields ahead of window_name per the rule
 // above.
 var allWindowsFormat = strings.Join([]string{
-	"#{window_id}", "#{session_id}", "#{window_index}", "#{@wt_working}",
-	"#{@wt_working_since}", "#{window_activity}", "#{window_name}",
+	"#{window_id}", "#{session_id}", "#{window_index}", "#{@ttg_working}",
+	"#{@ttg_working_since}", "#{window_activity}", "#{window_name}",
 }, allWindowsSep)
 
 // sessionNamesByID indexes an already-parsed `list-sessions` by tmux session id
@@ -55,7 +55,7 @@ func sessionNamesByID(rows []sessionRow) map[string]string {
 // rather than a session, a socket path, or a host. Two servers on one socket path
 // (killed and restarted) are different servers and get different values; the same
 // server reached twice gets the same one. That is exactly the identity the browser
-// needs to key its offline @wt_state cache by (see Layout.ServerStart).
+// needs to key its offline @ttg_state cache by (see Layout.ServerStart).
 const serverStartFormat = "#{start_time}"
 
 // serverIdentity turns the raw `display-message -p` output into something safe to
@@ -90,13 +90,13 @@ func serverIdentity(raw string) string {
 }
 
 // parseAllWindows turns `list-windows -a -F allWindowsFormat` output into the two
-// server-wide views the UI needs: @wt_working keyed by window id, and the placement
+// server-wide views the UI needs: @ttg_working keyed by window id, and the placement
 // directory behind Layout.AllWindows.
 //
 // sessions is the `list-sessions` output from the same refresh, used to turn each
 // row's session_id back into a name. A row whose session is unknown (the session
 // appeared between the two listings, or list-sessions failed outright) still
-// contributes its @wt_working — a window's light does not depend on knowing which
+// contributes its @ttg_working — a window's light does not depend on knowing which
 // session it is in — but is left out of the DIRECTORY, which exists to be
 // navigated to and cannot name a target it can't resolve.
 func parseAllWindows(out string, sessions []sessionRow) (working, since, activity map[string]string, refs []WindowRef) {
@@ -158,14 +158,14 @@ func parseSessionIdent(out string) (id, name string, ok bool) {
 
 // The per-session window rows behind Layout.Windows. window_name last; the old
 // format put it SECOND of five and split on ',', so a window called "build, test"
-// shifted the index, the active flag and @wt_working by one field each — the
+// shifted the index, the active flag and @ttg_working by one field each — the
 // sidebar then showed the wrong current window and the wrong stoplight.
 const windowsSep = "|"
 const windowsFields = 7
 
 var windowsFormat = strings.Join([]string{
-	"#{window_id}", "#{window_index}", "#{window_active}", "#{@wt_working}",
-	"#{@wt_working_since}", "#{window_activity}", "#{window_name}",
+	"#{window_id}", "#{window_index}", "#{window_active}", "#{@ttg_working}",
+	"#{@ttg_working_since}", "#{window_activity}", "#{window_name}",
 }, windowsSep)
 
 // parseWindowRows turns `list-windows -t <session> -F windowsFormat` output into
@@ -185,7 +185,7 @@ func parseWindowRows(out string) []Window {
 			ID:     f[0],
 			Index:  idx,
 			Active: f[2] == "1",
-			// Unset @wt_working expands to "" => an unfilled dot in the UI.
+			// Unset @ttg_working expands to "" => an unfilled dot in the UI.
 			Working:      f[3],
 			WorkingSince: f[4],
 			Activity:     f[5],
@@ -350,7 +350,7 @@ type Controller struct {
 	viewOK bool
 
 	// stateOption is the tmux option this connection reads and writes its UI
-	// state blob through ("@wt_state" unless SetStateProfile named a view
+	// state blob through ("@ttg_state" unless SetStateProfile named a view
 	// profile); seedOption is the other profile's option a first-used profile
 	// copies from ("" for none). Set once, before Start.
 	stateOption string
@@ -413,21 +413,21 @@ func newControllerWithRunner(sessionName string, follow bool, groupBase string, 
 
 // StateOptionDefault is the shared UI-state option every connection used before
 // view profiles; it stays the fallback and the seed.
-const StateOptionDefault = "@wt_state"
+const StateOptionDefault = "@ttg_state"
 
 // CommonStateOption is the option holding the blob shared by all view profiles.
-const CommonStateOption = "@wt_common_state"
+const CommonStateOption = "@ttg_common_state"
 
 // ServicesOption is the option holding the remote services list (item 106).
-const ServicesOption = "@wt_services"
+const ServicesOption = "@ttg_services"
 
-// stateOptionPrefix starts the per-profile option names (@wt_state_<key>).
-const stateOptionPrefix = "@wt_state_"
+// stateOptionPrefix starts the per-profile option names (@ttg_state_<key>).
+const stateOptionPrefix = "@ttg_state_"
 
 // SetStateProfile gives this connection a view profile: its UI state lives in
-// @wt_state_<key>. seed, when set and different from key, names the profile whose
+// @ttg_state_<key>. seed, when set and different from key, names the profile whose
 // option a not-yet-used key falls back to. Both must already be validated
-// (server sanitizeProfileKey); an empty key leaves the connection on @wt_state.
+// (server sanitizeProfileKey); an empty key leaves the connection on @ttg_state.
 // Call before Start.
 func (c *Controller) SetStateProfile(key, seed string) {
 	if key == "" {
@@ -444,7 +444,7 @@ func (c *Controller) SetStateProfile(key, seed string) {
 func (c *Controller) StateOption() string { return c.stateOption }
 
 // stateReadOrder lists the options RefreshLayout reads for the state blob, in
-// preference order: own, seed (if any), then @wt_state (unless it is the own).
+// preference order: own, seed (if any), then @ttg_state (unless it is the own).
 func (c *Controller) stateReadOrder() []string {
 	opts := []string{c.stateOption}
 	if c.seedOption != "" {
@@ -498,7 +498,7 @@ func (c *Controller) switchOurClient(target string) error {
 		return err
 	}
 	if n := countTTY(rows, id.clientTTY); n > 1 {
-		return fmt.Errorf("client tty %s is ambiguous (%d clients share it) — refusing switch-client; raise WEBTMUX_PTS_FLOOR", id.clientTTY, n)
+		return fmt.Errorf("client tty %s is ambiguous (%d clients share it) — refusing switch-client; raise TMUXTOGO_PTS_FLOOR", id.clientTTY, n)
 	}
 	if _, err := c.runTmux("switch-client", "-c", id.clientTTY, "-t", exactSession(target)); err != nil {
 		return err
@@ -545,7 +545,7 @@ func (c *Controller) selfHeal(curSession string) {
 // ordinary — the window closed between the click and the command, the pane left
 // copy mode — logs it and pushes a fresh layout, and the user sees the UI correct
 // itself. A refusal is not that: nothing raced, the command was well-formed, and
-// webtmux chose not to send it because it could not tell WHICH object it would
+// tmuxtogo chose not to send it because it could not tell WHICH object it would
 // have hit. Sending it anyway would have moved, or destroyed, something the user
 // never named. That is worth saying out loud, so errors wrapping this sentinel
 // are surfaced to the browser as a notice instead of being logged and forgotten.
@@ -700,8 +700,8 @@ func (c *Controller) Start() error {
 			return fmt.Errorf("refusing to create tmux session %q: a leading '-' cannot be passed to new-session -s", name)
 		}
 		// Create a SESSION, never a SERVER. With no server on the socket,
-		// `new-session` would start one here, in webtmux's own process tree. When
-		// webtmux runs in a container that bind-mounts the host's tmux socket
+		// `new-session` would start one here, in tmuxtogo's own process tree. When
+		// tmuxtogo runs in a container that bind-mounts the host's tmux socket
 		// directory, that server takes over the host's socket path: every host
 		// `tmux new-window` from then on spawns its shell inside the container
 		// (no docker, /bin/sh, cwd /). attach-web.sh already refuses for the same
@@ -833,7 +833,7 @@ func (c *Controller) RefreshLayout() error {
 	layout.ServerSequences = ServerSequences.Current()
 	layout.SequenceGroups = ServerRules.SequenceGroupsLayer()
 
-	// Global @wt_working across ALL sessions, keyed by window_id, plus the window
+	// Global @ttg_working across ALL sessions, keyed by window_id, plus the window
 	// DIRECTORY those ids refer to. The per-session Windows list above only covers
 	// `sess`, so a window in another session (e.g. an `editors` window while this
 	// region views `services`) would carry no status and its recent-tab dot would go
@@ -846,23 +846,23 @@ func (c *Controller) RefreshLayout() error {
 	}
 
 	// The clipboard ring's shared state (size, write slot, pin order). Read BEFORE
-	// the @wt_state read below, which the state tests pin as the last show-options.
+	// the @ttg_state read below, which the state tests pin as the last show-options.
 	// A failure leaves Ring nil, and the browser keeps a local ring.
 	_ = c.MigrateRing()
 	if st, err := c.ReadRing(); err == nil {
 		layout.Ring = &st
 	}
 
-	// Shared UI visual-state blob (@wt_state SERVER-global option). Rides this push
+	// Shared UI visual-state blob (@ttg_state SERVER-global option). Rides this push
 	// so every attaching client converges on the same visual state. Unset => "" =>
 	// omitted; a non-JSON value is ignored rather than breaking the layout marshal.
 	//
-	// The scrollback marks (@webtmux-marks, marks.go) are read in the same command
+	// The scrollback marks (@tmuxtogo-marks, marks.go) are read in the same command
 	// list, split off by a marker line no option value can contain (both values are
 	// compact one-line JSON, and an unset option prints nothing at all).
 	//
 	// A connection with a view profile (SetStateProfile) reads its own option
-	// first, then the seed profile's, then @wt_state, and takes the first that is
+	// first, then the seed profile's, then @ttg_state, and takes the first that is
 	// valid JSON; Layout.StateFrom names the option when it is not its own.
 	stateOpts := c.stateReadOrder()
 	args := []string{}
@@ -929,7 +929,7 @@ func (c *Controller) RefreshLayout() error {
 }
 
 // layoutSplit separates the two options read in one command list (RefreshLayout).
-const layoutSplit = "webtmux-layout-split"
+const layoutSplit = "tmuxtogo-layout-split"
 
 // SelectPane switches to the specified pane
 func (c *Controller) SelectPane(paneID string) error {
@@ -1828,8 +1828,8 @@ func (c *Controller) RenameSession(oldName, newName string) error {
 }
 
 // SetGlobalOption sets a tmux SERVER-global user option (`set-option -g`). Used to
-// persist the shared UI visual-state blob in @wt_state: it lives in the tmux server
-// process, so it survives client detach/reattach and webtmux restarts (but not
+// persist the shared UI visual-state blob in @ttg_state: it lives in the tmux server
+// process, so it survives client detach/reattach and tmuxtogo restarts (but not
 // kill-server — by design, since the sessions it describes are gone then too). The
 // value passes as argv elements (exec, no shell), in pieces when long (largevalue.go).
 func (c *Controller) SetGlobalOption(key, val string) error {

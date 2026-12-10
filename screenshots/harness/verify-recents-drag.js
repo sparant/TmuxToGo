@@ -63,8 +63,8 @@ function check(name, ok, detail = '') {
 const Z = { top: 0, right: 0, bottom: 0, left: 0 };
 const CLOSED = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], sidebar: 'floating', hostInput: true, insets: Z, panelRegion: null, hinge: null };
 const fakeHost = (profile) => {
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: () => {} } } };
-  window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: () => {} } } };
+  window.__tmuxToGoHostInit = { v: 1, profile };
 };
 // Page-side: did the strip's grid ever scrub (tg-scrubbing on its host) since the last reset?
 const watch = () => {
@@ -185,8 +185,8 @@ async function part(browser, label, n, viewport, onePage, perPage) {
   await page.evaluate((n) => { const m = window.splitManager; m.clearRecents?.(); m.setRecentsMax(n); }, n);
   // Item 294: tabs per page (default 3) and tabs kept are two numbers; a strip that is to have
   // more than one page must keep more tabs than it shows at once.
-  if (perPage) await page.evaluate((v) => window.webtmuxHost?.command('setSetting', { id: 'toolbar.recentPerPage', value: v }), perPage);
-  await page.evaluate((n) => window.webtmuxHost?.command('setSetting', { id: 'toolbar.recentMax', value: n }), n);
+  if (perPage) await page.evaluate((v) => window.tmuxToGoHost?.command('setSetting', { id: 'toolbar.recentPerPage', value: v }), perPage);
+  await page.evaluate((n) => window.tmuxToGoHost?.command('setSetting', { id: 'toolbar.recentMax', value: n }), n);
   await sleep(600);
   // Visit n + 1 windows so the strip holds n others (the current window is drawn too).
   for (const id of wins.slice(0, n + 1).reverse()) {

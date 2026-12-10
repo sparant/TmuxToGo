@@ -20,12 +20,12 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"webtmux/bindata"
-	"webtmux/pkg/homedir"
-	"webtmux/pkg/launchauth"
-	"webtmux/pkg/randomstring"
-	"webtmux/pkg/tmux"
-	"webtmux/webtty"
+	"tmuxtogo/bindata"
+	"tmuxtogo/pkg/homedir"
+	"tmuxtogo/pkg/launchauth"
+	"tmuxtogo/pkg/randomstring"
+	"tmuxtogo/pkg/tmux"
+	"tmuxtogo/webtty"
 )
 
 // Server provides a webtty HTTP endpoint.
@@ -131,11 +131,11 @@ func New(factory Factory, options *Options) (*Server, error) {
 }
 
 // detectTmuxSocket returns the `tmux -S` socket path the layout controller must
-// talk to. WEBTMUX_SOCKET wins (needed when the command is a wrapper script that
+// talk to. TMUXTOGO_SOCKET wins (needed when the command is a wrapper script that
 // hides the tmux args, e.g. our host-socket setup); otherwise parse `-S <path>`
 // out of the command. Empty => tmux's default socket.
 func (server *Server) detectTmuxSocket() string {
-	if s := os.Getenv("WEBTMUX_SOCKET"); s != "" {
+	if s := os.Getenv("TMUXTOGO_SOCKET"); s != "" {
 		return s
 	}
 	_, argv := server.factory.Command()
@@ -149,9 +149,9 @@ func (server *Server) detectTmuxSocket() string {
 
 // detectTmuxSession checks if we're running tmux and extracts the session name
 func (server *Server) detectTmuxSession() string {
-	// WEBTMUX_SESSION wins so the layout controller starts even when the command
+	// TMUXTOGO_SESSION wins so the layout controller starts even when the command
 	// is a wrapper script (which hides the `tmux … -s <name>` args).
-	if s := os.Getenv("WEBTMUX_SESSION"); s != "" {
+	if s := os.Getenv("TMUXTOGO_SESSION"); s != "" {
 		return s
 	}
 
@@ -321,7 +321,7 @@ func (server *Server) setupHandlers(ctx context.Context, cancel context.CancelFu
 	siteMux.Handle(pathPrefix+"icon_192.png", http.StripPrefix(pathPrefix, staticFileHandler))
 	// The bundled terminal face (resources/fonts). Unlike the JS these may be
 	// cached: a stale copy of a font is harmless, and re-fetching it on every page
-	// load would hold up the first paint (the page waits for it — webtmux.js).
+	// load would hold up the first paint (the page waits for it — tmuxtogo.js).
 	siteMux.Handle(pathPrefix+"fonts/", http.StripPrefix(pathPrefix, fontFiles(http.FileServer(http.FS(fs)))))
 
 	siteMux.HandleFunc(pathPrefix+"manifest.json", server.handleManifest)
@@ -412,10 +412,10 @@ func (server *Server) tlsConfig() (*tls.Config, error) {
 
 // listen opens the TCP address and port, or the Unix socket.
 //
-// The socket is how webtmux-launch runs it on a remote target: the SSH tunnel
+// The socket is how tmuxtogo-launch runs it on a remote target: the SSH tunnel
 // forwards to the socket file, so only its owner — through SSH — can reach it,
 // where a loopback TCP port would be open to every local user on the box. It is
-// created 0600 (under umask 077), and a stale file left by a killed webtmux is
+// created 0600 (under umask 077), and a stale file left by a killed tmuxtogo is
 // replaced only when nothing answers on it: a live one yields "address already
 // in use", the error the launcher's port-collision handling recognises.
 func (server *Server) listen() (net.Listener, error) {

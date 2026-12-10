@@ -255,7 +255,7 @@ func TestRenameForwardOffRemovesEveryElement(t *testing.T) {
 	}
 }
 
-// Turning it on with nothing stashed must not invent a hook. webtmux cannot see
+// Turning it on with nothing stashed must not invent a hook. tmuxtogo cannot see
 // the filesystem the command names, so a guess would be a command that fails on
 // every rename for the life of the server.
 func TestRenameForwardOnWithNothingSavedHooksNothing(t *testing.T) {
@@ -302,7 +302,7 @@ func TestRenameForwardStashesBeforeItRemoves(t *testing.T) {
 
 // A window's handler MOVES between the live option and the stash. Both halves
 // matter: leaving it in place would make "off" a lie, and clearing it without
-// stashing would make the window unswitchable back on, since webtmux has no way
+// stashing would make the window unswitchable back on, since tmuxtogo has no way
 // to invent a handler name.
 func TestWindowRenameForwardMovesTheHandlerBothWays(t *testing.T) {
 	h := newHookServer()
@@ -338,12 +338,12 @@ func TestWindowRenameForwardOnClearsTheGuard(t *testing.T) {
 	}
 	cleared := false
 	for _, c := range h.calls {
-		if c[0] == "set-option" && has(c, "-u") && c[len(c)-1] == "@wt_rename_last" {
+		if c[0] == "set-option" && has(c, "-u") && c[len(c)-1] == "@ttg_rename_last" {
 			cleared = true
 		}
 	}
 	if !cleared {
-		t.Errorf("@wt_rename_last was not cleared; calls = %v", h.calls)
+		t.Errorf("@ttg_rename_last was not cleared; calls = %v", h.calls)
 	}
 }
 

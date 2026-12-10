@@ -30,16 +30,16 @@ A ring of **N slots** (default 10; the size is a Settings choice):
 phone.
 
 ## Design
-- **Slots in tmux.** Ring slot k is the paste buffer `wt-clip-<k>` (two digits), so every browser and plain
-  tmux see the same ring. The write slot and the size are tmux server user options, `@wt_clip_next` and
-  `@wt_clip_size`, shared like the buffers.
-- **Pinned in tmux.** Each pinned entry is the paste buffer `wt-pin-<id>`, and their order is the option
-  `@wt_pin_order`. Separate names keep pinned entries out of the ring and out of the captures.
+- **Slots in tmux.** Ring slot k is the paste buffer `ttg-clip-<k>` (two digits), so every browser and plain
+  tmux see the same ring. The write slot and the size are tmux server user options, `@ttg_clip_next` and
+  `@ttg_clip_size`, shared like the buffers.
+- **Pinned in tmux.** Each pinned entry is the paste buffer `ttg-pin-<id>`, and their order is the option
+  `@ttg_pin_order`. Separate names keep pinned entries out of the ring and out of the captures.
 - **Server.** `TmuxBufferAction` gains `setSlot`, `clearSlot`, `clearRing`, `setNext`, `setSize`, `pin`
-  (moves a slot's buffer to a new `wt-pin-<id>` and empties the slot), `unpin`, `clearPinned` and `orderPins`. The layout push carries
+  (moves a slot's buffer to a new `ttg-pin-<id>` and empties the slot), `unpin`, `clearPinned` and `orderPins`. The layout push carries
   `{size, next, pins: [ids]}` beside the buffer list. Shrinking the size drops the highest slots.
 - **Migration.** On the first ring-aware server start, the newest N existing buffers are copied into slots,
-  newest in slot 1, and the old buffers are left alone. This is behind a one-time option, `@wt_clip_migrated`.
+  newest in slot 1, and the old buffers are left alone. This is behind a one-time option, `@ttg_clip_migrated`.
 - **Pure ring.** `copy-buffers.js` is rewritten as the ring (slots, write slot, clear, clearRing, resize) and a
   separate open-ended pinned list (pin = move out of the ring, unpin, clear, reorder), still import-free and node-tested. The old append-or-reuse rule is retired: the ring's write slot replaces it.
 - **Panel.** Two sections, **Pinned** above and **Recent** (the ring) below.
@@ -68,16 +68,16 @@ Nothing yet. Waits on suites green and stage/phone on master; then it starts in 
 (user's order, 2026-11-21). 2026-11-21.
 
 ## Dependencies
-- **Hard gate:** `git -C /workspace/webtmux-ios merge-base --is-ancestor stage/phone master`.
+- **Hard gate:** `git -C /workspace/tmuxtogo-ios merge-base --is-ancestor stage/phone master`.
 - **Overlaps `plan-view-description.md` (102):** the Clipboard panel's frame is in the scene, and the ring is
   its own inside.
 - **Must not contradict:** the standing rules (nothing user-facing mentions the page, a browser or web views).
 
 ## Worktree
-- Page: `/workspace/webtmux-clip-ring`, branch `feat/clipboard-ring`:
-  `git -C /workspace/webtmux worktree add /workspace/webtmux-clip-ring -b feat/clipboard-ring local-main`.
-- App (UI test only): `/workspace/webtmux-ios-clip-ring`, same branch name:
-  `git -C /workspace/webtmux-ios worktree add /workspace/webtmux-ios-clip-ring -b feat/clipboard-ring master`.
+- Page: `/workspace/tmuxtogo-clip-ring`, branch `feat/clipboard-ring`:
+  `git -C /workspace/tmuxtogo worktree add /workspace/tmuxtogo-clip-ring -b feat/clipboard-ring local-main`.
+- App (UI test only): `/workspace/tmuxtogo-ios-clip-ring`, same branch name:
+  `git -C /workspace/tmuxtogo-ios worktree add /workspace/tmuxtogo-ios-clip-ring -b feat/clipboard-ring master`.
 - Stop if either creation fails.
 
 ## Phases
@@ -93,7 +93,7 @@ Nothing yet. Waits on suites green and stage/phone on master; then it starts in 
 
 ### Phase 2 — Shared in tmux (sonnet; stop line: go test green; ends T+6h 45m)
 
-- [x] 2.1 (P0, work 2h, T+5h 15m) Server side: `wt-clip-<k>` and `wt-pin-<id>` buffers, the `@wt_clip_*` and `@wt_pin_order` options, the new buffer actions, the ring and pinned state in the layout push, and the one-time migration. Add Go tests.
+- [x] 2.1 (P0, work 2h, T+5h 15m) Server side: `ttg-clip-<k>` and `ttg-pin-<id>` buffers, the `@ttg_clip_*` and `@ttg_pin_order` options, the new buffer actions, the ring and pinned state in the layout push, and the one-time migration. Add Go tests.
 - [x] 2.2 (P0, work 1h 30m, T+6h 45m) `copy-buffer-store.js` wired to the ring and the pinned list: copies, pins, next, size and pin order go to the server, with a local ring and pinned list for read-only or old servers.
 
 ### Phase 3 — Panel and settings (sonnet; stop line: drivers written; ends T+10h 30m)
@@ -129,7 +129,7 @@ Nothing yet. Waits on suites green and stage/phone on master; then it starts in 
 - 2026-11-21: Pinned is a separate list outside the ring (user); the ring no longer skips slots; Q4 dropped.
 - 2026-11-21: pinning moves the entry out of the ring into the open-ended Pinned list (user); Q2 answered.
 - 2026-11-21: Q1 and Q3 confirmed (shared across devices; shrink drops the highest slots); no open questions.
-- 2026-11-22: phases 0–3 built on `feat/clipboard-ring` (page worktree `/workspace/webtmux-clip-ring`): pure ring and pinned list (`copy-buffers.js`, 50 node tests), tmux slots/pins/options/migration (`pkg/tmux/ring.go`, go tests) and the action handler (`webtty/buffers.go`, go tests), the store, the two-list panel with hold menus and drag reorder, the "Clipboard entries" setting (`sidebar.clipboardEntries`, plus an "Entries kept" field in the panel). Decision: a slot cleared elsewhere empties here even when focused (the clipboard still holds its text) — the old keep-the-focused-entry exception is dropped.
+- 2026-11-22: phases 0–3 built on `feat/clipboard-ring` (page worktree `/workspace/tmuxtogo-clip-ring`): pure ring and pinned list (`copy-buffers.js`, 50 node tests), tmux slots/pins/options/migration (`pkg/tmux/ring.go`, go tests) and the action handler (`webtty/buffers.go`, go tests), the store, the two-list panel with hold menus and drag reorder, the "Clipboard entries" setting (`sidebar.clipboardEntries`, plus an "Entries kept" field in the panel). Decision: a slot cleared elsewhere empties here even when focused (the clipboard still holds its text) — the old keep-the-focused-entry exception is dropped.
 - 2026-11-22: 4.1 `verify-clipboard-ring.js` (Chromium and WebKit, mouse and touch, two browsers): 182 checks pass. Without the change (local-main) it fails: 24 FAIL lines, then a crash. Existing drivers that assumed append-or-reuse or non-ring buffers were updated (copybuffers, shared-clips, item-menu, tap-arm, touch-actions, recents-close, host-settings, osc52).
 - 2026-11-22: the host is loaded by other lanes (load 7, five playwright containers): `verify-host-settings` and `verify-item-menu` time out at `page.goto` here, and `verify-host-settings` does so on plain `local-main` too, so that is the load, not the change.
 - 2026-11-22: 4.2 full run `clipring-full3` (all 128 `verify-*.js`, run under the shared lock): every driver passed except `verify-host-settings` (crash in terminalClosedPart, a page.evaluate error), `verify-touch-actions` (pinned-tile checks, same as before) and `verify-transfer-ui` (5 of 15), plus GO FAIL, which is a DNS timeout fetching modules inside the golang container (the go tests passed in earlier runs). `verify-help-overlay` and `verify-first-paint`, `verify-chrome-themes`, `verify-full-panels`, `verify-item-menu`, `verify-osc52`, `verify-copybuffers` failed in unlocked, loaded runs and passed (or were fixed: help spots, osc52, copybuffers) in the locked one. Re-runs queued under the lock: `clipring-re1` (mine: host-settings, touch-actions, transfer-ui, help-overlay) and `clipring-re2` (plain local-main: touch-actions, transfer-ui, to tell what predates the change). Not landed.

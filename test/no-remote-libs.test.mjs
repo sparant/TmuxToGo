@@ -78,5 +78,5 @@ test('the xterm stylesheet constants in the shadow-DOM components resolve to the
     assert.ok(existsSync(join(root, 'resources/js/components', '../../vendor/xterm.css')), c);
   }
   const html = readFileSync(join(root, 'resources/index.html'), 'utf8');
-  assert.match(html, /id="wt-xterm-css"[^>]*\n?[^>]*href="\.\/vendor\/xterm\.css"/);
+  assert.match(html, /id="ttg-xterm-css"[^>]*\n?[^>]*href="\.\/vendor\/xterm\.css"/);
 });

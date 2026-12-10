@@ -50,7 +50,7 @@ type TraceLevel struct {
 }
 
 // TraceResult is the answer: the application, how it was reached ("rule": a pattern;
-// "builtin": webtmux's own recognition of a program; "default": the program's name
+// "builtin": tmuxtogo's own recognition of a program; "default": the program's name
 // when nothing else applied; "title": a pane-title rule, item 279) and at which level.
 type TraceResult struct {
 	Key   string   `json:"key"`

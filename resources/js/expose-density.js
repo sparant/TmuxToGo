@@ -4,7 +4,7 @@
 // the open key doubled as a resize key and you had to press it twice to get the
 // bigger grid. They are separate now: the chord and the trackpad only open and
 // close Exposé, and the grid size is a toggle in Exposé's own header that is
-// remembered (shared @wt_state, `expose.grid`).
+// remembered (shared @ttg_state, `expose.grid`).
 //
 // The value is the N of the N×N block. Dependency-free and pure so it unit-tests
 // without a browser — see test/expose-density.test.mjs.

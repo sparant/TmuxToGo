@@ -21,7 +21,7 @@ import {
   tileSide, tileTip,
 } from '../resources/js/preview-slots.js';
 
-// A preview-set entry, shaped like WebtmuxPip._wins.
+// A preview-set entry, shaped like TmuxToGoPip._wins.
 const w = (windowId, slot = BAR) => ({ windowId, session: 'dev', slot });
 const slots = (wins) => Object.fromEntries(wins.map((x) => [x.windowId, x.slot]));
 
@@ -253,7 +253,7 @@ test('barWins is the bar in draw order, and only the bar', () => {
 });
 
 test('a preview drag is recognised only by its own private type', () => {
-  assert.equal(PREVIEW_DRAG_TYPE, 'application/x-webtmux-preview');
+  assert.equal(PREVIEW_DRAG_TYPE, 'application/x-tmuxtogo-preview');
   assert.equal(previewDragPayload('@7'), '@7');
   assert.equal(parsePreviewDrag(previewDragPayload('@7')), '@7');
   assert.equal(parsePreviewDrag(''), null);
@@ -261,7 +261,7 @@ test('a preview drag is recognised only by its own private type', () => {
   assert.equal(carriesPreviewDrag({ types: [PREVIEW_DRAG_TYPE] }), true);
   // A recents tab dropped on the bar is a different gesture, and a dragged link is
   // nobody's — neither may light the bar up as a target.
-  assert.equal(carriesPreviewDrag({ types: ['application/x-webtmux-recent'] }), false);
+  assert.equal(carriesPreviewDrag({ types: ['application/x-tmuxtogo-recent'] }), false);
   assert.equal(carriesPreviewDrag({ types: ['text/plain'] }), false);
   assert.equal(carriesPreviewDrag(null), false);
   assert.equal(carriesPreviewDrag({}), false);

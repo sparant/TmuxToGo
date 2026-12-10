@@ -115,7 +115,7 @@ func TestLadderAliveChecksRebuildNothing(t *testing.T) {
 	}
 }
 
-// Rung 3 dead (webtmux answers 502): rebuilt alone, by a new attempt.
+// Rung 3 dead (tmuxtogo answers 502): rebuilt alone, by a new attempt.
 func TestLadderRebuildsFromTheRemoteRung(t *testing.T) {
 	r := newLadderRig(t)
 	r.f.down.Store(true)

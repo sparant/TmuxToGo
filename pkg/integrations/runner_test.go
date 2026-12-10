@@ -14,7 +14,7 @@ import (
 	"testing/fstest"
 	"time"
 
-	"webtmux/pkg/launch"
+	"tmuxtogo/pkg/launch"
 )
 
 // ---- transports -----------------------------------------------------------
@@ -41,7 +41,7 @@ func newShell(t *testing.T) *shellTransport {
 func (s *shellTransport) cmd(ctx context.Context, remote string) *exec.Cmd {
 	c := exec.CommandContext(ctx, "sh", "-c", remote)
 	c.Env = append(os.Environ(), "HOME="+s.home, "PATH="+s.path)
-	c.Env = append(c.Env, "WT_STOPLIGHT_SUPPRESS=")
+	c.Env = append(c.Env, "TTG_STOPLIGHT_SUPPRESS=")
 	return c
 }
 func (s *shellTransport) Run(ctx context.Context, remote string) (string, string, error) {
@@ -203,7 +203,7 @@ func TestEveryEmbeddedManifestLoads(t *testing.T) {
 func TestCheckCommandsAndPayload(t *testing.T) {
 	fsys := toy(map[string]string{"toy/manifest": toyManifest + "requires: jq\n", "toy/detect.sh": "echo missing", "toy/apply.sh": "true", "toy/remove.sh": "true", "toy/files/a.txt": "A", "toy/files/sub/b.sh": "B"})
 	ft := &fakeTransport{answer: func(remote string) (string, string, error) {
-		if strings.Contains(remote, "WT_INT_DIR") {
+		if strings.Contains(remote, "TTG_INT_DIR") {
 			return "missing\ninstalled: 0.9\nsome detail\n", "", nil
 		}
 		return "", "", nil
@@ -236,11 +236,11 @@ func TestCheckCommandsAndPayload(t *testing.T) {
 	}
 	var detect string
 	for _, r := range ft.runs {
-		if strings.Contains(r, "WT_INT_REQUIRES") {
+		if strings.Contains(r, "TTG_INT_REQUIRES") {
 			detect = r
 		}
 	}
-	for _, want := range []string{"WT_INT_VERSION", "WT_INT_DRYRUN=0", "WT_INT_BACKUP", "'jq'", "echo missing", "stage"} {
+	for _, want := range []string{"TTG_INT_VERSION", "TTG_INT_DRYRUN=0", "TTG_INT_BACKUP", "'jq'", "echo missing", "stage"} {
 		if !strings.Contains(detect, want) {
 			t.Errorf("detect command lacks %q:\n%s", want, detect)
 		}
@@ -291,20 +291,20 @@ func TestToyEndToEnd(t *testing.T) {
 	sh := newShell(t)
 	s := Default
 	ctx := context.Background()
-	ex := ".webtmux-example"
+	ex := ".tmuxtogo-example"
 
 	r := s.Check(ctx, sh, "example")[0]
 	if r.Err != nil || r.State != Missing {
 		t.Fatalf("fresh: %+v", r)
 	}
-	if _, err := os.Stat(sh.file(".local/state/webtmux/stage/example")); err == nil {
+	if _, err := os.Stat(sh.file(".local/state/tmuxtogo/stage/example")); err == nil {
 		t.Fatal("the staged payload must not linger after Check")
 	}
 	diff, err := s.Changes(ctx, sh, "example")
-	if err != nil || !strings.Contains(diff, "hello from the webtmux example") || !strings.Contains(diff, "+++") {
+	if err != nil || !strings.Contains(diff, "hello from the tmuxtogo example") || !strings.Contains(diff, "+++") {
 		t.Fatalf("changes: %q %v", diff, err)
 	}
-	if sh.read(t, ex) != "" || sh.read(t, ".local/share/webtmux/integrations/example/VERSION") != "" {
+	if sh.read(t, ex) != "" || sh.read(t, ".local/share/tmuxtogo/integrations/example/VERSION") != "" {
 		t.Fatal("Changes must not change the machine")
 	}
 
@@ -312,7 +312,7 @@ func TestToyEndToEnd(t *testing.T) {
 	if err != nil || r.State != Current {
 		t.Fatalf("apply: %+v %v", r, err)
 	}
-	if !strings.Contains(sh.read(t, ex), "hello from") || sh.read(t, ".local/share/webtmux/integrations/example/VERSION") != "1\n" {
+	if !strings.Contains(sh.read(t, ex), "hello from") || sh.read(t, ".local/share/tmuxtogo/integrations/example/VERSION") != "1\n" {
 		t.Fatal("apply did not install")
 	}
 	st, err := s.State(ctx, sh)
@@ -334,23 +334,23 @@ func TestToyEndToEnd(t *testing.T) {
 	if r, err = s.Apply(ctx, sh, "example", "phone"); err != nil || r.State != Current {
 		t.Fatalf("re-apply: %+v %v", r, err)
 	}
-	bk, _ := filepath.Glob(sh.file(".local/state/webtmux/backups/example/*/webtmux-example"))
+	bk, _ := filepath.Glob(sh.file(".local/state/tmuxtogo/backups/example/*/tmuxtogo-example"))
 	if len(bk) != 1 {
 		t.Fatalf("the edited file should be backed up once, got %v", bk)
 	}
 
 	// an older payload on the machine is outdated; newer is left alone
-	os.WriteFile(sh.file(".local/share/webtmux/integrations/example/VERSION"), []byte("0.5\n"), 0o644)
+	os.WriteFile(sh.file(".local/share/tmuxtogo/integrations/example/VERSION"), []byte("0.5\n"), 0o644)
 	os.WriteFile(sh.file(ex), []byte("old\n"), 0o644)
 	if r := s.Check(ctx, sh, "example")[0]; r.State != Outdated {
 		t.Fatalf("old payload: %+v", r)
 	}
-	os.WriteFile(sh.file(".local/share/webtmux/integrations/example/VERSION"), []byte("7\n"), 0o644)
+	os.WriteFile(sh.file(".local/share/tmuxtogo/integrations/example/VERSION"), []byte("7\n"), 0o644)
 	r, err = s.Apply(ctx, sh, "example", "desktop")
 	if err != nil || r.State != Newer || r.Skipped == "" {
 		t.Fatalf("newer: %+v %v", r, err)
 	}
-	if sh.read(t, ex) != "old\n" || sh.read(t, ".local/share/webtmux/integrations/example/VERSION") != "7\n" {
+	if sh.read(t, ex) != "old\n" || sh.read(t, ".local/share/tmuxtogo/integrations/example/VERSION") != "7\n" {
 		t.Fatal("a newer machine must be left untouched")
 	}
 	if _, err := s.Changes(ctx, sh, "example"); !errors.Is(err, ErrNewer) {
@@ -368,7 +368,7 @@ func TestToyEndToEnd(t *testing.T) {
 	if _, err := os.Stat(sh.file(ex)); err == nil {
 		t.Fatal("remove left the file")
 	}
-	if _, err := os.Stat(sh.file(".local/share/webtmux/integrations/example")); err == nil {
+	if _, err := os.Stat(sh.file(".local/share/tmuxtogo/integrations/example")); err == nil {
 		t.Fatal("remove left the payload")
 	}
 	if st, _ := s.State(ctx, sh); len(st.Applied) != 0 {
@@ -402,7 +402,7 @@ func TestDecline(t *testing.T) {
 	if st, _ := Default.State(ctx, sh); st.IsDeclined("bash") {
 		t.Fatal("still declined")
 	}
-	os.WriteFile(sh.file(".local/state/webtmux/integrations.json"), []byte("{nope"), 0o644)
+	os.WriteFile(sh.file(".local/state/tmuxtogo/integrations.json"), []byte("{nope"), 0o644)
 	if _, err := Default.State(ctx, sh); err == nil {
 		t.Fatal("a garbled state file is an error")
 	}
@@ -512,11 +512,11 @@ func TestBashThroughRunner(t *testing.T) {
 		t.Fatalf("apply: %+v %v", r, err)
 	}
 	for _, f := range []string{".bashrc", ".bash_profile"} {
-		if !strings.Contains(sh.read(t, f), "# >>> webtmux stoplights >>>") {
+		if !strings.Contains(sh.read(t, f), "# >>> tmuxtogo stoplights >>>") {
 			t.Errorf("%s has no block", f)
 		}
 	}
-	if _, err := os.Stat(sh.file(".local/share/webtmux/integrations/bash/hooks.sh")); err != nil {
+	if _, err := os.Stat(sh.file(".local/share/tmuxtogo/integrations/bash/hooks.sh")); err != nil {
 		t.Fatal("payload not installed")
 	}
 	d1 := sh.read(t, ".bashrc")
@@ -563,7 +563,7 @@ func TestClaudeThroughRunner(t *testing.T) {
 		t.Fatalf("%+v %v", r, err)
 	}
 	got := sh.read(t, ".claude/settings.json")
-	if !strings.Contains(got, `"mine"`) || !strings.Contains(got, `"zed": 1`) || !strings.Contains(got, "@wt_working") {
+	if !strings.Contains(got, `"mine"`) || !strings.Contains(got, `"zed": 1`) || !strings.Contains(got, "@ttg_working") {
 		t.Fatal(got)
 	}
 	if v, err := Verify(ctx, sh, "claude"); err != nil || !v.OK {

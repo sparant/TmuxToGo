@@ -474,7 +474,7 @@ func TestResizeStillRebuildsWhenTheCaptureFails(t *testing.T) {
 // still becomes what it is meant to be. A pane that dies on a bad replay is worse
 // than one with no history.
 func TestLaunchCommandAlwaysEndsInTheRealCommand(t *testing.T) {
-	cmd := launchCommand("wt-replay-3", "'/bin/zsh' -l", true)
+	cmd := launchCommand("ttg-replay-3", "'/bin/zsh' -l", true)
 	if !strings.HasSuffix(cmd, "exec '/bin/zsh' -l") {
 		t.Errorf("launch command does not end by becoming the shell: %q", cmd)
 	}
@@ -496,7 +496,7 @@ func TestLaunchCommandAlwaysEndsInTheRealCommand(t *testing.T) {
 // pane's command has the replay preamble in front of it. Reading it back has to
 // cut that off — otherwise each rebuild nests one more copy inside the last.
 func TestReplayPrefixIsStrippedBackOff(t *testing.T) {
-	cmd := launchCommand("wt-replay-3", "htop -d 5", false)
+	cmd := launchCommand("ttg-replay-3", "htop -d 5", false)
 	if got := stripReplayPrefix(cmd); got != "htop -d 5" {
 		t.Errorf("stripReplayPrefix(%q) = %q", cmd, got)
 	}
@@ -505,10 +505,10 @@ func TestReplayPrefixIsStrippedBackOff(t *testing.T) {
 	if got := stripReplayPrefix("htop -d 5"); got != "htop -d 5" {
 		t.Errorf("a command with no preamble was altered: %q", got)
 	}
-	// A pane webtmux rebuilt as a plain SHELL reports no command at all: it is a
+	// A pane tmuxtogo rebuilt as a plain SHELL reports no command at all: it is a
 	// shell, not a pane someone asked to run /bin/bash in. Otherwise the busy check
 	// would call every rebuilt shell "work" and refuse to touch it again.
-	shell := launchCommand("wt-replay-3", "'/bin/bash' -l", true)
+	shell := launchCommand("ttg-replay-3", "'/bin/bash' -l", true)
 	if got := stripReplayPrefix(shell); got != "" {
 		t.Errorf("a rebuilt shell reported a launch command of %q", got)
 	}
@@ -534,7 +534,7 @@ func TestReplayBufferNameIsPerPane(t *testing.T) {
 	if a, b := replayBufferName("%0"), replayBufferName("%12"); a == b {
 		t.Errorf("two panes share the replay buffer %q — one would overwrite the other", a)
 	}
-	if got := replayBufferName("%12"); got != "wt-replay-12" {
+	if got := replayBufferName("%12"); got != "ttg-replay-12" {
 		t.Errorf("replayBufferName(%%12) = %q", got)
 	}
 }
@@ -747,7 +747,7 @@ func TestRelaunchableSkipsWhatTmuxNeverLaunched(t *testing.T) {
 		// Launched by tmux, and still running: the case this exists for.
 		{PaneID: "%1", Command: "htop", Limit: 2000, StartCommand: "htop"},
 		// An ordinary shell pane: tmux was given no command, so there is nothing to
-		// put back. (A pane webtmux rebuilt as a shell reports the same nothing —
+		// put back. (A pane tmuxtogo rebuilt as a shell reports the same nothing —
 		// see TestReplayPrefixIsStrippedBackOff.)
 		{PaneID: "%2", Command: "bash", Limit: 2000, StartCommand: ""},
 		// Already the right size: not touched at all.

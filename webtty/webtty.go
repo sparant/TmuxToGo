@@ -370,7 +370,7 @@ func (wt *WebTTY) logBlocked(msgType byte) {
 		return
 	}
 	wt.blockedLogged[msgType] = true
-	log.Printf("read-only server: refusing %q messages from this client (start webtmux with -w to permit writes)", msgType)
+	log.Printf("read-only server: refusing %q messages from this client (start tmuxtogo with -w to permit writes)", msgType)
 }
 
 type argResizeTerminal struct {

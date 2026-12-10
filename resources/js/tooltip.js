@@ -25,9 +25,9 @@ pointerOrigin.onTouch(() => { for (const t of [...live]) t.leave(); });
 export const TIP_DELAY = 600;
 
 // Drop into a component's `static styles` alongside its own rules, and put a
-// <div class="wt-tip"></div> in its render() — the controller finds it there.
+// <div class="ttg-tip"></div> in its render() — the controller finds it there.
 export const TIP_CSS = css`
-  .wt-tip {
+  .ttg-tip {
     position: fixed;
     /* Above every piece of chrome in whatever shadow root this is dropped into —
        Exposé's backdrop alone sits at 200, and a hint that renders UNDER the thing
@@ -39,12 +39,12 @@ export const TIP_CSS = css`
     max-width: min(440px, calc(100vw - 16px));
     padding: 6px 10px;
     border-radius: 5px;
-    background: var(--wt-c-0b1020, #0b1020);
-    border: 1px solid var(--wt-c-4a9eff, #4a9eff);
-    color: var(--wt-c-e8eefc, #e8eefc);
+    background: var(--ttg-c-0b1020, #0b1020);
+    border: 1px solid var(--ttg-c-4a9eff, #4a9eff);
+    color: var(--ttg-c-e8eefc, #e8eefc);
     font-size: 12px;
     line-height: 1.45;
-    font-family: var(--wt-ui-font);
+    font-family: var(--ttg-ui-font);
     white-space: pre-line;
     overflow-wrap: anywhere;
     pointer-events: none;
@@ -52,21 +52,21 @@ export const TIP_CSS = css`
     opacity: 0;
     visibility: hidden;
   }
-  .wt-tip.show {
+  .ttg-tip.show {
     opacity: 1;
     visibility: visible;
   }
 `;
 
 export class Tip {
-  // `host` is the LitElement whose renderRoot holds the .wt-tip element.
+  // `host` is the LitElement whose renderRoot holds the .ttg-tip element.
   constructor(host) {
     this.host = host;
     this._timer = null;
   }
 
   _el() {
-    return this.host?.renderRoot?.querySelector('.wt-tip');
+    return this.host?.renderRoot?.querySelector('.ttg-tip');
   }
 
   // Schedule the hint to appear at `ev.currentTarget` after the delay — OR, if a

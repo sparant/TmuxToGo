@@ -2,11 +2,11 @@ package launch
 
 // The connection priority order, in one place so it can be read as a list.
 //
-//  1. A webtmux is already running on the target — connect to it. Exactly one:
+//  1. A tmuxtogo is already running on the target — connect to it. Exactly one:
 //     take it, no questions.
 //  2. Several are running — ASK which, rather than guessing. Guessing wrong does
 //     not produce an error, it produces someone else's terminal.
-//  3. None running — look for an existing tmux session and attach webtmux to
+//  3. None running — look for an existing tmux session and attach tmuxtogo to
 //     that. No sessions at all: create one.
 //  4. Only now does a binary matter. Reuse one already on the target if its
 //     version matches; otherwise obtain one — configured directory, then beside
@@ -14,7 +14,7 @@ package launch
 //
 // Steps 1-3 are about what to CONNECT to; step 4 is about what to run. Keeping
 // them in that order is what makes the common case (a box already running
-// webtmux) cost one probe and one tunnel, with no binary resolution at all.
+// tmuxtogo) cost one probe and one tunnel, with no binary resolution at all.
 
 import (
 	"fmt"
@@ -47,7 +47,7 @@ type instancePick struct {
 	out io.Writer
 }
 
-// rememberedInstance is a choice among several webtmux instances: the port
+// rememberedInstance is a choice among several tmuxtogo instances: the port
 // picked, and the set of ports it was picked from. A later connect that finds
 // the same set takes the same port without asking; a changed set asks again.
 type rememberedInstance struct {
@@ -56,7 +56,7 @@ type rememberedInstance struct {
 }
 
 // portGroup is one INSTANCE as a person sees it: one port. Several processes
-// can carry the same port number — webtmux processes in other containers (a
+// can carry the same port number — tmuxtogo processes in other containers (a
 // test harness, another tool's sandbox) each bind it in their own network
 // namespace — but the tunnel reaches exactly one listener on the target's
 // 127.0.0.1:<port>, so they are one choice, never several.
@@ -106,7 +106,7 @@ func (g portGroup) resolve(pick instancePick) (in instance, why string) {
 	for n, m := range g.Members {
 		pids[n] = strconv.Itoa(m.PID)
 	}
-	head := fmt.Sprintf("port %d: %d webtmux processes (pids %s)", g.Port, len(g.Members), strings.Join(pids, ", "))
+	head := fmt.Sprintf("port %d: %d tmuxtogo processes (pids %s)", g.Port, len(g.Members), strings.Join(pids, ", "))
 	if pick.selfNetNS != "" {
 		var host []instance
 		for _, m := range g.Members {
@@ -149,7 +149,7 @@ func chooseInstance(insts []instance, wantPort int, c Chooser, adv advisor, pick
 				return take(g), nil
 			}
 		}
-		return nil, fmt.Errorf("no running webtmux on port %d (found: %s)", wantPort, describeInstances(insts))
+		return nil, fmt.Errorf("no running tmuxtogo on port %d (found: %s)", wantPort, describeInstances(insts))
 	}
 	if len(groups) == 1 {
 		return take(groups[0]), nil
@@ -159,7 +159,7 @@ func chooseInstance(insts []instance, wantPort int, c Chooser, adv advisor, pick
 		for _, g := range groups {
 			if g.Port == r.Port {
 				if pick.out != nil {
-					fmt.Fprintf(pick.out, "%d webtmux instances (ports %s), as last time: using port %d\n", len(groups), set, r.Port)
+					fmt.Fprintf(pick.out, "%d tmuxtogo instances (ports %s), as last time: using port %d\n", len(groups), set, r.Port)
 				}
 				return take(g), nil
 			}
@@ -186,7 +186,7 @@ func chooseInstance(insts []instance, wantPort int, c Chooser, adv advisor, pick
 		}
 		labels[i] = l + ")"
 	}
-	idx, err := c.Choose(fmt.Sprintf("%d webtmux instances are running on this machine", len(groups)),
+	idx, err := c.Choose(fmt.Sprintf("%d tmuxtogo instances are running on this machine", len(groups)),
 		labels, adv.say(AdviceChooseInstance, ""))
 	if err != nil {
 		return nil, err
@@ -203,7 +203,7 @@ func chooseInstance(insts []instance, wantPort int, c Chooser, adv advisor, pick
 // With several sessions and no --session it makes the choice `tmux attach`
 // makes with no target — prefer a session nobody is attached to, then the most
 // recently active — rather than asking. That is the answer a tmux user already
-// expects from "attach", and a wrong pick costs nothing: webtmux's sidebar
+// expects from "attach", and a wrong pick costs nothing: tmuxtogo's sidebar
 // lists and switches every session, and --session decides it up front. (It
 // used to prompt, which interrupted every launch on a box with several
 // sessions to ask a question tmux answers on its own.)
@@ -245,15 +245,15 @@ func sessionBetter(p *probe, a, b string) bool {
 	return p.SessionActivity[a] > p.SessionActivity[b]
 }
 
-// webtmuxVersionMatches decides whether a webtmux already on the target is the
+// tmuxToGoVersionMatches decides whether a tmuxtogo already on the target is the
 // one this launcher would install.
 //
-// `webtmux --version` prints something like "webtmux version v0.1.0", so compare
+// `tmuxtogo --version` prints something like "tmuxtogo version v0.1.0", so compare
 // the version token rather than the whole line. Two deliberate non-matches:
 // "latest" is unpinned and could be anything, and a "dev" build carries no
 // identity at all — in both cases the honest answer is "I cannot tell", and the
 // safe action is to install the one we do know.
-func webtmuxVersionMatches(reported, want string) bool {
+func tmuxToGoVersionMatches(reported, want string) bool {
 	if reported == "" || want == "" || want == "latest" {
 		return false
 	}
@@ -282,8 +282,8 @@ func versionToken(line string) string {
 	return ""
 }
 
-// adoptable drops instances started by another webtmux-launch (--launcher-auth).
-// Such a webtmux is disposable: it dies with the launcher that started it, and
+// adoptable drops instances started by another tmuxtogo-launch (--launcher-auth).
+// Such a tmuxtogo is disposable: it dies with the launcher that started it, and
 // only that launcher's saved key can sign a browser in to it, so riding it
 // would break the moment that launcher exits. This launcher starts its own.
 // verbose says so on w.
@@ -292,7 +292,7 @@ func adoptable(insts []instance, verbose bool, w io.Writer) []instance {
 	for _, in := range insts {
 		if in.LauncherAuth {
 			if verbose {
-				fmt.Fprintf(w, "not adopting pid %d: it belongs to another webtmux-launch and stops with it\n", in.PID)
+				fmt.Fprintf(w, "not adopting pid %d: it belongs to another tmuxtogo-launch and stops with it\n", in.PID)
 			}
 			continue
 		}

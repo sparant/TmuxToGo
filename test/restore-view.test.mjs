@@ -20,7 +20,7 @@ import { resolveRestoreView, planRestoreLanding, planReconnectLanding, reconnect
 // asymmetry with `placements` IS the situation being tested.
 const BASE = {
   session: 'services',
-  windows: ['@1', '@2'],                       // services: webtmux, logs
+  windows: ['@1', '@2'],                       // services: tmuxtogo, logs
   placements: [
     { id: '@1', session: 'services' },
     { id: '@2', session: 'services' },

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"webtmux/pkg/tmux"
-	"webtmux/pkg/tmuxtext"
+	"tmuxtogo/pkg/tmux"
+	"tmuxtogo/pkg/tmuxtext"
 )
 
 // A state past the 16 KiB a tmux command holds is stored, from both page protocols,

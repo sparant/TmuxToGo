@@ -1,6 +1,6 @@
 // Unit tests for the docked preview bar's drag-resizable THICKNESS: clamping, the
 // per-axis memory, and — the point of the feature's storage shape — that the size is
-// kept per webtmux INSTANCE inside the one shared @wt_state blob, so two webtmux
+// kept per tmuxtogo INSTANCE inside the one shared @ttg_state blob, so two tmuxtogo
 // servers fronting the same tmux server never overwrite each other's bar.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

@@ -55,8 +55,8 @@ const BOOK = {
 };
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
-  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
-  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
+  if (profile) window.__tmuxToGoHostInit = { v: 1, profile };
 };
 
 // Each surface: where its tiles live, the tile and label selectors, and the preview
@@ -278,7 +278,7 @@ async function bookPart(browser, errors) {
     await sleep(700);
   }
   for (const [label, panel] of [['pinned', 'preview'], ['lastUsed', 'lastUsed'], ['expose', 'expose']]) {
-    const ok = await page.evaluate((p) => window.webtmuxHost?.command('showPanel', p), panel);
+    const ok = await page.evaluate((p) => window.tmuxToGoHost?.command('showPanel', p), panel);
     check(`${label}: showPanel('${panel}')`, ok === true);
     await sleep(1500);
     await surface(page, ctx, label);

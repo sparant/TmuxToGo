@@ -1,7 +1,7 @@
 // What the save dropdown says about WHERE a save will land.
 //
-// "Save on the machine tmux runs on" quietly assumes webtmux and tmux share a
-// filesystem. They often don't: webtmux commonly runs in a container whose only
+// "Save on the machine tmux runs on" quietly assumes tmuxtogo and tmux share a
+// filesystem. They often don't: tmuxtogo commonly runs in a container whose only
 // window onto the host is the tmux control socket, so tmux reports a pane
 // directory like /home/you/Projects that the process doing the write cannot
 // see. The old hint stated the rule ("relative paths save in the focused pane's
@@ -17,7 +17,7 @@
 
 // Shown before the server has answered (and if it never does). Deliberately the
 // pre-existing wording: it describes the intended rule, which is what holds
-// whenever webtmux and tmux do share a filesystem.
+// whenever tmuxtogo and tmux do share a filesystem.
 export const DEFAULT_SAVE_HINT =
   "Relative paths save in the focused pane's current directory; ~ and absolute paths are honored as-is.";
 
@@ -32,15 +32,15 @@ export function saveHint(info) {
     return { level: 'warn', text: `⚠ ${info.chosenError}` };
   }
   // Nothing shared to write into (a container mounting only the tmux socket —
-  // the default deployment here). webtmux can't tell a bind mount from its own
+  // the default deployment here). tmuxtogo can't tell a bind mount from its own
   // filesystem, but the person who started the container can, so ASK rather than
   // either guessing or shutting the feature off.
   if (info && info.blocked) {
     return {
       level: 'warn',
-      text: 'webtmux runs in a container and does not know a directory it shares with the machine '
+      text: 'tmuxtogo runs in a container and does not know a directory it shares with the machine '
         + 'tmux runs on, so a file saved now could vanish with the container. Name one above — a path '
-        + 'as webtmux sees it (e.g. /data), mounted from outside — and it will be remembered. '
+        + 'as tmuxtogo sees it (e.g. /data), mounted from outside — and it will be remembered. '
         + 'Downloading to your browser needs no directory at all.',
     };
   }
@@ -64,8 +64,8 @@ export function saveHint(info) {
     // are in and the one the file will actually appear in — without both, the
     // message reads as a refusal rather than an explanation.
     const why = info.container
-      ? 'webtmux runs in a container and cannot see that filesystem'
-      : 'that directory does not exist on the machine webtmux runs on';
+      ? 'tmuxtogo runs in a container and cannot see that filesystem'
+      : 'that directory does not exist on the machine tmuxtogo runs on';
     const pane = info.paneDir || "the pane's directory";
     return {
       level: 'warn',
@@ -76,7 +76,7 @@ export function saveHint(info) {
   if (!info.writable) {
     return {
       level: 'warn',
-      text: `⚠ webtmux cannot write to ${where}. Try another directory, or download to your browser instead.`,
+      text: `⚠ tmuxtogo cannot write to ${where}. Try another directory, or download to your browser instead.`,
     };
   }
 
@@ -85,7 +85,7 @@ export function saveHint(info) {
     // reports. Say so, or the success banner's directory looks like a typo.
     return {
       level: 'info',
-      text: `Relative paths save in ${where} (webtmux reaches ${info.paneDir} there). ${tail}`,
+      text: `Relative paths save in ${where} (tmuxtogo reaches ${info.paneDir} there). ${tail}`,
     };
   }
 
@@ -98,7 +98,7 @@ export function saveHint(info) {
 export function saveOkText(path, info) {
   const p = path || '';
   if (info && info.baseDir && !info.paneVisible && p.startsWith(info.baseDir)) {
-    return `Saved: ${p}\n(not ${info.paneDir || "the pane's directory"} — webtmux cannot see it)`;
+    return `Saved: ${p}\n(not ${info.paneDir || "the pane's directory"} — tmuxtogo cannot see it)`;
   }
   return `Saved: ${p}`;
 }

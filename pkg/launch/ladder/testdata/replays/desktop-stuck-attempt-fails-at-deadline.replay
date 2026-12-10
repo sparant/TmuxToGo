@@ -1,5 +1,5 @@
 name: desktop-stuck-attempt-fails-at-deadline
-source: webtmux pkg/launch/supervise_test.go TestNetworkChangeRestartsAnAttemptStuckComingUp (desktop supervisor before the ladder)
+source: tmuxtogo pkg/launch/supervise_test.go TestNetworkChangeRestartsAnAttemptStuckComingUp (desktop supervisor before the ladder)
 break: no-deadline
 why: an attempt dialled as the laptop woke hung in its setup until the ssh keep-alives gave up (46 s and 64 s gaps in the 2026-11-17 log)
 rungs: listener ssh remote

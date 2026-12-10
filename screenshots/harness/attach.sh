@@ -1,17 +1,17 @@
 #!/bin/bash
-# The command webtmux spawns per connection — the harness's stand-in for
-# scripts/webtmux-docker/attach-web.sh, and it has to attach the way that does:
+# The command tmuxtogo spawns per connection — the harness's stand-in for
+# scripts/tmuxtogo-docker/attach-web.sh, and it has to attach the way that does:
 # the primary region on the shared base session, every added split region on its OWN
-# grouped session (named by the server in HTTP_WEBTMUX_SESSION). Attaching a split to
+# grouped session (named by the server in HTTP_TMUXTOGO_SESSION). Attaching a split to
 # the base as well made it a second client of the primary's session, so the two
 # mirrored each other whenever both were on it — a split view the product never has.
 export LANG=C.UTF-8
 SOCK=/tmp/wt.sock
-BASE="${WEBTMUX_SESSION:-dev}"
-NAME="${HTTP_WEBTMUX_SESSION:-}"
+BASE="${TMUXTOGO_SESSION:-dev}"
+NAME="${HTTP_TMUXTOGO_SESSION:-}"
 if [ -n "$NAME" ] && [ "$NAME" != "$BASE" ]; then
-  # The window a new split starts on (HTTP_WEBTMUX_WINDOW: a window id, or "new"),
-  # through the session it was picked in (HTTP_WEBTMUX_WINDOW_SESSION, which the
+  # The window a new split starts on (HTTP_TMUXTOGO_WINDOW: a window id, or "new"),
+  # through the session it was picked in (HTTP_TMUXTOGO_WINDOW_SESSION, which the
   # group then shares). A window or session that is gone falls back to the
   # group's current window.
   #
@@ -24,8 +24,8 @@ if [ -n "$NAME" ] && [ "$NAME" != "$BASE" ]; then
   # grouped session outlives its connection. So destroy-unattached is armed by
   # name once the client is attached (armed before, the new session would be
   # reaped at once); set-option takes no "=name" form.
-  WIN="${HTTP_WEBTMUX_WINDOW:-}"
-  GROUP="${HTTP_WEBTMUX_WINDOW_SESSION:-}"
+  WIN="${HTTP_TMUXTOGO_WINDOW:-}"
+  GROUP="${HTTP_TMUXTOGO_WINDOW_SESSION:-}"
   if [ -z "$GROUP" ] || ! tmux -S "$SOCK" has-session -t "=$GROUP" 2>/dev/null; then GROUP="$BASE"; fi
   # (display-message exits 0 for a window that is not there: compare the id.)
   case "$WIN" in

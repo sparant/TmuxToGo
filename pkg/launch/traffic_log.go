@@ -102,7 +102,7 @@ var wsInput = map[byte]reqReason{
 	'h': "ws:copy-tap",
 }
 
-// wsOutput is webtmux's WebSocket messages, by type byte (the server ->
+// wsOutput is tmuxtogo's WebSocket messages, by type byte (the server ->
 // client constants in webtty/message_types.go), as pushes.
 var wsOutput = map[byte]reqReason{
 	'0': "push:unknown-output",
@@ -247,7 +247,7 @@ func parseRequestHead(head []byte) (r reqReason, body int64, ws, ok bool) {
 	return httpReason(f[1], ws), body, ws, true
 }
 
-// downParser follows webtmux's side of one connection. Plain HTTP answers
+// downParser follows tmuxtogo's side of one connection. Plain HTTP answers
 // are not parsed: they belong to the request they answer. Once the
 // connection has asked for a WebSocket, it skips the 101's head and then
 // follows frames, so a push can be named.
@@ -276,7 +276,7 @@ func (d *downParser) feed(p []byte, ws bool) []reqReason {
 }
 
 // wsFrames follows WebSocket frames (RFC 6455), reading only the first
-// payload byte of each message: webtmux's message type.
+// payload byte of each message: tmuxtogo's message type.
 type wsFrames struct {
 	head    []byte // a frame header being collected
 	left    int64  // payload bytes of the current frame still to come
@@ -392,8 +392,8 @@ func (w *wsFrames) startFrame(n int) {
 	}
 }
 
-// trafficEntry is one exchange (the browser asked, webtmux answered) or one
-// push (webtmux sent unasked) on one connection.
+// trafficEntry is one exchange (the browser asked, tmuxtogo answered) or one
+// push (tmuxtogo sent unasked) on one connection.
 type trafficEntry struct {
 	conn       int64
 	push       bool
@@ -493,7 +493,7 @@ func formatTrafficLog(at time.Time, line string, recs []trafficRecord) []byte {
 		sum.requests += r.requests
 	}
 	var b bytes.Buffer
-	b.WriteString("# webtmux-launch traffic log: what the traffic line below counted, one exchange or push a line.\n")
+	b.WriteString("# tmuxtogo-launch traffic log: what the traffic line below counted, one exchange or push a line.\n")
 	b.WriteString("# Rewritten at each traffic line. Busy times overlap, so they add up to more than the line's.\n")
 	fmt.Fprintf(&b, "# %s %s\n", at.Format(logStamp), line)
 	fmt.Fprintf(&b, "# %d lines: %s, %s down (%d B), %s up (%d B)\n",
@@ -549,9 +549,9 @@ func (l *trafficLog) run(ctx context.Context, out io.Writer, where string) {
 }
 
 // trafficLogPath is the log on the target, relative to the home directory
-// ssh starts in: beside webtmux's own log, one per remote port.
+// ssh starts in: beside tmuxtogo's own log, one per remote port.
 func trafficLogPath(port int) string {
-	return path.Join(".cache", "webtmux", "logs", fmt.Sprintf("traffic-%d.log", port))
+	return path.Join(".cache", "tmuxtogo", "logs", fmt.Sprintf("traffic-%d.log", port))
 }
 
 // writeTrafficLog writes content to dest on the target over the existing

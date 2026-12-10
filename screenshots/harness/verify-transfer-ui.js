@@ -30,7 +30,7 @@ const check = (m, cond, d) => (cond ? ok(m) : bad(m, d));
 // Everything lives in the toolbar's shadow root; these helpers keep the driver
 // readable rather than a wall of evaluate() strings.
 const inToolbar = (page, fn, arg) => page.evaluate(({ src, a }) => {
-  const tb = document.querySelector('webtmux-toolbar');
+  const tb = document.querySelector('tmuxtogo-toolbar');
   // eslint-disable-next-line no-new-func
   return new Function('root', 'arg', src)(tb.shadowRoot, a);
 }, { src: fn, a: arg });
@@ -48,7 +48,7 @@ const inToolbar = (page, fn, arg) => page.evaluate(({ src, a }) => {
   page.on('pageerror', (e) => errors.push(String(e)));
 
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('webtmux-toolbar', { timeout: 20000 });
+  await page.waitForSelector('tmuxtogo-toolbar', { timeout: 20000 });
   await page.waitForTimeout(2500);
 
   // ---- 0. Save Buffer (the save half) keeps its controls ------------------------
@@ -84,7 +84,7 @@ const inToolbar = (page, fn, arg) => page.evaluate(({ src, a }) => {
   check('the download heading reads tmux -> browser',
     /the machine tmux runs on[\s\S]*this browser/.test(headings[1] || ''), headings[1]);
 
-  // The destination box should be prefilled with the directory webtmux can
+  // The destination box should be prefilled with the directory tmuxtogo can
   // actually reach, so a transfer is one word of typing away.
   const dest = await inToolbar(page, `return root.querySelector('.xfer-dest')?.value || '';`);
   check('the upload destination is prefilled', dest === FAR, `got "${dest}"`);
@@ -155,11 +155,11 @@ const inToolbar = (page, fn, arg) => page.evaluate(({ src, a }) => {
   // ---- 4. an upload puts a file on the far machine ----------------------------
   const localFile = '/tmp/near-upload.txt';
   fs.writeFileSync(localFile, 'sent from the browser\n');
-  await page.setInputFiles('webtmux-toolbar >> .xfer-file >> nth=0', localFile).catch(async () => {
+  await page.setInputFiles('tmuxtogo-toolbar >> .xfer-file >> nth=0', localFile).catch(async () => {
     // setInputFiles cannot pierce a shadow root by CSS in every version; fall
     // back to the element handle, which always can.
     const handle = await page.evaluateHandle(() =>
-      document.querySelector('webtmux-toolbar').shadowRoot.querySelectorAll('.xfer-file')[0]);
+      document.querySelector('tmuxtogo-toolbar').shadowRoot.querySelectorAll('.xfer-file')[0]);
     await handle.asElement().setInputFiles(localFile);
   });
   await page.waitForTimeout(600);

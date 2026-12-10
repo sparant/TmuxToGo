@@ -27,9 +27,9 @@ func writeAsset(t *testing.T, dir, name, content string) string {
 
 func TestDirSourceDigestAndOpen(t *testing.T) {
 	dir := t.TempDir()
-	want := writeAsset(t, dir, "webtmux-linux-amd64", "fake binary")
+	want := writeAsset(t, dir, "tmuxtogo-linux-amd64", "fake binary")
 
-	s, err := newDirSource(dir, "--webtmux-source")
+	s, err := newDirSource(dir, "--tmuxtogo-source")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,12 +59,12 @@ func TestDirSourceDigestAndOpen(t *testing.T) {
 // reintroduce exactly the staleness the direct hash avoids.
 func TestDirSourceIgnoresStaleSHA256SUMS(t *testing.T) {
 	dir := t.TempDir()
-	want := writeAsset(t, dir, "webtmux-linux-amd64", "new bytes")
+	want := writeAsset(t, dir, "tmuxtogo-linux-amd64", "new bytes")
 	if err := os.WriteFile(filepath.Join(dir, "SHA256SUMS"),
-		[]byte(strings.Repeat("a", 64)+"  webtmux-linux-amd64\n"), 0o644); err != nil {
+		[]byte(strings.Repeat("a", 64)+"  tmuxtogo-linux-amd64\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s, _ := newDirSource(dir, "--webtmux-source")
+	s, _ := newDirSource(dir, "--tmuxtogo-source")
 	got, err := s.Digest(context.Background(), "linux-amd64")
 	if err != nil {
 		t.Fatal(err)
@@ -76,23 +76,23 @@ func TestDirSourceIgnoresStaleSHA256SUMS(t *testing.T) {
 
 func TestDirSourceMissingPlatformNamesWhatItHas(t *testing.T) {
 	dir := t.TempDir()
-	writeAsset(t, dir, "webtmux-linux-amd64", "x")
-	writeAsset(t, dir, "webtmux-darwin-arm64", "y")
-	writeAsset(t, dir, "webtmux-launch-darwin-arm64", "launcher, not a candidate")
+	writeAsset(t, dir, "tmuxtogo-linux-amd64", "x")
+	writeAsset(t, dir, "tmuxtogo-darwin-arm64", "y")
+	writeAsset(t, dir, "tmuxtogo-launch-darwin-arm64", "launcher, not a candidate")
 
-	s, _ := newDirSource(dir, "--webtmux-source")
+	s, _ := newDirSource(dir, "--tmuxtogo-source")
 	_, err := s.Digest(context.Background(), "linux-arm64")
 	if err == nil {
 		t.Fatal("expected an error for a missing platform")
 	}
 	msg := err.Error()
-	for _, want := range []string{"webtmux-linux-arm64", dir, "webtmux-linux-amd64", "webtmux-darwin-arm64", "make cross-compile"} {
+	for _, want := range []string{"tmuxtogo-linux-arm64", dir, "tmuxtogo-linux-amd64", "tmuxtogo-darwin-arm64", "make cross-compile"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("error does not mention %q:\n%s", want, msg)
 		}
 	}
-	if strings.Contains(msg, "webtmux-launch-darwin-arm64") {
-		t.Errorf("launcher binaries listed as webtmux assets:\n%s", msg)
+	if strings.Contains(msg, "tmuxtogo-launch-darwin-arm64") {
+		t.Errorf("launcher binaries listed as tmuxtogo assets:\n%s", msg)
 	}
 }
 
@@ -129,21 +129,21 @@ func TestSourcePrecedence(t *testing.T) {
 		}
 		return ""
 	}
-	// --webtmux-binary beats everything.
-	src, why, err := resolveSource(&Options{webtmuxBinary: file, webtmuxSource: dirA}, env, t.TempDir())
+	// --tmuxtogo-binary beats everything.
+	src, why, err := resolveSource(&Options{tmuxToGoBinary: file, tmuxToGoSource: dirA}, env, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if src.Kind() != "file" || !strings.Contains(why, "--webtmux-binary") {
+	if src.Kind() != "file" || !strings.Contains(why, "--tmuxtogo-binary") {
 		t.Fatalf("flag did not win: %s / %s", src.Kind(), why)
 	}
-	// --webtmux-source beats the env.
-	src, _, err = resolveSource(&Options{webtmuxSource: dirA}, env, t.TempDir())
+	// --tmuxtogo-source beats the env.
+	src, _, err = resolveSource(&Options{tmuxToGoSource: dirA}, env, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if src.Location("linux-amd64") != filepath.Join(dirA, "webtmux-linux-amd64") {
-		t.Fatalf("--webtmux-source lost to the env: %s", src.Location("linux-amd64"))
+	if src.Location("linux-amd64") != filepath.Join(dirA, "tmuxtogo-linux-amd64") {
+		t.Fatalf("--tmuxtogo-source lost to the env: %s", src.Location("linux-amd64"))
 	}
 	// The env beats main.DefaultSource.
 	defer func(old string) { DefaultSource = old }(DefaultSource)
@@ -152,7 +152,7 @@ func TestSourcePrecedence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if src.Location("linux-amd64") != filepath.Join(dirB, "webtmux-linux-amd64") {
+	if src.Location("linux-amd64") != filepath.Join(dirB, "tmuxtogo-linux-amd64") {
 		t.Fatalf("env lost to DefaultSource: %s", src.Location("linux-amd64"))
 	}
 	// main.DefaultSource beats the release.
@@ -169,38 +169,38 @@ func TestSourcePrecedence(t *testing.T) {
 // the deferred fetch path must not rot into unreachable code.
 func TestNothingConfiguredMeansRelease(t *testing.T) {
 	defer func(o, n, s string) { RepoOwner, RepoName, DefaultSource = o, n, s }(RepoOwner, RepoName, DefaultSource)
-	RepoOwner, RepoName, DefaultSource = "someone", "webtmux", ""
+	RepoOwner, RepoName, DefaultSource = "someone", "tmuxtogo", ""
 
-	src, why, err := resolveSource(&Options{webtmuxVersion: "v0.1.0"}, func(string) string { return "" }, t.TempDir())
+	src, why, err := resolveSource(&Options{tmuxToGoVersion: "v0.1.0"}, func(string) string { return "" }, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if src.Kind() != "release" || !strings.Contains(why, "release") {
 		t.Fatalf("kind = %s, why = %s", src.Kind(), why)
 	}
-	want := "https://github.com/someone/webtmux/releases/download/v0.1.0/webtmux-linux-amd64"
+	want := "https://github.com/someone/tmuxtogo/releases/download/v0.1.0/tmuxtogo-linux-amd64"
 	if got := src.Location("linux-amd64"); got != want {
 		t.Fatalf("Location = %s, want %s", got, want)
 	}
 }
 
 func TestReleaseLatestUsesRedirectURL(t *testing.T) {
-	r := newReleaseSource("o", "webtmux", "latest", t.TempDir())
-	want := "https://github.com/o/webtmux/releases/latest/download/webtmux-darwin-arm64"
+	r := newReleaseSource("o", "tmuxtogo", "latest", t.TempDir())
+	want := "https://github.com/o/tmuxtogo/releases/latest/download/tmuxtogo-darwin-arm64"
 	if got := r.Location("darwin-arm64"); got != want {
 		t.Fatalf("Location = %s, want %s", got, want)
 	}
 }
 
 func TestParseSums(t *testing.T) {
-	in := "  " + strings.Repeat("a", 64) + "  webtmux-linux-amd64\n" +
-		strings.Repeat("b", 64) + " *dist/webtmux-darwin-arm64\n" +
+	in := "  " + strings.Repeat("a", 64) + "  tmuxtogo-linux-amd64\n" +
+		strings.Repeat("b", 64) + " *dist/tmuxtogo-darwin-arm64\n" +
 		"garbage\n"
 	got := parseSums(in)
-	if got["webtmux-linux-amd64"] != strings.Repeat("a", 64) {
+	if got["tmuxtogo-linux-amd64"] != strings.Repeat("a", 64) {
 		t.Errorf("linux entry: %v", got)
 	}
-	if got["webtmux-darwin-arm64"] != strings.Repeat("b", 64) {
+	if got["tmuxtogo-darwin-arm64"] != strings.Repeat("b", 64) {
 		t.Errorf("basename not used for a dist/ path: %v", got)
 	}
 	if len(got) != 2 {
@@ -217,8 +217,8 @@ func TestReleaseDigestAndOpenAgainstStubServer(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "SHA256SUMS"):
-			io.WriteString(w, hex.EncodeToString(sum[:])+"  webtmux-linux-amd64\n")
-		case strings.HasSuffix(r.URL.Path, "webtmux-linux-amd64"):
+			io.WriteString(w, hex.EncodeToString(sum[:])+"  tmuxtogo-linux-amd64\n")
+		case strings.HasSuffix(r.URL.Path, "tmuxtogo-linux-amd64"):
 			io.WriteString(w, body)
 		default:
 			w.WriteHeader(404)
@@ -227,7 +227,7 @@ func TestReleaseDigestAndOpenAgainstStubServer(t *testing.T) {
 	defer srv.Close()
 
 	cache := t.TempDir()
-	r := &releaseSource{owner: "o", repo: "webtmux", version: "v1", cacheDir: filepath.Join(cache, "v1"), client: srv.Client()}
+	r := &releaseSource{owner: "o", repo: "tmuxtogo", version: "v1", cacheDir: filepath.Join(cache, "v1"), client: srv.Client()}
 	// Point the URL builder at the stub by overriding the host through a tiny
 	// shim: releaseSource builds github.com URLs, so exercise get() directly via
 	// a source whose owner/repo produce the stub's paths.
@@ -261,8 +261,8 @@ func TestReleaseDigestAndOpenAgainstStubServer(t *testing.T) {
 
 func TestSourceLineNamesWhatGotDeployed(t *testing.T) {
 	dir := t.TempDir()
-	digest := writeAsset(t, dir, "webtmux-linux-amd64", "bytes")
-	s, _ := newDirSource(dir, "--webtmux-source")
+	digest := writeAsset(t, dir, "tmuxtogo-linux-amd64", "bytes")
+	s, _ := newDirSource(dir, "--tmuxtogo-source")
 	line := sourceLine(s, "linux-amd64", digest)
 	if !strings.HasPrefix(line, "source: local ") {
 		t.Errorf("line = %q", line)
@@ -278,16 +278,16 @@ func TestSourceLineNamesWhatGotDeployed(t *testing.T) {
 // only when the asset for THIS target is actually sitting there.
 func TestBesideTheLauncherIsUsedWhenNothingIsConfigured(t *testing.T) {
 	defer func(o, n, s string) { RepoOwner, RepoName, DefaultSource = o, n, s }(RepoOwner, RepoName, DefaultSource)
-	RepoOwner, RepoName, DefaultSource = "someone", "webtmux", ""
+	RepoOwner, RepoName, DefaultSource = "someone", "tmuxtogo", ""
 
 	dir := launcherDir()
 	if dir == "" {
 		t.Skip("cannot determine the test binary's directory")
 	}
-	writeAsset(t, dir, "webtmux-linux-amd64", "beside me")
-	defer os.Remove(filepath.Join(dir, "webtmux-linux-amd64"))
+	writeAsset(t, dir, "tmuxtogo-linux-amd64", "beside me")
+	defer os.Remove(filepath.Join(dir, "tmuxtogo-linux-amd64"))
 
-	src, why, err := resolveSource(&Options{platformHint: "linux-amd64", webtmuxVersion: "v0.1.0"},
+	src, why, err := resolveSource(&Options{platformHint: "linux-amd64", tmuxToGoVersion: "v0.1.0"},
 		func(string) string { return "" }, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -295,14 +295,14 @@ func TestBesideTheLauncherIsUsedWhenNothingIsConfigured(t *testing.T) {
 	if src.Kind() != "local" || !strings.Contains(why, "beside") {
 		t.Fatalf("kind=%s why=%s — should have used the directory beside the launcher", src.Kind(), why)
 	}
-	if got := src.Location("linux-amd64"); got != filepath.Join(dir, "webtmux-linux-amd64") {
+	if got := src.Location("linux-amd64"); got != filepath.Join(dir, "tmuxtogo-linux-amd64") {
 		t.Errorf("location = %s", got)
 	}
 
 	// A directory holding some OTHER platform's binary is a hint, not an
 	// instruction: nobody configured it, so it must fall through to the release
 	// rather than fail the run.
-	src, _, err = resolveSource(&Options{platformHint: "darwin-arm64", webtmuxVersion: "v0.1.0"},
+	src, _, err = resolveSource(&Options{platformHint: "darwin-arm64", tmuxToGoVersion: "v0.1.0"},
 		func(string) string { return "" }, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -315,18 +315,18 @@ func TestBesideTheLauncherIsUsedWhenNothingIsConfigured(t *testing.T) {
 // Explicit config still beats it, and still fails hard rather than falling back.
 func TestConfiguredSourceBeatsBesideTheLauncher(t *testing.T) {
 	dir := t.TempDir()
-	writeAsset(t, dir, "webtmux-linux-amd64", "configured")
-	src, why, err := resolveSource(&Options{webtmuxSource: dir, platformHint: "linux-amd64"},
+	writeAsset(t, dir, "tmuxtogo-linux-amd64", "configured")
+	src, why, err := resolveSource(&Options{tmuxToGoSource: dir, platformHint: "linux-amd64"},
 		func(string) string { return "" }, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if src.Location("linux-amd64") != filepath.Join(dir, "webtmux-linux-amd64") || !strings.Contains(why, "--webtmux-source") {
+	if src.Location("linux-amd64") != filepath.Join(dir, "tmuxtogo-linux-amd64") || !strings.Contains(why, "--tmuxtogo-source") {
 		t.Fatalf("configured source lost: %s / %s", src.Location("linux-amd64"), why)
 	}
 	// Validation happens before any SSH, so a typo costs milliseconds.
-	if err := validateSourceConfig(&Options{webtmuxSource: "/definitely/not/here"}, func(string) string { return "" }); err == nil {
-		t.Error("a bad --webtmux-source must fail before the probe")
+	if err := validateSourceConfig(&Options{tmuxToGoSource: "/definitely/not/here"}, func(string) string { return "" }); err == nil {
+		t.Error("a bad --tmuxtogo-source must fail before the probe")
 	}
 	if err := validateSourceConfig(&Options{}, func(string) string { return "" }); err != nil {
 		t.Errorf("nothing configured is not an error: %v", err)
@@ -342,7 +342,7 @@ func TestRepublishedReleaseIsDiagnosedAndCanBeTrusted(t *testing.T) {
 	oldSum, newSum := sumOf("old release bytes"), sumOf("new release bytes")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "SHA256SUMS") {
-			io.WriteString(w, newSum+"  webtmux-linux-amd64\n")
+			io.WriteString(w, newSum+"  tmuxtogo-linux-amd64\n")
 			return
 		}
 		w.WriteHeader(404)
@@ -351,9 +351,9 @@ func TestRepublishedReleaseIsDiagnosedAndCanBeTrusted(t *testing.T) {
 
 	dir := filepath.Join(t.TempDir(), "v1")
 	os.MkdirAll(dir, 0o755)
-	os.WriteFile(filepath.Join(dir, "SHA256SUMS"), []byte(oldSum+"  webtmux-linux-amd64\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "webtmux-linux-amd64"), []byte("old release bytes"), 0o755)
-	r := &releaseSource{owner: "o", repo: "webtmux", version: "v1", cacheDir: dir, client: srv.Client(), urlBase: srv.URL}
+	os.WriteFile(filepath.Join(dir, "SHA256SUMS"), []byte(oldSum+"  tmuxtogo-linux-amd64\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "tmuxtogo-linux-amd64"), []byte("old release bytes"), 0o755)
+	r := &releaseSource{owner: "o", repo: "tmuxtogo", version: "v1", cacheDir: dir, client: srv.Client(), urlBase: srv.URL}
 
 	if d, _ := r.Digest(context.Background(), "linux-amd64"); d != oldSum {
 		t.Fatalf("precondition: the cached sum should be pinned, got %s", d)
@@ -374,7 +374,7 @@ func TestRepublishedReleaseIsDiagnosedAndCanBeTrusted(t *testing.T) {
 	if d, _ := r.Digest(context.Background(), "linux-amd64"); d != newSum {
 		t.Errorf("after trust the digest should be the served one, got %s", d)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "webtmux-linux-amd64")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "tmuxtogo-linux-amd64")); !os.IsNotExist(err) {
 		t.Error("a binary cached under the old sums must not survive trust()")
 	}
 }
@@ -385,13 +385,13 @@ func TestMismatchAgainstUnchangedReleaseIsRefused(t *testing.T) {
 	sumOf := func(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }
 	pinned := sumOf("the real release")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, pinned+"  webtmux-linux-amd64\n")
+		io.WriteString(w, pinned+"  tmuxtogo-linux-amd64\n")
 	}))
 	defer srv.Close()
 	dir := filepath.Join(t.TempDir(), "v1")
 	os.MkdirAll(dir, 0o755)
-	os.WriteFile(filepath.Join(dir, "SHA256SUMS"), []byte(pinned+"  webtmux-linux-amd64\n"), 0o644)
-	r := &releaseSource{owner: "o", repo: "webtmux", version: "v1", cacheDir: dir, client: srv.Client(), urlBase: srv.URL}
+	os.WriteFile(filepath.Join(dir, "SHA256SUMS"), []byte(pinned+"  tmuxtogo-linux-amd64\n"), 0o644)
+	r := &releaseSource{owner: "o", repo: "tmuxtogo", version: "v1", cacheDir: dir, client: srv.Client(), urlBase: srv.URL}
 	r.Digest(context.Background(), "linux-amd64")
 
 	err := r.diagnoseMismatch(context.Background(), "linux-amd64", sumOf("something else"))

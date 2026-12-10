@@ -240,12 +240,12 @@ test('a seed from another option is claimed with base 0, and two claimers agree'
   const seed = { v: 1, rev: 7, x: 'seed' };
   const srv = new Server(null);
   const a = srv.connect(); const b = srv.connect();
-  for (const c of [a, b]) c.store.load(copy(seed), 's', { seq: true, from: '@wt_state' });
+  for (const c of [a, b]) c.store.load(copy(seed), 's', { seq: true, from: '@ttg_state' });
   b.store.patch({ y: 1 });
   a.store.flushNow(); b.store.flushNow();
   assert.deepEqual([a.out[0].casBase, a.out[0].rev], [0, 8]);
   srv.take(a); srv.take(b); srv.answer(a); srv.answer(b);
-  a.store.load(copy(seed), 's', { seq: true, from: '@wt_state' });   // read before the claim landed
+  a.store.load(copy(seed), 's', { seq: true, from: '@ttg_state' });   // read before the claim landed
   srv.settle();
   assert.deepEqual([srv.blob.x, srv.blob.y, srv.blob.rev], ['seed', 1, 9]);
   assert.equal(a.store.state.y, 1);
