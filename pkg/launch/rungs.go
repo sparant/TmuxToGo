@@ -480,10 +480,25 @@ func (s *supervisor) readPostMortem(a *attemptRec) error {
 			return errRetryAttempt
 		}
 	}
+	if s.reinstall != nil && binaryGone(tail, s.binaryPath) {
+		fmt.Fprintf(s.out, "\rtmuxtogo is no longer on %s (%s is gone: the machine was reset?); installing it again\n", s.ssh.Where(), s.binaryPath)
+		s.emit(StateDeploying, "installing tmuxtogo again")
+		if err := s.reinstall(); err != nil {
+			fmt.Fprintf(s.out, "\rinstalling tmuxtogo again failed: %v\n", err)
+		} else {
+			return errRetryAttempt
+		}
+	}
 	if a.err == nil {
 		return errors.New("connection ended")
 	}
 	return fmt.Errorf("connection ended: %v", a.err)
+}
+
+// binaryGone says the remote shell could not run path: it is not there any more.
+func binaryGone(tail, path string) bool {
+	return path != "" && strings.Contains(tail, path) &&
+		(strings.Contains(tail, "No such file or directory") || strings.Contains(tail, "not found"))
 }
 
 // awaitForward waits until a's forward opens a connection, a ends, or ctx

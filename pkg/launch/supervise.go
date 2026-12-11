@@ -30,6 +30,12 @@ type supervisor struct {
 	local     int
 	remote    int
 	remoteCmd func() string // nil / returns "" for adopt mode's bare forward
+	// binaryPath is the tmuxtogo the remote command runs; reinstall puts it (and the tmux
+	// session) back when an attempt finds it gone: the target's disk was reset or its cache
+	// cleared while the launcher was away (user, 2026-12-10: the review server, recreated, left
+	// the phone retrying a missing binary every 30 s). nil / "": never.
+	binaryPath string
+	reinstall  func() error
 	// forwardTo is the far end of the -L; nil means 127.0.0.1:<remote>.
 	forwardTo func() string
 	url       string

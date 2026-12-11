@@ -477,6 +477,20 @@ func launch(ctx context.Context, o *Options, ssh, setup Transport, ui UI, env En
 		remoteCmd: func() string {
 			return remoteCommand(dep, cfg, session, p.TmuxPath, o)
 		},
+		binaryPath: dep.BinaryPath,
+		reinstall: func() error {
+			// The same deploy as at start (digest check, then a copy or download), then the
+			// base session again: a reset machine has neither.
+			d2, err := resolveBinary(ctx, o, setup, ui, env, state, adv, p, nil)
+			if err != nil {
+				return err
+			}
+			if _, errOut, err := setup.Run(ctx, d2.setupCommand(p.TmuxPath, session)); err != nil {
+				return fmt.Errorf("creating tmux session %q: %v\n%s", session, err, strings.TrimSpace(errOut))
+			}
+			dep = d2
+			return nil
+		},
 		stdinLine: cfg.AuthKey,
 		signIn: func() error {
 			return ui.SignIn(cfg.signInRequest(o.noBrowser, false))
