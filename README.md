@@ -234,6 +234,8 @@ More in [Troubleshooting](docs/troubleshooting.md).
 
 Reviewing before you trust it, or reporting a vulnerability: [SECURITY.md](SECURITY.md).
 
+The iPhone app collects no data: [privacy policy](docs/privacy.md).
+
 ## Contributing, license and credits
 
 Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and [Building from source](docs/building.md). MIT License, see [LICENSE](LICENSE).
