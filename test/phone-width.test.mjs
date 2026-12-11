@@ -55,6 +55,10 @@ test('help shows unasked on first connection except at phone width', () => {
   assert.equal(helpShowsFirstRun(402), false);
   assert.equal(helpShowsFirstRun(1400), true);
   assert.equal(helpShowsFirstRun(820), true);
+  // In the app (hosted) never unasked, whatever the width: the iPad (user, 2026-12-11).
+  assert.equal(helpShowsFirstRun(1366, true), false);
+  assert.equal(helpShowsFirstRun(820, true), false);
+  assert.equal(helpShowsFirstRun(1366, false), true);
 });
 
 test('a native host opens on the terminal when nothing is remembered', () => {

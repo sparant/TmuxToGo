@@ -50,8 +50,11 @@ export function helpSpeaksTouch({ width = globalThis.innerWidth, matchMedia = gl
 
 // Whether a tab's first connection shows the help unasked. Not at phone width:
 // its notes have no room there, it would cover the terminal you came to use, and
-// what it teaches is a keyboard chord and a pointer to hover with. ⌃⌥? still
-// brings it up for anyone with a keyboard.
-export function helpShowsFirstRun(width = globalThis.innerWidth) {
-  return !isNarrow(width);
+// what it teaches is a keyboard chord and a pointer to hover with. Not in the app
+// either (hosted: index.html's data-ttg-hosted), whatever its width: the iPad is
+// wide and showed it on connect, which no phone does (user, 2026-12-11). ⌃⌥?
+// still brings it up for anyone with a keyboard.
+export function helpShowsFirstRun(width = globalThis.innerWidth,
+  hosted = !!globalThis.document?.documentElement?.hasAttribute?.('data-ttg-hosted')) {
+  return !hosted && !isNarrow(width);
 }
