@@ -344,6 +344,15 @@ func (s *supervisor) startAttempt(ctx context.Context, g Grant, run ladder.RunID
 	s.retire(nil)
 	remote := ""
 	if s.remoteCmd != nil {
+		// Rung 3's rebuild starts tmuxtogo, so it first makes sure tmuxtogo is installed: a
+		// target whose disk was reset or whose cache was cleared since the last start has
+		// neither the binary nor the session (DESIGN-ladder.md, rung 3).
+		if s.ensureInstalled != nil {
+			if err := s.ensureInstalled(); err != nil {
+				fmt.Fprintf(s.out, "\rinstalling tmuxtogo on %s failed: %v\n", s.ssh.Where(), err)
+				return nil, err
+			}
+		}
 		remote = s.remoteCmd()
 	}
 	dest := fmt.Sprintf("127.0.0.1:%d", s.remote)
@@ -480,25 +489,10 @@ func (s *supervisor) readPostMortem(a *attemptRec) error {
 			return errRetryAttempt
 		}
 	}
-	if s.reinstall != nil && binaryGone(tail, s.binaryPath) {
-		fmt.Fprintf(s.out, "\rtmuxtogo is no longer on %s (%s is gone: the machine was reset?); installing it again\n", s.ssh.Where(), s.binaryPath)
-		s.emit(StateDeploying, "installing tmuxtogo again")
-		if err := s.reinstall(); err != nil {
-			fmt.Fprintf(s.out, "\rinstalling tmuxtogo again failed: %v\n", err)
-		} else {
-			return errRetryAttempt
-		}
-	}
 	if a.err == nil {
 		return errors.New("connection ended")
 	}
 	return fmt.Errorf("connection ended: %v", a.err)
-}
-
-// binaryGone says the remote shell could not run path: it is not there any more.
-func binaryGone(tail, path string) bool {
-	return path != "" && strings.Contains(tail, path) &&
-		(strings.Contains(tail, "No such file or directory") || strings.Contains(tail, "not found"))
 }
 
 // awaitForward waits until a's forward opens a connection, a ends, or ctx

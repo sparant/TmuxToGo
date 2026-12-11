@@ -57,6 +57,9 @@ type fakeTarget struct {
 	// onStart, if set, may end an attempt as it starts (writing its stderr
 	// first); n counts attempts from 1.
 	onStart func(n int, spec AttemptSpec, a *fakeAttempt)
+	// gone makes the installed-binary check answer "missing" (the target was reset) until
+	// the next binary push.
+	gone atomic.Bool
 
 	mu        sync.Mutex
 	runs      []string
@@ -93,6 +96,12 @@ func (f *fakeTarget) Run(ctx context.Context, remote string) (string, string, er
 	if remote == probeScript {
 		return f.probe, "", nil
 	}
+	if strings.HasPrefix(remote, "if [ -x ") {
+		if f.gone.Load() {
+			return "missing\n", "", nil
+		}
+		return "present\n", "", nil
+	}
 	return "", "", nil
 }
 
@@ -107,6 +116,9 @@ func (f *fakeTarget) RunWithStdin(ctx context.Context, remote string, stdin io.R
 	f.mu.Lock()
 	f.pushed[dest] = b
 	f.mu.Unlock()
+	if strings.Contains(dest, "/tmuxtogo-") {
+		f.gone.Store(false)
+	}
 	return "", nil
 }
 
@@ -528,6 +540,50 @@ func TestRunMovesOffATakenRemotePort(t *testing.T) {
 	}
 	if r.states.count(StateReconnecting) == 0 {
 		t.Errorf("states: %v", r.states.seen)
+	}
+}
+
+func sha256Bytes(s string) []byte { b := sha256.Sum256([]byte(s)); return b[:] }
+
+// Rung 3's rebuild finds the deployed binary gone (the target was reset while the launcher was
+// connected) and installs it again before starting tmuxtogo, instead of retrying a missing path
+// forever (user, 2026-12-10: the review server, recreated, left the phone on "Reconnecting… 30 s").
+func TestRunInstallsAgainWhenTheBinaryIsGone(t *testing.T) {
+	// The start-up probe lists this build in the cache (an earlier run installed it), so only
+	// a forced copy puts it back.
+	f := newFakeTarget(t, probeNothingRunning+"TTGL_CACHE=tmuxtogo-"+short12(hex.EncodeToString(sha256Bytes("bytes")))+"\n")
+	f.onStart = func(n int, spec AttemptSpec, a *fakeAttempt) {
+		if n == 1 {
+			f.gone.Store(true) // the machine is reset under the first attempt
+			fmt.Fprintln(spec.Stderr, "bash: line 1: /home/dev/.cache/tmuxtogo/tmuxtogo-x: No such file or directory")
+			a.end(errors.New("exit status 127"))
+		}
+	}
+	src := t.TempDir()
+	os.WriteFile(filepath.Join(src, "tmuxtogo-linux-amd64"), []byte("bytes"), 0o755)
+	r := startFakeRun(t, f, Env{}, "--tmuxtogo-source", src)
+	r.waitFor(t, "the sign-in", func() bool { return r.ui.shown() == 1 })
+	r.stop(t)
+	out := r.ui.out.String()
+	if !strings.Contains(out, "installing it again") {
+		t.Fatalf("no reinstall:\n%s", out)
+	}
+	f.mu.Lock()
+	sessions := 0
+	for _, c := range f.runs {
+		if strings.Contains(c, "new-session -d -s") {
+			sessions++
+		}
+	}
+	f.mu.Unlock()
+	if sessions < 2 {
+		t.Errorf("the base session was not made again (%d session commands)", sessions)
+	}
+	if f.binaryPushes() != 1 {
+		t.Errorf("binary pushes: %d (want exactly the reinstall)", f.binaryPushes())
+	}
+	if f.attempts() < 2 || f.gone.Load() {
+		t.Errorf("attempts %d, still gone %v:\n%s", f.attempts(), f.gone.Load(), out)
 	}
 }
 

@@ -477,11 +477,21 @@ func launch(ctx context.Context, o *Options, ssh, setup Transport, ui UI, env En
 		remoteCmd: func() string {
 			return remoteCommand(dep, cfg, session, p.TmuxPath, o)
 		},
-		binaryPath: dep.BinaryPath,
-		reinstall: func() error {
-			// The same deploy as at start (digest check, then a copy or download), then the
-			// base session again: a reset machine has neither.
-			d2, err := resolveBinary(ctx, o, setup, ui, env, state, adv, p, nil)
+		ensureInstalled: func() error {
+			// Only a definite "missing" redeploys: when the check itself cannot run, the
+			// start fails as before and the ladder backs off and asks again.
+			got, _, err := setup.Run(ctx, "if [ -x "+ShellQuote(dep.BinaryPath)+" ]; then echo present; else echo missing; fi")
+			if err != nil || strings.TrimSpace(got) != "missing" {
+				return nil
+			}
+			fmt.Fprintf(out, "\rtmuxtogo is no longer on %s (%s is gone: the machine was reset?); installing it again\n", ssh.Where(), dep.BinaryPath)
+			// The same deploy as at start (digest check, then a copy or download), then the base
+			// session again: a reset machine has neither.
+			// Forced: the probe from the start still lists the binary in the cache, and it has
+			// just been seen missing.
+			forced := *o
+			forced.forceCopy = true
+			d2, err := resolveBinary(ctx, &forced, setup, ui, env, state, adv, p, nil)
 			if err != nil {
 				return err
 			}
