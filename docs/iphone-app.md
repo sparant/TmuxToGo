@@ -8,8 +8,8 @@ The TmuxToGo app puts your tmux windows on your phone. It connects over SSH to a
 ## What you need
 
 - A Mac, Linux or Windows machine (or a server) with `tmux` and an SSH server. Nothing else needs to be installed on it; the app does that.
-- An SSH key or a password for that machine.
-- <!-- TODO(user): minimum iOS version --> iOS version: [to be announced].
+- This iPhone's SSH key in that machine's `~/.ssh/authorized_keys` (the app makes the key and shows it).
+- iOS 27 or later (iPhone, iPhone Duo and iPad).
 - No account with any service. Everything stays between your phone and your machine.
 
 ## Connect
