@@ -3741,6 +3741,9 @@ export class SplitManager {
     this.recentItems = trimRecentsHistory(
       admitRecent(this.recentItems, entry, this._recentsCapOpts()),
     );
+    // Before the shared state's first load this visit would be lost to the stored
+    // strip that load brings (RecentsPersistence.noteVisit keeps it on top).
+    this._recents.noteVisit(entry);
     this._refreshToolbar();
   }
 

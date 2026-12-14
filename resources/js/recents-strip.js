@@ -345,6 +345,23 @@ export function mergePageLocal(shared, local) {
   return out;
 }
 
+// Visits made before the shared state's first load, put on top of the strip that load
+// brings: most recent first, each (session, window) once, the loaded entries after them
+// in their own order. See RecentsPersistence.noteVisit.
+export function mergeEarlyVisits(early, loaded, max = RECENTS_HISTORY_MAX) {
+  const out = [];
+  const seen = new Set();
+  for (const e of [...(Array.isArray(early) ? early : []), ...(Array.isArray(loaded) ? loaded : [])]) {
+    if (!e) continue;
+    const key = placeKey(e);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(e);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
 // ---- preview suppression ------------------------------------------------------
 //
 // A window sitting in the preview — the corner PiP or the docked preview bar — is
@@ -542,6 +559,14 @@ export class RecentsPersistence {
     this._sig = null;
     this._restored = false;
     this._foreign = [];   // entries of kinds this page does not know (foreignRecents)
+    // Visits recorded before the store's first load (noteVisit), most recent first.
+    // That load replaces the strip with the stored one (adopt), which on a freshly
+    // started tmux server is empty: the window the page opened on was wiped, and
+    // nothing recorded it again until the next switch — an empty strip, no tab, no
+    // "…". So until the load is in, every visit is kept here and put back on top of
+    // whatever it brings; the next persist publishes them.
+    this._early = [];
+    store.onFirstLoad?.(() => { this._early = []; });
     // Two browsers visiting windows at the same moment each write the whole strip;
     // merge them rather than letting the later write erase the other's visit.
     store.registerMerge?.(section, mergeRecentTabs);
@@ -554,7 +579,21 @@ export class RecentsPersistence {
     const list = sanitizeRecents(raw, this.max);
     this._sig = recentsSignature(list);
     this._restored = true;
-    return list;
+    return this._withEarly(list);
+  }
+
+  // A visit (an entry admitted to the strip). Only one made before the first load is
+  // remembered: after it, the strip is the authority and persist writes it as it is.
+  noteVisit(entry) {
+    if (this.store.loadedOnce || !entry || !remembers(entry, 'persist')) return;
+    const key = placeKey(entry);
+    this._early = [entry, ...this._early.filter((e) => placeKey(e) !== key)];
+  }
+
+  // The stored list with the early visits on top. The signature stays the stored
+  // list's, so the merged one counts as a change and the next persist writes it.
+  _withEarly(list) {
+    return this._early.length ? mergeEarlyVisits(this._early, list, this.max) : list;
   }
 
   // Write the strip if it actually changed. Returns whether a write was issued —
@@ -595,7 +634,7 @@ export class RecentsPersistence {
     const sig = recentsSignature(list);
     if (sig === this._sig) return null;
     this._sig = sig;
-    return list;
+    return this._withEarly(list);
   }
 }
 
