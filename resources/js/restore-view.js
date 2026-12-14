@@ -134,6 +134,13 @@ export function planReconnectLanding({
 } = {}) {
   const stay = { markSeen: activeWindowId, park: null, hop: null, select: null };
 
+  // 0. A socket reopened before the page's FIRST layout (the host ladder's reconnect while the
+  //    connect is slow) has no view to return to: desiredSession/desiredWindowId are only set
+  //    from a layout. The primary's window is then the boot window, and the boot rule
+  //    (bootIsVisit, SplitManager) decides whether it is a visit; marking it seen here would
+  //    leave the hosted app's recents strip empty until the person switched windows.
+  if (primary && !desiredWindowId && !desiredSession) return { markSeen: null, park: null, hop: null, select: null };
+
   // 1. We were in another session: hop back. Guarded on the session still existing —
   //    switching to a killed session is an error, and the pane is better off staying
   //    where the attach put it than chasing a name that is gone. An empty list means
