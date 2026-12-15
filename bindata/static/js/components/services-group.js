@@ -15,11 +15,13 @@ import { instanceItemId } from '../service-instances.js';
 import { portsDiffer, portDiffersNote, canFixLinks, linksFixed, asksToFixLinks, linksFixedNote,
   fixLinksDialogue } from '../services.js';
 
+// .svc-pick names its colour (the dark themes' white, which every theme maps): `inherit` took the page's
+// untinted white, unreadable on the light themes (verify-chrome-themes.js, state "services").
 export const SERVICES_STYLE = `
   .services-group { margin-top: 10px; }
   .services-group h3 { display: flex; align-items: center; gap: 6px; }
   .services-group .svc-row { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
-  .services-group .svc-pick { flex: 1; text-align: left; background: none; border: 0; color: inherit; cursor: pointer;
+  .services-group .svc-pick { flex: 1; text-align: left; background: none; border: 0; color: var(--ttg-c-ffffff, #fff); cursor: pointer;
     font: inherit; padding: 2px 4px; border-radius: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .services-group .svc-pick:hover { background: var(--ttg-c-1d3157, #1d3157); }
   .services-group .svc-mismatch { color: var(--ttg-c-888888, #888); font-size: 11px; margin: 0 0 4px 22px; }

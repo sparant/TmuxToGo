@@ -38,11 +38,36 @@ const STATES = {
   find: async (p) => p.evaluate(() => { const t = document.querySelector('tmuxtogo-toolbar'); t.toolsOpen = true; t.findOpen = true; t.findMenuOpen = true; }),
   shortcuts: async (p) => p.evaluate(() => { document.querySelector('tmuxtogo-shortcuts').open = true; }),
   expose: async (p) => p.evaluate(() => { document.querySelector('tmuxtogo-expose')?.toggle?.(); }),
+  // The Services group (a faked launcher, see SERVICES below): registered rows and a live instance. Their names
+  // once inherited the page's untinted white and were unreadable in every light theme (store shots 2026-12-14).
+  services: async (p) => {
+    await p.evaluate(async () => {
+      const m = window.splitManager; const s = document.querySelector('tmuxtogo-sidebar'); if (s) s.collapsed = false;
+      await m.services?.model?.refresh?.();
+      if (m.services?.launcher && !m.services.instances.all().length) m.services.instances.create('notebook');
+    });
+    await p.waitForFunction(() => document.querySelector('tmuxtogo-sidebar')?.shadowRoot?.querySelectorAll('.services-group .svc-pick').length >= 3, null, { timeout: 10000 })
+      .catch(() => check('services state: the Services group drew its rows', false));
+    await p.evaluate(() => document.querySelector('tmuxtogo-sidebar').shadowRoot.querySelector('.services-group').scrollIntoView({ block: 'start' }));
+  },
   copymode: async (p) => p.evaluate(() => {
     const s = document.querySelector('tmuxtogo-sidebar'); if (s) s.collapsed = false;
     document.querySelector('tmuxtogo-toolbar').setAttribute('copymode', '');
   }),
 };
+
+// A launcher for the services state: the page draws the Services group only while /_launcher/services answers
+// (and the launch token is set). Two services on fixed ports; nothing listens on them.
+const SERVICES = [{ name: 'dashboard', port: 3000 }, { name: 'notebook', port: 8888 }];
+async function fakeLauncher(p) {
+  await p.route('**/config.js', async (route) => {
+    const res = await route.fetch();
+    const body = (await res.text()).replace(/var tmuxtogo_launch_token = '[^']*';/, "var tmuxtogo_launch_token = 'themes-tok';");
+    await route.fulfill({ response: res, body });
+  });
+  await p.route(/\/_launcher\/services(\/detect)?(\?|$)/, (route) => route.fulfill({ status: 200, contentType: 'application/json',
+    body: JSON.stringify(SERVICES.map((s) => ({ ...s, path: '', url: `http://127.0.0.1:${s.port}/`, frameable: true, alive: true }))) }));
+}
 
 // Every element (through shadow roots) with its computed colours, keyed by a path.
 const dumpStyles = () => {
@@ -114,6 +139,7 @@ async function main() {
       const ctx = await browser.newContext({ viewport: { width: 1100, height: 620 }, deviceScaleFactor: 1, httpCredentials: { username: 'wt', password: 'wt' } });
       const p = await ctx.newPage();
       p.on('pageerror', (e) => console.log('PAGE ERROR:', e.message));
+      if (state === 'services') await fakeLauncher(p);
       await p.goto(URL);
       await p.waitForFunction(() => window.splitManager?.focusedUnit?.terminal, null, { timeout: 15000 });
       // The theme lives in the view profile since subplan 03 of the view profiles: every
