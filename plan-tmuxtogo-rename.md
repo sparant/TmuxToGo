@@ -1,6 +1,6 @@
 # plan-tmuxtogo-rename — webtmux and webtmux-ios become TmuxToGo everywhere, as if it had always been the name
 
-**Status:** IN PROGRESS — 6 of 9 tasks — 2026-12-09
+**Status:** IN PROGRESS — 7 of 9 tasks — 2026-12-17
 **Kind:** master
 **ETA:** T+3d 17h 20m (work 2h 50m, wait 3d 14h 30m; range T+3d–T+7d); launch: 2026-12-09 23:45
 **Re-plan trigger:** the orchestrator stops for the operator, options costed, when any subplan's landing fails twice, when task 0.1 finds an unmerged branch, or when the P50 end moves later than T+7d.
@@ -52,7 +52,8 @@ is created once with its final bundle id.
 
 ## Next
 
-1.5 after `plan-tmuxtogo-rename-03-app.md` and `-05-public.md` complete. Waits on the user: the release host script (05 2.1) and the Mac release step (05 2.2). Then 03's UI suite, then 06. 2026-12-10.
+1.6: 06 runs; it waits on the user's host script run and phone reinstall (06 task 1.2). 05 waits on the user's
+1.1 (domain, GitHub description and topics). Then 2.1 (remove `.freeze`, close). 2026-12-17.
 
 ## Dependencies
 
@@ -81,11 +82,11 @@ Stop if creation fails. Each subplan declares its own worktree.
 | Plan | Status | Depends on | ETA | Next |
 |---|---|---|---|---|
 | `/workspace/scripts/plan-tmuxtogo-rename-01-tool.md` | COMPLETE | — | T+5h | — |
-| `/workspace/webtmux/plan-tmuxtogo-rename-02-server.md` | COMPLETE | 01 | T+12h | — |
+| `/workspace/tmuxtogo/plan-tmuxtogo-rename-02-server.md` | COMPLETE | 01 | T+12h | — |
 | `/workspace/scripts/plan-tmuxtogo-rename-04-tooling.md` | COMPLETE | 02 | T+1d 17h 20m | 0.1 |
-| `/workspace/tmuxtogo/plan-tmuxtogo-rename-05-public.md` | IN PROGRESS (2.1: user runs release host script) | 04 | T+2d 15h 20m | 0.1 |
-| `/workspace/tmuxtogo-ios/plan-tmuxtogo-rename-03-app.md` | IN PROGRESS (9 of 14; UI suite needs the release) | 04; its task 4.1 on 05 task 2.3 | T+2d 12h 20m | 0.1 |
-| `/workspace/scripts/plan-tmuxtogo-rename-06-cutover.md` | NOT STARTED | 03, 05 | T+3d 16h 50m | 0.1 |
+| `/workspace/tmuxtogo/plan-tmuxtogo-rename-05-public.md` | IN PROGRESS (6 of 8; release v1.0.0 verified; 1.1 domain, description and topics are the user's) | 04 | T+2d 15h 20m | 1.1 |
+| `/workspace/tmuxtogo-ios/plan-tmuxtogo-rename-03-app.md` | COMPLETE (14 of 14, 2026-12-11) | 04; its task 4.1 on 05 task 2.3 | T+2d 12h 20m | — |
+| `/workspace/scripts/plan-tmuxtogo-rename-06-cutover.md` | IN PROGRESS (started 2026-12-17) | 03, 05 (release tasks) | T+3d 16h 50m | 1.1 |
 
 Paths are today's; after 04 the webtmux and webtmux-ios files live under `/workspace/tmuxtogo` and
 `/workspace/tmuxtogo-ios` with `tmuxtogo` in their names.
@@ -114,7 +115,9 @@ Paths are today's; after 04 the webtmux and webtmux-ios files live under `/works
 - [x] 1.2 (P0, work 20m, T+12h) Start 02 after 01. Started 2026-12-10 00:10.
 - [x] 1.3 (P0, work 20m, T+1d 17h 20m) Start 04 after 02 has landed; move this master's worktree with the folders (`git worktree repair`).
 - [x] 1.4 (P0, work 20m, T+1d 17h 20m) Start 05 and 03 side by side after 04; 03's last task waits on 05's release.
-- [ ] 1.5 (P0, work 20m, T+2d 15h 20m) Start 06 after 03 and 05 have landed.
+- [x] 1.5 (P0, work 20m, T+2d 15h 20m) Start 06 after 03 and 05 have landed. Actual 2026-12-17.
+  Deviation: started with 05 at 6 of 8. What 06 deletes depends only on the release (05 2.2-2.3, done);
+  05's open 1.1 (domain, GitHub description and topics) touches nothing 06 removes. User asked 2026-12-17 to close out the rename.
 - [ ] 1.6 (P0, wait 1d 1h 30m, T+3d 16h 50m) 06 runs (its user step is most of it); the subplan waits so far are inside this gap.
 
 ### Phase 2 — Close (sonnet; ends T+3d 17h 20m)
@@ -142,6 +145,7 @@ Paths are today's; after 04 the webtmux and webtmux-ios files live under `/works
 
 ## Status log
 
+- 2026-12-17: ledger caught up (03 COMPLETE 12-11; 05 6 of 8, only the user's 1.1 and the close left); 06 started early (see 1.5).
 - 2026-12-10 17:30: 04 COMPLETE (host cut over, folders and Mac bares renamed, worktrees repaired); GitHub repo renamed to sparant/TmuxToGo (fork link kept, old URL redirects); v1.0.0 tagged on local-main eb6eb3f after tests passed; publish and staging wait on the user's host script.
 - 2026-12-10 02:00: 02 COMPLETE and landed (local-main 01aa52b1); 04 tooling landed (scripts c9b7bf9, Claude 6a28c67), host script written; 03 started early in parallel (builds, unit/Go/linux tests green; 6 UI classes need the new release).
 - 2026-12-10 00:10: 01 COMPLETE (614 prefix tokens kept, 8 dropped; dry-run within 1.5% of census on files and paths); 02 started.

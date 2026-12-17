@@ -1,6 +1,6 @@
 # plan-tmuxtogo-rename-05-public — the public name: domain, GitHub fork, first TmuxToGo release, App Store identity
 
-**Status:** IN PROGRESS — 3 of 8 tasks — 2026-12-10
+**Status:** IN PROGRESS — 6 of 8 tasks — 2026-12-17
 **Kind:** subplan of plan-tmuxtogo-rename.md
 **ETA:** T+22h 10m (work 2h 10m, wait 20h); launch: 2026-12-10
 **Ends on the master's clock:** T+2d 15h 20m
@@ -33,7 +33,8 @@ When the developer account exists, the App Store name and bundle id are reserved
 
 ## Next
 
-2.2: the user runs `bash ~/Uploads/create-tmuxtogo-release.sh v1.0.0` on the Mac; then 2.3. 2026-12-10.
+1.1 (user): register tmuxtogo.com; set the GitHub description (it still reads "Desktop Focused Web-based
+terminal with tmux-specific features") and topics (none set). Then 4.1. 2026-12-17.
 
 ## Dependencies
 
@@ -66,12 +67,17 @@ Stop if creation fails. Only `release-notes.md`, NEWS and the version change her
 - [x] 2.1 (P0, work 40m, T+5h 10m) Release notes entry for v1.0.0 (no mention of the old name, master decision); land; tag on local-main after tests pass; run `publish-tmuxtogo-tag.sh` and `prepare-tmuxtogo-release.sh` (each `--dry-run` first). Actual T+1h.
   Tag on the Mac bare and GitHub, GitHub local-main at eb6eb3f; assets staged in the Mac's
   `~/Uploads/tmuxtogo-v1.0.0/`. The Mac bare's `github` remote now names sparant/TmuxToGo.
-- [ ] 2.2 (P0, wait 12h, T+17h 10m) User runs `bash ~/Uploads/create-tmuxtogo-release.sh v1.0.0` on the Mac.
-- [ ] 2.3 (P0, work 30m, T+17h 40m) Verify every asset URL unauthenticated and the sums; tell 03 the pin is ready.
+- [x] 2.2 (P0, wait 12h, T+17h 10m) User runs `bash ~/Uploads/create-tmuxtogo-release.sh v1.0.0` on the Mac. Actual: published 2026-12-10 17:52 UTC (GitHub API).
+- [x] 2.3 (P0, work 30m, T+17h 40m) Verify every asset URL unauthenticated and the sums; tell 03 the pin is ready. Actual 2026-12-17.
+  All 13 assets (6 servers, 5 launchers, both sums files) downloaded without a login from
+  `github.com/sparant/tmuxtogo/releases/download/v1.0.0/`; `sha256sum -c` OK for all 11 binaries. 03 had
+  already moved `TMUXTOGO_RELEASE` to v1.0.0 (ae5fc19) and is COMPLETE.
 
 ### Phase 2 — App Store identity and close (user + sonnet; ends T+22h 10m)
 
-- [ ] 3.1 (P1, wait 4h, T+21h 40m) If the Apple developer account exists: user reserves the name TmuxToGo and registers `com.sparant.tmuxtogo` in App Store Connect. If not: confirm the tip-jar plan carries the new ids as owed.
+- [x] 3.1 (P1, wait 4h, T+21h 40m) If the Apple developer account exists: user reserves the name TmuxToGo and registers `com.sparant.tmuxtogo` in App Store Connect. If not: confirm the tip-jar plan carries the new ids as owed. Actual 2026-12-17.
+  No developer account yet. Already carried as owed with the new ids: the app's WORKLIST release item B2
+  (App Store Connect record, bundle id `com.sparant.tmuxtogo`, as in `project.yml`) and the tip-jar plan's Q2 (store name).
 - [ ] 4.1 (P0, work 30m, T+22h 10m) Mark COMPLETE; land and remove the worktree.
 
 ## Trade-offs and decisions
@@ -82,6 +88,7 @@ Stop if creation fails. Only `release-notes.md`, NEWS and the version change her
 
 ## Status log
 
+- 2026-12-17: 2.2 found done (published 12-10), 2.3 verified (13 assets, sums OK), 3.1 confirmed owed in the app WORKLIST (B2) and the tip-jar plan (Q2); 1.1 open: tmuxtogo.com still unregistered (RDAP 404), no description or topics.
 - 2026-12-10: v1.0.0 published to the Mac bare and GitHub; release assets staged on the Mac.
 - 2026-12-10: GitHub renamed by the user; tests green on local-main eb6eb3f (node 2390, go 14 packages, integrations, name-lint); tagged v1.0.0 there.
 - 2026-12-10: release is v1.0.0, not v0.6.0: release-notes.md was already drafted as v1.0.0 (local-main 086d373c, "the next release is v1.0.0").
