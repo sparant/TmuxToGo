@@ -1,6 +1,6 @@
 # plan-tmuxtogo-rename-05-public — the public name: domain, GitHub fork, first TmuxToGo release, App Store identity
 
-**Status:** IN PROGRESS — 6 of 8 tasks — 2026-12-17
+**Status:** COMPLETE — 8 of 8 tasks — 2026-12-17
 **Kind:** subplan of plan-tmuxtogo-rename.md
 **ETA:** T+22h 10m (work 2h 10m, wait 20h); launch: 2026-12-10
 **Ends on the master's clock:** T+2d 15h 20m
@@ -33,8 +33,7 @@ When the developer account exists, the App Store name and bundle id are reserved
 
 ## Next
 
-1.1 (user): register tmuxtogo.com; set the GitHub description (it still reads "Desktop Focused Web-based
-terminal with tmux-specific features") and topics (none set). Then 4.1. 2026-12-17.
+Nothing — complete.
 
 ## Dependencies
 
@@ -55,7 +54,10 @@ Stop if creation fails. Only `release-notes.md`, NEWS and the version change her
 - [x] 0.1 (P0, work 10m, T+10m) Gate check; create the worktree. Actual T+5m.
   Deviation: no worktree. The v1.0.0 release notes were already on local-main (086d373c), so there was
   nothing to change on a release branch.
-- [ ] 1.1 (P0, wait 4h, T+4h 10m) User: register tmuxtogo.com (and .app if wanted); on GitHub rename `sparant/webtmux` → `sparant/tmuxtogo`, set description and topics (tmux, terminal, ios).
+- [x] 1.1 (P0, wait 4h, T+4h 10m) User: register tmuxtogo.com (and .app if wanted); on GitHub rename `sparant/webtmux` → `sparant/tmuxtogo`, set description and topics (tmux, terminal, ios).
+  Actual 2026-12-17: GitHub rename done (1.2). Deviation, user ruling 2026-12-17: the domain
+  (tmuxtogo.com unregistered) and the GitHub description and topics are follow-up work, tracked as N10
+  in `/workspace/tmuxtogo-ios/WORKLIST.md`'s release punch list.
 - [x] 1.2 (P0, work 20m, T+4h 30m) Check the rename, the fork link and the redirect; update the Mac bare's GitHub remote URL through a host script line if `publish-tmuxtogo-tag.sh` reads it from git config. Actual T+10m.
   The API shows `sparant/TmuxToGo`, fork of chrismccord/webtmux; `/sparant/webtmux` answers 301 and
   `/sparant/tmuxtogo` 200 (GitHub names are case-insensitive, so the `sparant/tmuxtogo` slug in the
@@ -78,7 +80,7 @@ Stop if creation fails. Only `release-notes.md`, NEWS and the version change her
 - [x] 3.1 (P1, wait 4h, T+21h 40m) If the Apple developer account exists: user reserves the name TmuxToGo and registers `com.sparant.tmuxtogo` in App Store Connect. If not: confirm the tip-jar plan carries the new ids as owed. Actual 2026-12-17.
   No developer account yet. Already carried as owed with the new ids: the app's WORKLIST release item B2
   (App Store Connect record, bundle id `com.sparant.tmuxtogo`, as in `project.yml`) and the tip-jar plan's Q2 (store name).
-- [ ] 4.1 (P0, work 30m, T+22h 10m) Mark COMPLETE; land and remove the worktree.
+- [x] 4.1 (P0, work 30m, T+22h 10m) Mark COMPLETE; land and remove the worktree.
 
 ## Trade-offs and decisions
 
@@ -88,6 +90,7 @@ Stop if creation fails. Only `release-notes.md`, NEWS and the version change her
 
 ## Status log
 
+- 2026-12-17: COMPLETE; domain, description and topics moved to follow-up (N10, user ruling).
 - 2026-12-17: 2.2 found done (published 12-10), 2.3 verified (13 assets, sums OK), 3.1 confirmed owed in the app WORKLIST (B2) and the tip-jar plan (Q2); 1.1 open: tmuxtogo.com still unregistered (RDAP 404), no description or topics.
 - 2026-12-10: v1.0.0 published to the Mac bare and GitHub; release assets staged on the Mac.
 - 2026-12-10: GitHub renamed by the user; tests green on local-main eb6eb3f (node 2390, go 14 packages, integrations, name-lint); tagged v1.0.0 there.
