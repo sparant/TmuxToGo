@@ -312,6 +312,28 @@ class CopyBufferStore {
     this._changed('paste');
   }
 
+  // A copy the HOST made somewhere this page cannot see (the iPhone app's service
+  // views: code-server's "Copy Relative Path", ⌘C in a service; host bridge
+  // `adoptCopy`). Like pasted(): into the ring's write slot and shared with the other
+  // clients, with no clipboard write (the host already put it on its own clipboard, so
+  // the clipboard holds it). Unlike pasted() it is a COPY: copy-notice.js's rule
+  // decides its notice, and subscribers hear 'copy'. Returns the notice text ('' when
+  // there is nothing to announce: no text, or the same copy again within ECHO_MS).
+  adopted(text) {
+    const s = String(text ?? '');
+    if (!s) return '';
+    const notice = copyNotices.forTerminal(s);
+    const before = this.ring.focused;
+    const entry = this.ring.copy(s);
+    if (!entry) return '';
+    copyNotices.copied(entry.text);
+    if (entry !== before) this._shareSlot(entry);
+    this._clipboardFor = entry.text;
+    this.clipboardOk = true;
+    this._changed('copy');
+    return notice;
+  }
+
   // Focus an entry — and put it on the system clipboard, which is what makes
   // "copy/paste operate on the focused buffer" true rather than merely claimed.
   focus(id) {
