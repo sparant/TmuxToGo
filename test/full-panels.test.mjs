@@ -260,3 +260,15 @@ test('FullPlacer: places at once and on the next two frames, then on events; sto
   p.stop();
   assert.equal([...listeners.keys()].length, 0, 'every listener removed');
 });
+
+test('fullPad: a full-screen panel covers the box, the cut-outs become its padding', async () => {
+  const { fullPad } = await import('../resources/js/full-panels.js');
+  const island = { x: 133, y: 11, width: 126, height: 37 };
+  assert.deepEqual(fullPad({ width: 393, height: 852, clear: [island] }),
+    { box: { x: 0, y: 0, width: 393, height: 852 }, pad: { top: 48, left: 0, bottom: 0, right: 0 } }, 'portrait: padded below the island');
+  const side = { x: 11, y: 133, width: 37, height: 126 };
+  assert.deepEqual(fullPad({ width: 852, height: 393, clear: [side] }).pad, { top: 0, left: 48, bottom: 0, right: 0 }, 'landscape: beside it');
+  // A blocked rectangle (a camera housing) still cuts the box itself; no padding.
+  assert.deepEqual(fullPad({ width: 466, height: 678, blocked: [{ x: 382, y: 44, width: 84, height: 38 }] }),
+    { box: { x: 0, y: 82, width: 466, height: 596 }, pad: { top: 0, left: 0, bottom: 0, right: 0 } });
+});

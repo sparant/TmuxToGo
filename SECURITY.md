@@ -289,6 +289,24 @@ Accepted on `ttgios` (field `ev`):
 | `close` | A terminal socket closed: a reconnect-ladder event unless the page closed it itself |
 <!-- /bridge-messages -->
 
+A service the app shows in its own region (item 106) is another web view, with
+one channel of its own: `ttgServiceCopy`, posted by a script the app injects into
+the service's page (it wraps `navigator.clipboard.writeText` and `write` and
+listens for the `copy` event, then calls the original). Its messages are
+`{ text, source }`; the service's own scripts can post them too, so the text is
+treated as the service's copy and nothing more: the app puts it on the iOS
+pasteboard (as the service's own clipboard write would) and hands it to the page
+as the `adoptCopy` command, which adds it to the Clipboard ring. It reaches
+nothing else, and is cut at 1 MB.
+
+<!-- bridge-messages:ttgServiceCopy -->
+| Source | What the app does with it |
+| --- | --- |
+| `writeText` | The service called `navigator.clipboard.writeText`: the text to the pasteboard and the Clipboard ring |
+| `write` | The service called `navigator.clipboard.write` with a `text/plain` item: the same |
+| `copy` | A `copy` event in the service (⌘C, `execCommand('copy')`): its text, else the selection: the same |
+<!-- /bridge-messages -->
+
 In the other direction the app calls the page's `window.tmuxToGoHost`
 functions (profile, view, commands, settings, reading the copy buffers or the
 visible text for the compose field); those carry layout and terminal-input

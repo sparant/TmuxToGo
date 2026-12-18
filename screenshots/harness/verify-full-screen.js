@@ -134,7 +134,11 @@ async function run(name, type) {
     panels: Object.fromEntries(PANELS.map((p) => [p, { shown: p === id, presentation: p === 'lastUsed' ? 'float' : 'full', collapsed: false, section: p === 'windows' ? 'windows' : null }])),
     profile: { ...PROFILE, toolbarHidden: true, panelFull: true, ...(clear ? { panelClear: [clear] } : {}) },
   });
-  const under = (page, r) => page.evaluate((r) => {
+  // What a full-screen panel holds (its leaves: text, buttons, rows' parts) must keep clear of the
+  // island; its surface (the host, the grid's bar, Exposé's backdrop) runs under it, so nothing of
+  // the terminal shows beside the island (user, 2026-12-18: the Windows list cut back below the
+  // island left a strip of terminal across the top). `p`: a point in that strip, beside the island.
+  const under = (page, r, p) => page.evaluate(([r, p]) => {
     const hit = [];
     const drawn = (el) => {
       const b = el.getBoundingClientRect();
@@ -146,52 +150,64 @@ async function run(name, type) {
       return b;
     };
     const sm = window.splitManager;
-    // The panels' hosts and what their shadow roots draw (Exposé and the pinned grid draw their
-    // overlay inside the shadow root, the host itself may have no box).
-    const boxes = [['sidebar', sm?.sidebar]];
-    for (const e of document.querySelectorAll('*')) {
-      if (!e.localName.startsWith('tmuxtogo-') || e.localName === 'tmuxtogo-toolbar') continue;
-      boxes.push([e.localName, e]);
-      const name = (c) => `${e.localName} ${c.localName}${c.className ? '.' + String(c.className).split(' ')[0] : ''}`;
-      for (const c of e.shadowRoot ? e.shadowRoot.children : []) {
-        if (c.localName === 'style') continue;
-        // A backdrop is decoration that runs to the edges (under the island too): what it holds
-        // (Exposé's head and grid, inside its padding) is what must keep clear.
-        if (String(c.className).includes('backdrop')) { for (const k of c.children) boxes.push([name(k), k]); continue; }
-        boxes.push([name(c), c]);
-      }
-    }
+    const panels = [sm?.sidebar, ...[...document.querySelectorAll('*')].filter((e) => e.localName.startsWith('tmuxtogo-') && e.localName !== 'tmuxtogo-toolbar')].filter(Boolean);
+    const label = (host, el) => `${host.localName} ${el.localName}${el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''}`;
+    // Leaves, through shadow roots and slots' light children.
+    const kids = (el) => [...(el.shadowRoot ? el.shadowRoot.children : []), ...el.children].filter((c) => c.localName !== 'style' && c.localName !== 'slot');
     let any = 0;
-    for (const [n, el] of boxes) {
-      if (!el || n === 'tmuxtogo-toolbar') continue;
-      const b = drawn(el);
-      if (!b) continue;
-      any++;
-      if (b.left < r.x + r.width && b.right > r.x && b.top < r.y + r.height && b.bottom > r.y) hit.push(n);
-    }
+    const seen = new Set();
+    const walk = (host, el) => {
+      if (seen.has(el)) return;
+      seen.add(el);
+      const k = kids(el);
+      if (k.length === 0 && el !== host) {
+        const b = drawn(el);
+        if (!b) return;
+        any++;
+        if (b.left < r.x + r.width && b.right > r.x && b.top < r.y + r.height && b.bottom > r.y) hit.push(label(host, el));
+        return;
+      }
+      for (const c of k) walk(host, c);
+    };
+    for (const h of panels) walk(h, h);
+    // The strip beside the island: covered by a panel, not the terminal.
+    let at = document.elementFromPoint(p.x, p.y);
+    while (at?.shadowRoot) { const inner = at.shadowRoot.elementFromPoint(p.x, p.y); if (!inner || inner === at) break; at = inner; }
+    let covered = false;
+    for (let e = at; e; e = e.parentElement || e.getRootNode()?.host) if (panels.includes(e)) { covered = true; break; }
     const st = window.tmuxToGoHost.getState();
-    return { hit, any, open: ['exposeOpen', 'sidebarOpen'].filter((k) => st?.[k]).concat(sm?.pip?.fullOpen ? ['pinnedGrid'] : []) };
-  }, r);
+    return { hit, any, covered, at: at ? `${at.localName}${at.id ? '#' + at.id : ''}${typeof at.className === 'string' && at.className ? '.' + at.className.split(' ')[0] : ''}` : 'none',
+      open: ['exposeOpen', 'sidebarOpen'].filter((k) => st?.[k]).concat(sm?.pip?.fullOpen ? ['pinnedGrid'] : []) };
+  }, [r, p]);
   const orient = [
-    ['portrait', { width: 390, height: 780 }, { x: 130, y: 11, width: 130, height: 37 }],
-    ['landscape', { width: 780, height: 390 }, { x: 11, y: 130, width: 37, height: 130 }],
+    ['portrait', { width: 390, height: 780 }, { x: 130, y: 11, width: 130, height: 37 }, { x: 40, y: 25 }],
+    ['landscape', { width: 780, height: 390 }, { x: 11, y: 130, width: 37, height: 130 }, { x: 25, y: 40 }],
   ];
-  for (const [o, vp, island] of orient) {
+  for (const [o, vp, island, beside] of orient) {
     await page.setViewportSize(vp);
     for (const id of ['windows', 'pinned', 'expose']) {
       await view(page, fullView(rev++));
       await settle(page);
       await view(page, fullPanel(id, island));
       await settle(page);
-      const r = await under(page, island);
-      check(t(`${o}: full-screen ${id} is drawn and clear of the island`), r.any > 0 && r.hit.length === 0, `${r.any} drawn, open [${r.open.join(',')}]; under: ${r.hit.join(', ') || 'none'}`);
+      const r = await under(page, island, beside);
+      check(t(`${o}: full-screen ${id} is drawn and what it holds is clear of the island`), r.any > 0 && r.hit.length === 0, `${r.any} drawn, open [${r.open.join(',')}]; under: ${r.hit.join(', ') || 'none'}`);
+      check(t(`${o}: full-screen ${id} covers the strip beside the island (no terminal shows)`), r.covered, `at (${beside.x},${beside.y}): ${r.at}`);
+      if (id === 'windows') {
+        // Not blind: the list cut back off the island's edge (the 2026-12-18 bug) must be reported.
+        const cut = o === 'portrait' ? ['top', `${island.y + island.height}px`] : ['left', `${island.x + island.width}px`];
+        await page.evaluate(([k, v]) => window.splitManager.sidebar.style.setProperty(k, v, 'important'), cut);
+        const bad = await under(page, island, beside);
+        check(t(`${o}: fixture with the list cut back off the island: the uncovered strip is reported`), !bad.covered, `at (${beside.x},${beside.y}): ${bad.at}`);
+        await page.evaluate((k) => window.splitManager.sidebar.style.removeProperty(k), cut[0]);
+      }
       const ins = await page.evaluate(() => ['top', 'left'].map((s) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--ttg-host-inset-${s}`)) || 0));
       check(t(`${o}: the terminal keeps no reserve under ${id}`), ins.every((v) => v === 0), ins.join(','));
       await view(page, fullView(rev++));
       await settle(page);
       await view(page, fullPanel(id, null));
       await settle(page);
-      const blind = await under(page, island);
+      const blind = await under(page, island, beside);
       check(t(`${o}: fixture without panelClear: ${id} is reported under the island`), blind.hit.length > 0, blind.hit.join(', ') || 'NOT DETECTED');
     }
   }

@@ -500,10 +500,13 @@ class TmuxToGoSidebar extends LitElement {
       overflow-x: hidden;
       transform: none;
       box-sizing: border-box;
-      padding: 0 12px 12px;
+      /* The box runs under full screen's cut-outs (the island: --ttg-full-pad-*, from
+         full-panels.js fullPad), so nothing of the terminal shows beside them; the list
+         and its head keep clear of them by this padding. */
+      padding: 0 calc(12px + var(--ttg-full-pad-r, 0px)) calc(12px + var(--ttg-full-pad-b, 0px)) calc(12px + var(--ttg-full-pad-l, 0px));
       /* What is scrolled into view (a focused field: field-lift.js, item 285) stays
-         clear of the sticky head (.full-head: 48 px and its 8 px gap). */
-      scroll-padding-top: 56px;
+         clear of the sticky head (.full-head: 48 px, the cut-out above it and its 8 px gap). */
+      scroll-padding-top: calc(56px + var(--ttg-full-pad-t, 0px));
       border-left: none;
       box-shadow: none;
       transition: none;
@@ -521,9 +524,12 @@ class TmuxToGoSidebar extends LitElement {
       display: flex;
       align-items: center;
       gap: 8px;
-      min-height: 48px;
-      margin: 0 -12px 8px;
-      padding: 0 4px 0 12px;
+      /* Its background runs to the box's edges and under a cut-out above it (the island);
+         its title and close button stay below and beside it (--ttg-full-pad-*). */
+      box-sizing: border-box;
+      min-height: calc(48px + var(--ttg-full-pad-t, 0px));
+      margin: 0 calc(-12px - var(--ttg-full-pad-r, 0px)) 8px calc(-12px - var(--ttg-full-pad-l, 0px));
+      padding: var(--ttg-full-pad-t, 0px) calc(4px + var(--ttg-full-pad-r, 0px)) 0 calc(12px + var(--ttg-full-pad-l, 0px));
       background: var(--ttg-c-16213e, #16213e);
       border-bottom: 1px solid var(--ttg-c-0f3460, #0f3460);
     }

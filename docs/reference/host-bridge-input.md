@@ -124,6 +124,20 @@ pasted in the browser. Code: `resources/js/host-bridge.js`, `SplitManager.hostPa
   "text": "/…/paste-….png " }` (`text` is what was, or with `draft` is to be, pasted) or
   `{ …, "ok": false, "error": "<reason>" }`. The page shows no notice of its own.
 
+## Copies the host made
+
+**Copies the host made** (feature `adoptCopy`, still `bridge: 2`). For a host that shows web
+content of its own (the iPhone app's service views) and wants a copy made there in the
+Clipboard ring. Code: `resources/js/host-bridge.js`, `SplitManager.adoptCopy`,
+`CopyBufferStore.adopted` (`copy-buffer-store.js`).
+
+- *Discovery.* `hello.features` has `adoptCopy`, `hello.commands` lists `adoptCopy`.
+- *`command('adoptCopy', text)`*: the text joins the ring's write slot as a copy (shared with
+  the other clients through tmux, a repeat of the focused entry makes none), with no clipboard
+  write by the page (the host's clipboard holds it already), and is announced as a terminal's
+  copy is (`copy-notice.js`: "Clipboard copy: …", not again for the same text within 2 s).
+  `true` when taken; `false` for a non-string or empty text.
+
 ## Find driven by the host
 
 **Find driven by the host** (feature `hostFind`, still `bridge: 2`). For a host that draws
