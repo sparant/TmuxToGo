@@ -230,8 +230,10 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // variables; recents-strip.js stripTrack), cornerCover (the profile's `cornerCover` { x, y,
 // width, height }: the system's status cluster over an end of the toolbar row; the recents
 // track runs on under it and scrolls clear, Exposé keeps below it; recents-strip.js
-// coverTrack). Not the host's layout `profile` above: that is hello.profile.
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences', 'appTrace', 'sequenceGroups', 'viewToolsTray', 'cornerCover', 'viewKeys']);
+// coverTrack), panelClear (the profile's `panelClear` [{ x, y, width, height }]: full screen's
+// cut-outs, which only the full-screen panels and Exposé keep clear of; full-panels.js fullBox).
+// Not the host's layout `profile` above: that is hello.profile.
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences', 'appTrace', 'sequenceGroups', 'viewToolsTray', 'cornerCover', 'viewKeys', 'panelClear']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -404,6 +406,12 @@ export function normalizeProfile(p, settingsGroups = null, { views = false, comp
   // kept when it is a rectangle with a size, else absent.
   const cover = isObj(p) ? rect(p.cornerCover) : null;
   if (cover && cover.width > 0 && cover.height > 0) out.cornerCover = cover;
+  // Full screen's cut-outs (feature panelClear: the island, a camera housing): only the
+  // full-screen panels keep clear of them (full-panels.js fullBox, Exposé's _placeClear); the
+  // terminal runs under them. Kept when rectangles with a size, at most MAX_BLOCKED; else absent.
+  const clear = isObj(p) && Array.isArray(p.panelClear)
+    ? p.panelClear.map(rect).filter((r) => r && r.width > 0 && r.height > 0).slice(0, MAX_BLOCKED) : [];
+  if (clear.length) out.panelClear = clear;
   if (views) out.focusView = isObj(p) && p.focusView === true;
   // The host's instance id (scope of the one-window-one-view rule; view-identity.js
   // pageScope): kept when well formed, else null (the page then uses one scope per host).
@@ -985,9 +993,11 @@ export function createHostBridge({
       if (on) {
         for (const s of SIDES) root?.style?.setProperty?.(`--ttg-full-inset-${s}`, `${profile.insets[s]}px`);
         root?.setAttribute?.('data-ttg-full-blocked', JSON.stringify(profile.blocked || []));
+        root?.setAttribute?.('data-ttg-full-clear', JSON.stringify(profile.panelClear || []));
       } else if (fullOn) {
         for (const s of SIDES) root?.style?.removeProperty?.(`--ttg-full-inset-${s}`);
         root?.removeAttribute?.('data-ttg-full-blocked');
+        root?.removeAttribute?.('data-ttg-full-clear');
       }
     } catch { /* no DOM */ }
     fullOn = on;

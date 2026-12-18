@@ -215,6 +215,28 @@ test('fullBoxInputs: what the bridge put on the root', () => {
   assert.equal(i.blocked.length, 1);
 });
 
+// Full screen (the iPhone app's floating group, panelClear): the island over the box's top edge
+// cuts the box back below it, as a camera housing does.
+test('fullBox: full screen\'s cut-outs (panelClear) cut the box from the edge that loses least', () => {
+  const island = { x: 133, y: 11, width: 126, height: 37 };
+  assert.deepEqual(fullBox({ width: 393, height: 852, clear: [island] }), { x: 0, y: 48, width: 393, height: 804 }, 'portrait: below the island');
+  const side = { x: 11, y: 133, width: 37, height: 126 };
+  assert.deepEqual(fullBox({ width: 852, height: 393, clear: [side] }), { x: 48, y: 0, width: 804, height: 393 }, 'landscape: beside it');
+  const right = { x: 804, y: 133, width: 37, height: 126 };
+  assert.deepEqual(fullBox({ width: 852, height: 393, clear: [right] }), { x: 0, y: 0, width: 804, height: 393 });
+  // blocked keeps its top-or-bottom rule (a housing in the strip), unchanged by the new field.
+  assert.deepEqual(fullBox({ width: 852, height: 393, blocked: [side] }), fullBox({ width: 852, height: 393, blocked: [side], clear: [] }));
+  assert.deepEqual(fullBox({ width: 393, height: 852 }), { x: 0, y: 0, width: 393, height: 852 }, 'none: the whole box');
+});
+
+test('fullBoxInputs: full screen\'s cut-outs from data-ttg-full-clear', () => {
+  const attrs = { 'data-ttg-full-clear': '[{"x":133,"y":11,"width":126,"height":37}]' };
+  const doc = { documentElement: { clientWidth: 393, clientHeight: 852, style: { getPropertyValue: () => '' }, getAttribute: (k) => attrs[k] || null } };
+  const i = fullBoxInputs(doc);
+  assert.equal(i.clear.length, 1);
+  assert.deepEqual(i.blocked, []);
+});
+
 // ---- FullPlacer: placed at once, on the next two frames, and on each event ------------
 import { FullPlacer, SETTLE_FRAMES } from '../resources/js/full-panels.js';
 
