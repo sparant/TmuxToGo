@@ -499,6 +499,17 @@ export class SplitManager {
     return true;
   }
 
+  // A copy the native host made in a view of its own (host bridge `adoptCopy`, feature
+  // adoptCopy: the iPhone app's service views): into the ring as a copy (no clipboard
+  // write, the host's clipboard already has it) and announced like a terminal's copy.
+  adoptCopy(text) {
+    const s = String(text ?? '');
+    if (!s) return false;
+    const notice = copyBuffers.adopted(s);
+    if (notice) this.showNotice(notice);
+    return true;
+  }
+
   // ---- the host's compose bar (host bridge feature `compose`) ------------------
 
   // The host's draft (bridge `pasteDraft`): pasteFromHost's rules and xterm's paste

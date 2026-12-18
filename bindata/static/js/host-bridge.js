@@ -303,6 +303,12 @@ export const COMPOSE_COMMANDS = Object.freeze(['pasteDraft']);
 // and its command.
 export const PASTE_IMAGE_FEATURE = 'pasteImage';
 export const PASTE_IMAGE_COMMANDS = Object.freeze(['pasteImage']);
+// With a manager that adopts copies (SplitManager.adoptCopy): the feature and its command
+// adoptCopy (text). A copy the host made in a view of its own (the iPhone app's service
+// views) joins the clipboard ring as a copy, announced like a terminal's; the page writes
+// no clipboard (the host's already holds it). False for a non-string or empty text.
+export const ADOPT_COPY_FEATURE = 'adoptCopy';
+export const ADOPT_COPY_COMMANDS = Object.freeze(['adoptCopy']);
 // With a host-find source: a host draws the find field itself and drives the page's find
 // in scrollback (README § Host bridge, "Find driven by the host"): the commands, state.find,
 // the profile field hostFind and the `find` message.
@@ -1168,7 +1174,8 @@ export function createHostBridge({
       commands: [...COMMANDS, ...(typeof manager?.setApplicationProse === 'function' ? APPLICATIONS_COMMANDS : []), ...(settings ? SETTINGS_COMMANDS : []), ...(composeOn ? COMPOSE_COMMANDS : []), ...(viewsOn ? VIEW_COMMANDS : []),
         ...(findOn ? HOST_FIND_COMMANDS : []), ...(exFilterOn ? HOST_EXPOSE_FILTER_COMMANDS : []),
         ...(otherOn ? OTHER_TERMINAL_COMMANDS : []), ...(manager?.services ? SERVICES_COMMANDS : []),
-        ...(typeof manager?.hostPasteImage === 'function' ? PASTE_IMAGE_COMMANDS : [])],
+        ...(typeof manager?.hostPasteImage === 'function' ? PASTE_IMAGE_COMMANDS : []),
+        ...(typeof manager?.adoptCopy === 'function' ? ADOPT_COPY_COMMANDS : [])],
     };
     hello.features = FEATURES.filter((f) => panels || !PANEL_FEATURES.includes(f));
     if (settings) hello.features.push(SETTINGS_FEATURE, OPEN_SETTINGS_FEATURE, HOST_HANDLES_FEATURE);
@@ -1180,6 +1187,7 @@ export function createHostBridge({
     }
     if (composeOn) hello.features.push(COMPOSE_FEATURE);
     if (typeof manager?.hostPasteImage === 'function') hello.features.push(PASTE_IMAGE_FEATURE);
+    if (typeof manager?.adoptCopy === 'function') hello.features.push(ADOPT_COPY_FEATURE);
     if (manager?.services) hello.features.push(SERVICES_FEATURE, SERVICE_INSTANCES_FEATURE);
     if (typeof manager?.setApplicationProse === 'function') hello.features.push(APPLICATIONS_FEATURE);
     if (findOn) hello.features.push(HOST_FIND_FEATURE);
@@ -1693,6 +1701,10 @@ export function createHostBridge({
           if (!l || typeof manager.hostSetServerSequences !== 'function') return false;
           return manager.hostSetServerSequences(l) === true;
         }
+        case 'adoptCopy':
+          // Feature adoptCopy: a copy made in one of the host's own views joins the ring.
+          if (typeof args !== 'string' || !args || typeof manager.adoptCopy !== 'function') return false;
+          return manager.adoptCopy(args) === true;
         case 'pasteImage': {
           // Feature pasteImage: true when taken; pasteImageResult follows.
           const a = pasteImageArg(args);
