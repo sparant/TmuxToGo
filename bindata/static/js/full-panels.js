@@ -161,13 +161,32 @@ export function fullBoxInputs(doc) {
   };
 }
 
+// What full screen's cut-outs (panelClear) take from the box, as padding: a full-screen panel
+// covers the whole box, under the island too (nothing of the terminal shows beside it), and
+// keeps what it holds clear of the cut-outs by this padding (user, 2026-12-18: the Windows list
+// cut back below the island left the terminal showing in a strip across the top).
+export function fullPad(inputs) {
+  const outer = fullBox({ ...inputs, clear: [] });
+  const inner = fullBox(inputs);
+  return {
+    box: outer,
+    pad: {
+      top: inner.y - outer.y,
+      left: inner.x - outer.x,
+      bottom: (outer.y + outer.height) - (inner.y + inner.height),
+      right: (outer.x + outer.width) - (inner.x + inner.width),
+    },
+  };
+}
+
 // Place `el` (absolutely positioned, a child of `parent`'s containing block) on the
-// full-screen box; returns the box. Every call measures again: on opening, and on every
+// full-screen box less its blocked rectangles, with the cut-outs (panelClear) as the
+// padding --ttg-full-pad-t/r/b/l; returns the box. Every call measures again: on opening, and on every
 // resize of the page or change of the profile (FullPlacer below).
 export function placeFull(el, parent, win = globalThis) {
   const doc = win.document;
   const inputs = fullBoxInputs(doc);
-  const box = fullBox(inputs);
+  const { box, pad } = fullPad(inputs);
   const o = containerOffset(parent, (e) => win.getComputedStyle(e));
   const s = el.style;
   // Anchored on all four sides of the containing block, not given a width: when the page
@@ -180,6 +199,10 @@ export function placeFull(el, parent, win = globalThis) {
   s.setProperty('--ttg-full-b', `${(o.y + cbH) - (box.y + box.height)}px`);
   s.setProperty('--ttg-full-w', `${box.width}px`);
   s.setProperty('--ttg-full-h', `${box.height}px`);
+  s.setProperty('--ttg-full-pad-t', `${pad.top}px`);
+  s.setProperty('--ttg-full-pad-r', `${pad.right}px`);
+  s.setProperty('--ttg-full-pad-b', `${pad.bottom}px`);
+  s.setProperty('--ttg-full-pad-l', `${pad.left}px`);
   return box;
 }
 
