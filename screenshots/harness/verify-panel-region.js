@@ -277,6 +277,15 @@ async function newPage(browser, opts, profile, errors) {
       await route.fulfill({ response: res, body });
     });
   }
+  if (process.env.BREAK === 'rowgap') {
+    await ctx.route('**/js/components/sidebar.js', async (route) => {
+      const res = await route.fetch();
+      const body = (await res.text())
+        .replace('    if (this.region) {\n      return html`<div class=${cls}', '    if (false) {\n      return html`<div class=${cls}')
+        .replace('    if (this.full) {\n      return html`<div class=${cls}', '    if (false) {\n      return html`<div class=${cls}');
+      await route.fulfill({ response: res, body });
+    });
+  }
   if (process.env.BREAK === 'toolbarplace') {
     await ctx.route('**/js/panel-host.js', async (route) => {
       const res = await route.fetch();
@@ -1247,9 +1256,13 @@ async function part10(browser, errors) {
 
 // ---- part 11: the floating sidebar after the region (user, 2026-12-18) --------------------
 // Flat with the windows sidebar open, into the book split (the sidebar shown in the region) and
-// flat again: the open floating sidebar's rows came back spread apart (each row's track taller
-// than the row). The rows stay packed as before the region came: the same pitch, the same top.
-// BREAK=rowgap serves sidebar.js with the region-leaving fix undone: part 11 must then fail.
+// flat again: the open floating sidebar's rows came back spread apart (each row's track a line
+// taller than the row: the phone's WebKit kept the region's sizes; Chromium and desktop WebKit
+// relay them, so the spacing check alone cannot fail here). The list is built afresh for each
+// layout (sidebar.js renderWindowList: a template per layout), so nothing of the region's
+// layout is left: the list element after is a new one, and the rows are packed as before the
+// region came (same pitch, same top). BREAK=rowgap serves sidebar.js with one template for
+// all layouts: part 11 must then fail.
 
 async function part11(browser, errors, engine = 'chromium') {
   const label = `after-region (${engine})`;
@@ -1275,6 +1288,7 @@ async function part11(browser, errors, engine = 'chromium') {
   const pitch = (r) => r.rows.slice(1).map((x, i) => x.y - r.rows[i].y);
   await page.evaluate(() => { const sb = window.splitManager.sidebar; if (sb.collapsed) sb.toggleCollapsed(); });
   await sleep(800);
+  await page.evaluate(() => { for (const l of window.splitManager.sidebar.shadowRoot.querySelectorAll('.window-tabs')) l.__beforeRegion = true; });
   const before = await rows();
   check(`${label}: flat: the floating sidebar is open with its rows`, before.open && before.rows.length >= 3, JSON.stringify(before));
   await setProfile(page, profileOf(pose));
@@ -1286,6 +1300,10 @@ async function part11(browser, errors, engine = 'chromium') {
   await page.evaluate(() => { const sb = window.splitManager.sidebar; if (sb.collapsed) sb.toggleCollapsed(); });
   await sleep(800);
   const after = await rows();
+  const kept = await page.evaluate(() => [...window.splitManager.sidebar.shadowRoot.querySelectorAll('.window-tabs')].filter((l) => l.__beforeRegion).length);
+  const layouts = await page.evaluate(() => [...window.splitManager.sidebar.shadowRoot.querySelectorAll('.window-tabs')].map((l) => l.dataset.layout).join(','));
+  check(`${label}: …the window lists were built afresh for the floating layout (none kept from before the region)`,
+    kept === 0 && /^list(,list)*$/.test(layouts), JSON.stringify({ kept, layouts }));
   await page.screenshot({ path: `/src/screenshots/verify/panel-after-region-sidebar-${engine}.png` });
   check(`${label}: flat again: the sidebar is open, not in the region`, after.open && !/ttg-panel-region/.test(after.cls), after.cls);
   check(`${label}: …its rows packed as before the region (same pitch, same top)`,
