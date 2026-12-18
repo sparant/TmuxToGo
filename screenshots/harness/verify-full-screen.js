@@ -152,8 +152,13 @@ async function run(name, type) {
     for (const e of document.querySelectorAll('*')) {
       if (!e.localName.startsWith('tmuxtogo-') || e.localName === 'tmuxtogo-toolbar') continue;
       boxes.push([e.localName, e]);
+      const name = (c) => `${e.localName} ${c.localName}${c.className ? '.' + String(c.className).split(' ')[0] : ''}`;
       for (const c of e.shadowRoot ? e.shadowRoot.children : []) {
-        if (c.localName !== 'style') boxes.push([`${e.localName} ${c.localName}${c.className ? '.' + String(c.className).split(' ')[0] : ''}`, c]);
+        if (c.localName === 'style') continue;
+        // A backdrop is decoration that runs to the edges (under the island too): what it holds
+        // (Exposé's head and grid, inside its padding) is what must keep clear.
+        if (String(c.className).includes('backdrop')) { for (const k of c.children) boxes.push([name(k), k]); continue; }
+        boxes.push([name(c), c]);
       }
     }
     let any = 0;
