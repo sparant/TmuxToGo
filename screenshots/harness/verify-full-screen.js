@@ -146,7 +146,16 @@ async function run(name, type) {
       return b;
     };
     const sm = window.splitManager;
-    const boxes = [['sidebar', sm?.sidebar], ...[...document.querySelectorAll('*')].filter((e) => e.localName.startsWith('tmuxtogo-')).map((e) => [e.localName, e])];
+    // The panels' hosts and what their shadow roots draw (Exposé and the pinned grid draw their
+    // overlay inside the shadow root, the host itself may have no box).
+    const boxes = [['sidebar', sm?.sidebar]];
+    for (const e of document.querySelectorAll('*')) {
+      if (!e.localName.startsWith('tmuxtogo-') || e.localName === 'tmuxtogo-toolbar') continue;
+      boxes.push([e.localName, e]);
+      for (const c of e.shadowRoot ? e.shadowRoot.children : []) {
+        if (c.localName !== 'style') boxes.push([`${e.localName} ${c.localName}${c.className ? '.' + String(c.className).split(' ')[0] : ''}`, c]);
+      }
+    }
     let any = 0;
     for (const [n, el] of boxes) {
       if (!el || n === 'tmuxtogo-toolbar') continue;
@@ -155,7 +164,8 @@ async function run(name, type) {
       any++;
       if (b.left < r.x + r.width && b.right > r.x && b.top < r.y + r.height && b.bottom > r.y) hit.push(n);
     }
-    return { hit, any };
+    const st = window.tmuxToGoHost.getState();
+    return { hit, any, open: ['exposeOpen', 'sidebarOpen'].filter((k) => st?.[k]).concat(sm?.pip?.fullOpen ? ['pinnedGrid'] : []) };
   }, r);
   const orient = [
     ['portrait', { width: 390, height: 780 }, { x: 130, y: 11, width: 130, height: 37 }],
@@ -169,7 +179,7 @@ async function run(name, type) {
       await view(page, fullPanel(id, island));
       await settle(page);
       const r = await under(page, island);
-      check(t(`${o}: full-screen ${id} is drawn and clear of the island`), r.any > 0 && r.hit.length === 0, `${r.any} drawn; under: ${r.hit.join(', ') || 'none'}`);
+      check(t(`${o}: full-screen ${id} is drawn and clear of the island`), r.any > 0 && r.hit.length === 0, `${r.any} drawn, open [${r.open.join(',')}]; under: ${r.hit.join(', ') || 'none'}`);
       const ins = await page.evaluate(() => ['top', 'left'].map((s) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--ttg-host-inset-${s}`)) || 0));
       check(t(`${o}: the terminal keeps no reserve under ${id}`), ins.every((v) => v === 0), ins.join(','));
       await view(page, fullView(rev++));
