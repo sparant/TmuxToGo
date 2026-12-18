@@ -205,6 +205,19 @@ export class TmuxToGoPip extends LitElement {
       width: auto; height: auto; transform: none;
       border-width: 0; flex-direction: column; z-index: 190;
       background: var(--ttg-c-10142a, #10142a);
+      /* The box runs under full screen's cut-outs (the island), so nothing of the terminal
+         shows beside them; what it holds keeps clear by this padding (full-panels.js fullPad).
+         The head takes the top's itself, so its background runs under the island. */
+      box-sizing: border-box;
+      padding: 0 var(--ttg-full-pad-r, 0px) var(--ttg-full-pad-b, 0px) var(--ttg-full-pad-l, 0px);
+    }
+    .bar[edge='full'] .full-head {
+      box-sizing: border-box;
+      min-height: calc(48px + var(--ttg-full-pad-t, 0px));
+      padding-top: var(--ttg-full-pad-t, 0px);
+      margin: 0 calc(0px - var(--ttg-full-pad-r, 0px)) 0 calc(0px - var(--ttg-full-pad-l, 0px));
+      padding-left: calc(12px + var(--ttg-full-pad-l, 0px));
+      padding-right: calc(4px + var(--ttg-full-pad-r, 0px));
     }
     .bar[edge='full'] .tbtn.corner, .bar[edge='full'] .tbtn.tobar { display: none; }
     .full-head {
