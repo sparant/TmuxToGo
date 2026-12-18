@@ -229,6 +229,12 @@ class TmuxToGoSidebar extends LitElement {
       max-width: var(--ttg-blk-maxw, none);   /* a host's blocked rectangles: js/panel-region.js */
       z-index: 50;
       box-shadow: -8px 0 24px rgba(0, 0, 0, 0.5);
+      /* Floating over the terminal, nothing reflows with its width: it is drawn at its width at
+         once. Animated, it grew from its padding after the panel region went (flat again after the
+         iPhone's book split), the names wrapped at every narrow step on the way, and the phone's
+         WebKit kept the rows that tall once it was wide again: the list came back spread apart
+         until the panel was closed and reopened (user, 2026-12-18). */
+      transition: none;
     }
 
     /* In a native host's panel region (panel-host.js): fills the region, whatever
@@ -2348,27 +2354,20 @@ class TmuxToGoSidebar extends LitElement {
   // `plus` adds the "new window" row — under EVERY session in the tree, each
   // creating its window in the session it sits under (the pane stays where it is;
   // adding a window to a session you are looking at is not a reason to go there).
-  //
-  // The list's three layouts (the floating panel's one column of subgrid rows, the panel
-  // region's and full screen's two-up cells) are three templates, so moving between them
-  // builds the list afresh. WebKit kept the rows' track heights from the region's layout:
-  // flat again after the book split, every row of the open floating sidebar stood in a track
-  // a line taller than itself until the sidebar was closed and reopened (user, 2026-12-18;
-  // iPhone only, Chromium and desktop WebKit relaid them). New elements have no old sizes.
   renderWindowList(node, { plus = false, indent = false } = {}) {
     const linking = !!this.draggingWindow && this.dragOverSession === node.name;
-    const cls = `window-tabs ${indent ? 'tree-wins' : ''} ${linking ? 'link-into' : ''}`;
-    const over = (e) => this.onWinListDragOver(e, node);
-    const leave = (e) => this.onWinListDragLeave(e);
-    const drop = (e) => this.onWinListDrop(e, node);
-    const rows = html`${node.windows.map((win, i) => this.renderWindowRow(win, i, node))}${plus ? this.renderPlusRow(node) : ''}`;
-    if (this.region) {
-      return html`<div class=${cls} data-sess=${node.name} data-layout="region" @dragover=${over} @dragleave=${leave} @drop=${drop}>${rows}</div>`;
-    }
-    if (this.full) {
-      return html`<div class=${cls} data-sess=${node.name} data-layout="full" @dragover=${over} @dragleave=${leave} @drop=${drop}>${rows}</div>`;
-    }
-    return html`<div class=${cls} data-sess=${node.name} data-layout="list" @dragover=${over} @dragleave=${leave} @drop=${drop}>${rows}</div>`;
+    return html`
+      <div
+        class="window-tabs ${indent ? 'tree-wins' : ''} ${linking ? 'link-into' : ''}"
+        data-sess=${node.name}
+        @dragover=${(e) => this.onWinListDragOver(e, node)}
+        @dragleave=${(e) => this.onWinListDragLeave(e)}
+        @drop=${(e) => this.onWinListDrop(e, node)}
+      >
+        ${node.windows.map((win, i) => this.renderWindowRow(win, i, node))}
+        ${plus ? this.renderPlusRow(node) : ''}
+      </div>
+    `;
   }
 
   // One window row: the stoplight dot + the tab (or the inline rename input). `win`

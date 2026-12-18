@@ -280,9 +280,8 @@ async function newPage(browser, opts, profile, errors) {
   if (process.env.BREAK === 'rowgap') {
     await ctx.route('**/js/components/sidebar.js', async (route) => {
       const res = await route.fetch();
-      const body = (await res.text())
-        .replace('    if (this.region) {\n      return html`<div class=${cls}', '    if (false) {\n      return html`<div class=${cls}')
-        .replace('    if (this.full) {\n      return html`<div class=${cls}', '    if (false) {\n      return html`<div class=${cls}');
+      const body = (await res.text()).replace('until the panel was closed and reopened (user, 2026-12-18). */\n      transition: none;',
+        'until the panel was closed and reopened (user, 2026-12-18). */');
       await route.fulfill({ response: res, body });
     });
   }
@@ -1256,13 +1255,13 @@ async function part10(browser, errors) {
 
 // ---- part 11: the floating sidebar after the region (user, 2026-12-18) --------------------
 // Flat with the windows sidebar open, into the book split (the sidebar shown in the region) and
-// flat again: the open floating sidebar's rows came back spread apart (each row's track a line
-// taller than the row: the phone's WebKit kept the region's sizes; Chromium and desktop WebKit
-// relay them, so the spacing check alone cannot fail here). The list is built afresh for each
-// layout (sidebar.js renderWindowList: a template per layout), so nothing of the region's
-// layout is left: the list element after is a new one, and the rows are packed as before the
-// region came (same pitch, same top). BREAK=rowgap serves sidebar.js with one template for
-// all layouts: part 11 must then fail.
+// flat again: the floating sidebar grew from its padding to its width (a width transition), the
+// names wrapped at every narrow step, and the phone's WebKit kept the rows that tall: the list came
+// back spread apart. Chromium and desktop WebKit relay the rows, so the spacing alone cannot fail
+// here; what can is the cause: from the region going until the panel is open again, the sidebar is
+// never drawn narrower than its width (sizes seen by a ResizeObserver; 0 = closed), and its rows
+// are packed as before the region (same pitch, same top). BREAK=rowgap serves sidebar.js with the
+// floating panel's width animated again: part 11 must then fail.
 
 async function part11(browser, errors, engine = 'chromium') {
   const label = `after-region (${engine})`;
@@ -1280,7 +1279,7 @@ async function part11(browser, errors, engine = 'chromium') {
       return { y: Math.round(b.top), h: Math.round(b.height) };
     });
     const cs = list ? getComputedStyle(list) : null;
-    return { open: !sb.collapsed, cls: sb.className, rows: rs,
+    return { open: !sb.collapsed, cls: sb.className, rows: rs, width: Math.round(sb.getBoundingClientRect().width),
       list: cs && { display: cs.display, height: cs.height, rows: cs.gridTemplateRows, gap: cs.rowGap, style: list.getAttribute('style') },
       row0: rs.length ? (() => { const r = sb.shadowRoot.querySelector('.window-tabs > .wrow'); const c = getComputedStyle(r);
         return { display: c.display, height: c.height, rows: c.gridTemplateRows, style: r.getAttribute('style'), kids: [...r.children].map((k) => k.className + ':' + Math.round(k.getBoundingClientRect().height)) }; })() : null };
@@ -1288,22 +1287,26 @@ async function part11(browser, errors, engine = 'chromium') {
   const pitch = (r) => r.rows.slice(1).map((x, i) => x.y - r.rows[i].y);
   await page.evaluate(() => { const sb = window.splitManager.sidebar; if (sb.collapsed) sb.toggleCollapsed(); });
   await sleep(800);
-  await page.evaluate(() => { for (const l of window.splitManager.sidebar.shadowRoot.querySelectorAll('.window-tabs')) l.__beforeRegion = true; });
   const before = await rows();
   check(`${label}: flat: the floating sidebar is open with its rows`, before.open && before.rows.length >= 3, JSON.stringify(before));
   await setProfile(page, profileOf(pose));
   await sleep(700);
   await cmd(page, 'showPanel', 'sidebar');
   await sleep(1200);
+  await page.evaluate(() => {
+    const sb = window.splitManager.sidebar;
+    const seen = window.__sbWidths = [];
+    new ResizeObserver(() => seen.push(Math.round(sb.getBoundingClientRect().width))).observe(sb);
+  });
   await setProfile(page, flat);
   await sleep(1500);
   await page.evaluate(() => { const sb = window.splitManager.sidebar; if (sb.collapsed) sb.toggleCollapsed(); });
   await sleep(800);
   const after = await rows();
-  const kept = await page.evaluate(() => [...window.splitManager.sidebar.shadowRoot.querySelectorAll('.window-tabs')].filter((l) => l.__beforeRegion).length);
-  const layouts = await page.evaluate(() => [...window.splitManager.sidebar.shadowRoot.querySelectorAll('.window-tabs')].map((l) => l.dataset.layout).join(','));
-  check(`${label}: …the window lists were built afresh for the floating layout (none kept from before the region)`,
-    kept === 0 && /^list(,list)*$/.test(layouts), JSON.stringify({ kept, layouts }));
+  const widths = await page.evaluate(() => window.__sbWidths);
+  const full = after.width;
+  check(`${label}: …from the region going until open again it is never drawn narrower than its width (${full})`,
+    widths.every((w) => w === 0 || w >= full), JSON.stringify(widths));
   await page.screenshot({ path: `/src/screenshots/verify/panel-after-region-sidebar-${engine}.png` });
   check(`${label}: flat again: the sidebar is open, not in the region`, after.open && !/ttg-panel-region/.test(after.cls), after.cls);
   check(`${label}: …its rows packed as before the region (same pitch, same top)`,
