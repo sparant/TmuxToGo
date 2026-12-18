@@ -1245,6 +1245,55 @@ async function part10(browser, errors) {
   }
 }
 
+// ---- part 11: the floating sidebar after the region (user, 2026-12-18) --------------------
+// Flat with the windows sidebar open, into the book split (the sidebar shown in the region) and
+// flat again: the open floating sidebar's rows came back spread apart (each row's track taller
+// than the row). The rows stay packed as before the region came: the same pitch, the same top.
+// BREAK=rowgap serves sidebar.js with the region-leaving fix undone: part 11 must then fail.
+
+async function part11(browser, errors) {
+  const label = 'after-region';
+  const pose = { vp: { width: 951, height: 669 }, panelRegion: { x: 496, y: 0, width: 455, height: 669 }, hinge: { x: 456, y: 0, width: 40, height: 669 } };
+  const opts = { viewport: pose.vp, deviceScaleFactor: 1, isMobile: true, hasTouch: true };
+  const flat = profileOf(pose, { panelRegion: null, hinge: null });
+  const { ctx, page } = await newPage(browser, opts, flat, errors);
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await sleep(3500);
+  const rows = () => page.evaluate(() => {
+    const sb = window.splitManager.sidebar;
+    const list = sb.shadowRoot.querySelector('.window-tabs');
+    const rs = [...sb.shadowRoot.querySelectorAll('.window-tabs > .wrow:not(.plus-row)')].map((r) => {
+      const b = r.getBoundingClientRect();
+      return { y: Math.round(b.top), h: Math.round(b.height) };
+    });
+    const cs = list ? getComputedStyle(list) : null;
+    return { open: !sb.collapsed, cls: sb.className, rows: rs,
+      list: cs && { display: cs.display, height: cs.height, rows: cs.gridTemplateRows, gap: cs.rowGap, style: list.getAttribute('style') },
+      row0: rs.length ? (() => { const r = sb.shadowRoot.querySelector('.window-tabs > .wrow'); const c = getComputedStyle(r);
+        return { display: c.display, height: c.height, rows: c.gridTemplateRows, style: r.getAttribute('style'), kids: [...r.children].map((k) => k.className + ':' + Math.round(k.getBoundingClientRect().height)) }; })() : null };
+  });
+  const pitch = (r) => r.rows.slice(1).map((x, i) => x.y - r.rows[i].y);
+  await page.evaluate(() => { const sb = window.splitManager.sidebar; if (sb.collapsed) sb.toggleCollapsed(); });
+  await sleep(800);
+  const before = await rows();
+  check(`${label}: flat: the floating sidebar is open with its rows`, before.open && before.rows.length >= 3, JSON.stringify(before));
+  await setProfile(page, profileOf(pose));
+  await sleep(700);
+  await cmd(page, 'showPanel', 'sidebar');
+  await sleep(1200);
+  await setProfile(page, flat);
+  await sleep(1500);
+  await page.evaluate(() => { const sb = window.splitManager.sidebar; if (sb.collapsed) sb.toggleCollapsed(); });
+  await sleep(800);
+  const after = await rows();
+  await page.screenshot({ path: '/src/screenshots/verify/panel-after-region-sidebar.png' });
+  check(`${label}: flat again: the sidebar is open, not in the region`, after.open && !/ttg-panel-region/.test(after.cls), after.cls);
+  check(`${label}: …its rows packed as before the region (same pitch, same top)`,
+    after.rows.length === before.rows.length && JSON.stringify(pitch(after)) === JSON.stringify(pitch(before)) && after.rows[0]?.y === before.rows[0]?.y,
+    JSON.stringify({ before, after }));
+  await ctx.close();
+}
+
 (async () => {
   require('fs').mkdirSync('/src/screenshots/verify', { recursive: true });
   const browser = await chromium.launch();
@@ -1264,6 +1313,7 @@ async function part10(browser, errors) {
   await part8(browser, errors);
   await part9(browser, errors);
   await part10(browser, errors);
+  await part11(browser, errors);
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();
   const bad = results.filter((r) => !r.ok);
