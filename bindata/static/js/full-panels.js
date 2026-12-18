@@ -94,17 +94,35 @@ export function textKeys(text, max = 64) {
 // root by the host bridge as --ttg-full-inset-* and data-ttg-full-blocked), not the
 // --ttg-host-inset-* variables, which blocked rectangles redefine for the terminal area
 // (with the side bar swiped away they put the list's top 38 px down, under the camera).
-export function fullBox({ width = 0, height = 0, insets = {}, blocked = [] } = {}) {
+//
+// `clear` (the profile's panelClear: full screen's cut-outs, the island or a housing the
+// terminal runs under) is kept off the same way, but from whichever of the four edges loses
+// the least of the box: in landscape the island at the side cuts the box from that side.
+export function fullBox({ width = 0, height = 0, insets = {}, blocked = [], clear = [] } = {}) {
   const n = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
   let top = n(insets.top), bottom = n(insets.bottom);
-  const left = n(insets.left), right = n(insets.right);
+  let left = n(insets.left), right = n(insets.right);
+  const valid = (b) => b && b.width > 0 && b.height > 0;
+  const inside = (b) => !(b.x >= width - right || b.x + b.width <= left || b.y + b.height <= top || b.y >= height - bottom);
   for (const b of Array.isArray(blocked) ? blocked : []) {
-    if (!b || !(b.width > 0) || !(b.height > 0)) continue;
-    if (b.x >= width - right || b.x + b.width <= left) continue;      // beside the box
-    if (b.y + b.height <= top || b.y >= height - bottom) continue;    // already outside it
+    if (!valid(b) || !inside(b)) continue;
     const fromTop = b.y + b.height, fromBottom = height - b.y;
     if (fromTop <= fromBottom) top = Math.max(top, fromTop);
     else bottom = Math.max(bottom, fromBottom);
+  }
+  for (const b of Array.isArray(clear) ? clear : []) {
+    if (!valid(b) || !inside(b)) continue;
+    const w = width - left - right, h = height - top - bottom;
+    const cuts = [
+      ['top', (b.y + b.height - top) * w], ['bottom', (height - bottom - b.y) * w],
+      ['left', (b.x + b.width - left) * h], ['right', (width - right - b.x) * h],
+    ].sort((p, q) => p[1] - q[1]);
+    switch (cuts[0][0]) {
+      case 'top': top = b.y + b.height; break;
+      case 'bottom': bottom = height - b.y; break;
+      case 'left': left = b.x + b.width; break;
+      default: right = width - b.x; break;
+    }
   }
   return { x: left, y: top, width: Math.max(0, width - left - right), height: Math.max(0, height - top - bottom) };
 }
@@ -131,13 +149,15 @@ export function containerOffset(parent, getStyle) {
 // The profile's insets and blocked rectangles as the root carries them (host-bridge.js).
 export function fullBoxInputs(doc) {
   const root = doc?.documentElement;
-  let blocked = [];
+  let blocked = [], clear = [];
   try { blocked = JSON.parse(root?.getAttribute('data-ttg-full-blocked') || '[]'); } catch (e) { blocked = []; }
+  try { clear = JSON.parse(root?.getAttribute('data-ttg-full-clear') || '[]'); } catch (e) { clear = []; }
   const v = (k) => parseFloat(root?.style?.getPropertyValue(k)) || 0;
   return {
     width: root?.clientWidth || 0, height: root?.clientHeight || 0,
     insets: { top: v('--ttg-full-inset-top'), right: v('--ttg-full-inset-right'), bottom: v('--ttg-full-inset-bottom'), left: v('--ttg-full-inset-left') },
     blocked,
+    clear: Array.isArray(clear) ? clear : [],
   };
 }
 

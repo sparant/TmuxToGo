@@ -1145,13 +1145,15 @@ class TmuxToGoExpose extends LitElement {
     const p = this.hostProfile;
     // …and of the host's status corner (cornerCover), which only the toolbar row runs under.
     const blocked = [...(Array.isArray(p?.blocked) ? p.blocked : []), ...(p?.cornerCover ? [p.cornerCover] : [])];
+    // …and of full screen's cut-outs (panelClear), which the terminal runs under.
+    const clear = Array.isArray(p?.panelClear) ? p.panelClear : [];
     const root = document.documentElement;
     const W = root?.clientWidth || 0, H = root?.clientHeight || 0;
     if (this.region || !p || !W || !H) {
       for (const s of ['top', 'right', 'bottom', 'left']) st.removeProperty(`--ttg-ex-clear-${s}`);
       return;
     }
-    const b = fullBox({ width: W, height: H, insets: p.insets || {}, blocked });
+    const b = fullBox({ width: W, height: H, insets: p.insets || {}, blocked, clear });
     // Cut back under a housing: the header's × reaches EX_CLOSE_SLOP px above its drawn
     // box (its 44 px target), so the row starts that much lower again — no part of a
     // control, drawn or tappable, under the housing.
