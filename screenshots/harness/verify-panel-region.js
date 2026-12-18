@@ -111,7 +111,7 @@
 // host's own): part 1 must then fail. BREAK=placement serves it with the panels' region
 // placement switched off: part 2 must then fail. Run exactly like run.sh does, with
 // DRIVER=verify-panel-region.js.
-const { chromium } = require('playwright');
+const { chromium, webkit } = require('playwright');
 const { execFileSync } = require('child_process');
 const { stateOption } = require('./state-option.js');
 
@@ -1251,8 +1251,8 @@ async function part10(browser, errors) {
 // than the row). The rows stay packed as before the region came: the same pitch, the same top.
 // BREAK=rowgap serves sidebar.js with the region-leaving fix undone: part 11 must then fail.
 
-async function part11(browser, errors) {
-  const label = 'after-region';
+async function part11(browser, errors, engine = 'chromium') {
+  const label = `after-region (${engine})`;
   const pose = { vp: { width: 951, height: 669 }, panelRegion: { x: 496, y: 0, width: 455, height: 669 }, hinge: { x: 456, y: 0, width: 40, height: 669 } };
   const opts = { viewport: pose.vp, deviceScaleFactor: 1, isMobile: true, hasTouch: true };
   const flat = profileOf(pose, { panelRegion: null, hinge: null });
@@ -1286,7 +1286,7 @@ async function part11(browser, errors) {
   await page.evaluate(() => { const sb = window.splitManager.sidebar; if (sb.collapsed) sb.toggleCollapsed(); });
   await sleep(800);
   const after = await rows();
-  await page.screenshot({ path: '/src/screenshots/verify/panel-after-region-sidebar.png' });
+  await page.screenshot({ path: `/src/screenshots/verify/panel-after-region-sidebar-${engine}.png` });
   check(`${label}: flat again: the sidebar is open, not in the region`, after.open && !/ttg-panel-region/.test(after.cls), after.cls);
   check(`${label}: …its rows packed as before the region (same pitch, same top)`,
     after.rows.length === before.rows.length && JSON.stringify(pitch(after)) === JSON.stringify(pitch(before)) && after.rows[0]?.y === before.rows[0]?.y,
@@ -1314,6 +1314,10 @@ async function part11(browser, errors) {
   await part9(browser, errors);
   await part10(browser, errors);
   await part11(browser, errors);
+  // The phone's engine: the bug showed in WebKit only (Chromium kept the rows packed).
+  const wk = await webkit.launch();
+  await part11(wk, errors, 'webkit');
+  await wk.close();
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();
   const bad = results.filter((r) => !r.ok);
