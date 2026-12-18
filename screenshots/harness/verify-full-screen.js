@@ -10,6 +10,11 @@
 //   B. Not blind: the same view with one thing changed must FAIL the same probe, one change at a
 //      time: each panel shown (pinned is the bar), recents pageTop, the pinned bar shown, toolsTray on,
 //      a nonzero inset. Each is reported as a PASS only when the probe names it.
+//   C. The toggle in full screen (plan-floating-group): the windows sidebar, the pinned grid and
+//      Exposé shown over the content (presentation full, profile panelFull) keep clear of full
+//      screen's cut-outs (profile panelClear: the island at the top in portrait, at the side in
+//      landscape) while the terminal still runs under them (no inset). Not blind: the same panel
+//      without panelClear must be reported under the island.
 // Run like run.sh does, with DRIVER=verify-full-screen.js.
 const { chromium, webkit } = require('playwright');
 const URL = 'http://localhost:8090/';
@@ -124,6 +129,58 @@ async function run(name, type) {
     const l = await probe(page);
     check(t(`fixture fails the probe: ${what}`), l.length > 0, l.join(', ') || 'NOT DETECTED');
   }
+  // C. full-screen panels clear of the cut-outs.
+  const fullPanel = (id, clear) => fullView(rev++, {
+    panels: Object.fromEntries(PANELS.map((p) => [p, { shown: p === id, presentation: p === 'lastUsed' ? 'float' : 'full', collapsed: false, section: p === 'windows' ? 'windows' : null }])),
+    profile: { ...PROFILE, toolbarHidden: true, panelFull: true, ...(clear ? { panelClear: [clear] } : {}) },
+  });
+  const under = (page, r) => page.evaluate((r) => {
+    const hit = [];
+    const drawn = (el) => {
+      const b = el.getBoundingClientRect();
+      if (!(b.width > 0 && b.height > 0)) return null;
+      for (let e = el; e; e = e.parentElement || e.getRootNode()?.host) {
+        const cs = getComputedStyle(e);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return null;
+      }
+      return b;
+    };
+    const sm = window.splitManager;
+    const boxes = [['sidebar', sm?.sidebar], ...[...document.querySelectorAll('*')].filter((e) => e.localName.startsWith('tmuxtogo-')).map((e) => [e.localName, e])];
+    let any = 0;
+    for (const [n, el] of boxes) {
+      if (!el || n === 'tmuxtogo-toolbar') continue;
+      const b = drawn(el);
+      if (!b) continue;
+      any++;
+      if (b.left < r.x + r.width && b.right > r.x && b.top < r.y + r.height && b.bottom > r.y) hit.push(n);
+    }
+    return { hit, any };
+  }, r);
+  const orient = [
+    ['portrait', { width: 390, height: 780 }, { x: 130, y: 11, width: 130, height: 37 }],
+    ['landscape', { width: 780, height: 390 }, { x: 11, y: 130, width: 37, height: 130 }],
+  ];
+  for (const [o, vp, island] of orient) {
+    await page.setViewportSize(vp);
+    for (const id of ['windows', 'pinned', 'expose']) {
+      await view(page, fullView(rev++));
+      await settle(page);
+      await view(page, fullPanel(id, island));
+      await settle(page);
+      const r = await under(page, island);
+      check(t(`${o}: full-screen ${id} is drawn and clear of the island`), r.any > 0 && r.hit.length === 0, `${r.any} drawn; under: ${r.hit.join(', ') || 'none'}`);
+      const ins = await page.evaluate(() => ['top', 'left'].map((s) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--ttg-host-inset-${s}`)) || 0));
+      check(t(`${o}: the terminal keeps no reserve under ${id}`), ins.every((v) => v === 0), ins.join(','));
+      await view(page, fullView(rev++));
+      await settle(page);
+      await view(page, fullPanel(id, null));
+      await settle(page);
+      const blind = await under(page, island);
+      check(t(`${o}: fixture without panelClear: ${id} is reported under the island`), blind.hit.length > 0, blind.hit.join(', ') || 'NOT DETECTED');
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 780 });
   check(t('no page errors'), errors.length === 0, errors.join(' | '));
   await browser.close();
 }
