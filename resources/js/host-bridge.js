@@ -231,9 +231,15 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // width, height }: the system's status cluster over an end of the toolbar row; the recents
 // track runs on under it and scrolls clear, Exposé keeps below it; recents-strip.js
 // coverTrack), panelClear (the profile's `panelClear` [{ x, y, width, height }]: full screen's
-// cut-outs, which only the full-screen panels and Exposé keep clear of; full-panels.js fullBox).
+// cut-outs, which only the full-screen panels and Exposé keep clear of; full-panels.js fullBox),
+// pinnedBarFrame (the state field `pinnedBarFrame` { x, y, width, height }: the docked pinned bar's
+// box while it is mounted beside the terminals, in CSS px viewport coordinates (the web view's own),
+// null while it is hidden, empty, floating, a corner box, the full-screen grid or in the panel
+// region; sent again whenever it changes: a resize, show or hide, mount or float, the bar moving.
+// A host drawing over the terminal's area (the app's service region) leaves it showing beside;
+// hosted-pins.js pinnedBarFrame).
 // Not the host's layout `profile` above: that is hello.profile.
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences', 'appTrace', 'sequenceGroups', 'viewToolsTray', 'cornerCover', 'viewKeys', 'panelClear']);
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences', 'appTrace', 'sequenceGroups', 'viewToolsTray', 'cornerCover', 'viewKeys', 'panelClear', 'pinnedBarFrame']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -926,6 +932,10 @@ export function createHostBridge({
       st.landing = !!manager?.toolbar?.landing;
       st.shownWindow = manager?.toolbar?.shownWindow || null;
     }
+    // Feature pinnedBarFrame: the mounted pinned bar's box in viewport px, or null.
+    let pf = null;
+    try { pf = typeof manager?.pip?.dockedBarFrame === 'function' ? manager.pip.dockedBarFrame() : null; } catch { pf = null; }
+    st.pinnedBarFrame = isObj(pf) ? copy(pf) : null;
     if (viewRev !== null) st.viewRev = viewRev;
     return st;
   };
@@ -1410,6 +1420,10 @@ export function createHostBridge({
         };
         m.ensureLastUsedPanel.__viewGate = true;
       }
+      // Feature pinnedBarFrame: the mounted bar's box moved, came or went (pip-overlay.js onFrame),
+      // or the viewport resized under it: the state is checked on the next frame.
+      if (m?.pip) m.pip.onFrame = () => scheduleState();
+      globalThis.addEventListener?.('resize', scheduleState);
       // The pinned set changed (a tap, a remote `pip` push): the live feeds are reconciled again
       // once the bar has drawn, so no tile stays bound to a replaced terminal.
       if (m?.pip && !m.pip.onChange?.__viewFeeds) {

@@ -44,3 +44,17 @@ export const PINS_FORCED_REASON = 'Always floats on this screen';
 // its own rules (`pins: 'floating'`) — the app's view saying float (`viewFloating`) does count.
 export const pinsAutoHides = (placement, floating, profile) =>
   placement === 'normal' && floating === true && !pinsForced(profile);
+
+// The docked pinned bar's frame as a host reads it (feature pinnedBarFrame, state.pinnedBarFrame;
+// the iPhone app, 2026-12-18): `{ x, y, width, height }` in CSS px, viewport coordinates (the
+// web view's own), or null when the docked bar is not on screen as a mounted strip: hidden, empty,
+// floating over the terminals, a corner box, the full-screen grid, the panel region. The app draws
+// a service over the terminal's area and leaves this strip showing beside it. Rounded outward to
+// whole px, so the box always contains the bar and a sub-pixel change sends nothing.
+export const pinnedBarFrame = (docked, floating, rect) => {
+  if (docked !== true || floating === true || !rect) return null;
+  const { left, top, right, bottom } = rect;
+  if (![left, top, right, bottom].every(Number.isFinite) || !(right > left) || !(bottom > top)) return null;
+  const x = Math.floor(left), y = Math.floor(top);
+  return { x, y, width: Math.ceil(right) - x, height: Math.ceil(bottom) - y };
+};

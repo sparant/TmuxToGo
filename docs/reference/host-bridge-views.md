@@ -214,6 +214,16 @@ docked, rev }`, and the next view carries the answer. With the other terminal, t
 `pinsSaved: 'float' | 'mount'` (the person's saved Float/Mount for the docked bar), so a host that keeps
 the dock as its own choice can take it once as the first value.
 
+**The mounted pinned bar's box** (feature `pinnedBarFrame`). The state carries `pinnedBarFrame: { x,
+y, width, height }`, the docked pinned bar's box while it is mounted beside the terminals (they
+shrink for it), in CSS px viewport coordinates (the web view's own; a host adds the web view's
+origin for its window), rounded outward to whole px; `null` while the bar is hidden, empty,
+floating over the terminals, only corner boxes, the full-screen grid or in the panel region. It is
+sent again whenever it changes (a resize, show or hide, mount or float, the bar moving edge). A host
+that draws over the terminal's area (the iPhone app's service region) leaves this strip showing
+beside what it draws; a floating bar would be under such a drawing, so that host mounts it with the
+view's `pinnedBar.docked` while it draws there.
+
 **One layout message** (feature `viewWithProfile`, still `bridge: 2`). The page applies a view's
 `profile` and its panels in one synchronous step: one layout pass, never a frame with the new
 panels and the old edges or the reverse. A host that sees the feature sends the whole profile

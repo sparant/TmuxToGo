@@ -36,7 +36,7 @@ import { LitElement, html, css } from 'lit';
 import { UI_FONT_CSS } from '../ui-font.js';
 import { Terminal } from '@xterm/xterm';
 import { writeTracked, writesStuck } from '../term-write.js';
-import { pinsForced, pinsFloat, pinsOverlay, pinsAutoHides } from '../hosted-pins.js';
+import { pinsForced, pinsFloat, pinsOverlay, pinsAutoHides, pinnedBarFrame } from '../hosted-pins.js';
 import { CaptureCache, placementKey } from '../capture-cache.js';
 import { chord } from '../os.js';
 import { stateStore } from '../state-store.js';
@@ -787,6 +787,9 @@ export class TmuxToGoPip extends LitElement {
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    this._frameObs?.disconnect?.();
+    this._frameObs = null;
+    this._frameBar = null;
     this._unDoubleTap?.();
     this._unDoubleTap = null;
     window.removeEventListener('tmuxtogo-look', this._onLook);
@@ -893,6 +896,14 @@ export class TmuxToGoPip extends LitElement {
   // (settings/tools.js tools.pinnedBar).
   get barDocked() {
     return !!this._on && this.placement === 'normal' && !this._fullOn && this._wins.some((w) => w.slot === BAR);
+  }
+
+  // The docked bar's frame while it is mounted beside the terminals, in CSS px viewport
+  // coordinates, else null (hosted-pins.js pinnedBarFrame): the host's state.pinnedBarFrame.
+  dockedBarFrame() {
+    if (!this.barDocked || this.barFloating) return null;
+    const r = this.renderRoot?.querySelector?.('.bar.on')?.getBoundingClientRect?.();
+    return pinnedBarFrame(true, false, r);
   }
 
   // Can a finger reach a tools list that carries tools.pinnedBar? A host draws the
@@ -1258,6 +1269,11 @@ export class TmuxToGoPip extends LitElement {
       settings.notify();
       this.onChange?.();
     }
+    // The mounted bar's frame (shown, hidden, mount or float, moved): a host that reads it
+    // (state.pinnedBarFrame) hears of it; its own size changes reach it through _watchBarFrame.
+    const frame = JSON.stringify(this.dockedBarFrame());
+    if (frame !== this._frameWas) { this._frameWas = frame; this.onFrame?.(); }
+    this._watchBarFrame();
     // Keep the imperative xterm tiles, reserved space, and scaling in sync with the
     // current placement after every render.
     this._syncTiles();
@@ -2629,6 +2645,21 @@ export class TmuxToGoPip extends LitElement {
   // Reserve edge space for the docked BAR by publishing --ttg-preview-* on :root
   // (consumed as #app padding, and read back by the corner boxes so they clear it). A
   // floating corner box reserves nothing — that is the difference between the two.
+  // A size change of the drawn bar (the window resized, the thickness changed) with no render
+  // of its own: tell the host's state (onFrame) when the reported frame moved.
+  _watchBarFrame() {
+    const bar = this.renderRoot?.querySelector?.('.bar') || null;
+    if (bar === this._frameBar || typeof ResizeObserver !== 'function') return;
+    this._frameObs?.disconnect?.();
+    this._frameBar = bar;
+    if (!bar) return;
+    this._frameObs = new ResizeObserver(() => {
+      const frame = JSON.stringify(this.dockedBarFrame());
+      if (frame !== this._frameWas) { this._frameWas = frame; this.onFrame?.(); }
+    });
+    this._frameObs.observe(bar);
+  }
+
   _applySpace() {
     const vars = { top: '0px', bottom: '0px', left: '0px', right: '0px' };
     if (this._on && this.placement === 'normal' && !this._fullOn && !this.barFloating && this._wins.some((w) => w.slot === BAR)) vars[this.edge] = this._thick + 'px';

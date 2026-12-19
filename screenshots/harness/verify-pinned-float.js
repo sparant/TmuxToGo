@@ -19,6 +19,10 @@
 //     again (toggling resizes), no reload.
 //   host-inset 720×1100 touch, profile { pins:'floating', insets:{bottom:60} }: the
 //     floating bottom bar ends at or above the inset.
+//   frame 951×669 touch, a fake host with the saved placement (the open Duo on its side, the
+//     iPhone app, 2026-12-18): state.pinnedBarFrame (feature pinnedBarFrame) equals the mounted
+//     bar's bounding box (bottom, then the right edge, then after a viewport resize) and is null
+//     while the bar floats or is hidden; the app keeps its service region beside that box.
 //
 // Run exactly like run.sh does, with DRIVER=verify-pinned-float.js.
 const { chromium } = require('playwright');
@@ -180,11 +184,55 @@ async function forcedPart(browser, errors, insetBottom = 0) {
   await ctx.close();
 }
 
+// The last pinnedBarFrame the host was told (undefined: no state message carried it yet).
+const lastFrame = (page) => page.evaluate(() => {
+  const st = (window.__hostMsgs || []).filter((m) => m.type === 'state' || m.type === 'hello').at(-1)?.state;
+  return st && 'pinnedBarFrame' in st ? st.pinnedBarFrame : undefined;
+});
+// The reported box contains the drawn bar and is at most a pixel larger on each side.
+const sameBox = (f, b) => !!(f && b && f.x <= b.l && f.y <= b.t && f.x + f.width >= b.r && f.y + f.height >= b.b
+  && b.l - f.x < 1 && b.t - f.y < 1 && f.x + f.width - b.r < 1 && f.y + f.height - b.b < 1);
+
+async function framePart(browser, errors) {
+  const label = 'frame';
+  const profile = { toolbar: 'recents', hostControls: ALL, hostInput: true, hostSettings: GROUP_IDS, pins: 'saved' };
+  const { ctx, page } = await newPage(browser, TOUCH(951, 669), profile, errors);
+  check(`${label}: hello lists the pinnedBarFrame feature`,
+    await page.evaluate(() => !!(window.__hostMsgs || []).find((m) => m.type === 'hello')?.features?.includes('pinnedBarFrame')));
+  await clearPins(page);
+  await setEdge(page, 'bottom');
+  await setPlace(page, false);
+  await settle(page);
+  check(`${label}: nothing pinned: null`, (await lastFrame(page)) === null, JSON.stringify(await lastFrame(page)));
+  await pinOne(page);
+  await settle(page);
+  let v = await view(page), f = await lastFrame(page);
+  check(`${label}: mounted at the bottom: the reported frame is the bar's box`, !v.float && sameBox(f, v.bar), JSON.stringify({ f, bar: v.bar }));
+  await setEdge(page, 'right'); await settle(page);
+  v = await view(page); f = await lastFrame(page);
+  check(`${label}: mounted on the right: the reported frame is the bar's box`, !v.float && v.bar && v.bar.r >= v.vw - 2 && sameBox(f, v.bar), JSON.stringify({ f, bar: v.bar }));
+  await setEdge(page, 'bottom'); await settle(page);
+  await setPlace(page, true); await settle(page);
+  v = await view(page);
+  check(`${label}: floating: null`, v.float && (await lastFrame(page)) === null, JSON.stringify(await lastFrame(page)));
+  await setPlace(page, false); await settle(page);
+  v = await view(page);
+  check(`${label}: mounted again: the box again`, sameBox(await lastFrame(page), v.bar), JSON.stringify({ f: await lastFrame(page), bar: v.bar }));
+  await page.setViewportSize({ width: 800, height: 600 }); await settle(page);
+  v = await view(page); f = await lastFrame(page);
+  check(`${label}: after a viewport resize: the new box (${f && f.width}x${f && f.height})`, sameBox(f, v.bar) && v.bar.r <= 801, JSON.stringify({ f, bar: v.bar }));
+  await setHidden(page, true); await settle(page);
+  check(`${label}: hidden: null`, (await lastFrame(page)) === null, JSON.stringify(await lastFrame(page)));
+  await setHidden(page, false);
+  await clearPins(page);
+  await ctx.close();
+}
+
 (async () => {
   require('fs').mkdirSync(SHOTS, { recursive: true });
   const browser = await chromium.launch();
   const errors = [];
-  const parts = [['desk', deskPart], ['forced', (b, e) => forcedPart(b, e, 0)], ['host-inset', (b, e) => forcedPart(b, e, 60)]];
+  const parts = [['desk', deskPart], ['forced', (b, e) => forcedPart(b, e, 0)], ['host-inset', (b, e) => forcedPart(b, e, 60)], ['frame', framePart]];
   const only = process.env.PARTS ? process.env.PARTS.split(',') : null;
   for (const [name, fn] of parts) {
     if (only && !only.includes(name)) continue;
