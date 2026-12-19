@@ -6138,9 +6138,11 @@ export class SplitManager {
   //
   // `current`: the window to pin first instead of the one the view's last layout reports
   // (the host's quick flip, whose switches may not have landed yet).
+  // A service the app shows in its own region (no cover here) is what the view shows: the walk
+  // starts from it, so the flip goes back to the window under it (item 292).
   mruWalkOrder(focused = this.focusedUnit, current = null) {
     if (!focused) return { order: [], onItem: null };
-    const shown = this.focusedItem();
+    const shown = this.services?.hostShownItem?.() || this.focusedItem();
     const onItem = shown && kindOf(shown) !== KIND.WINDOW ? shown : null;
     const windows = buildMruOrder({
       placements: this._placements || [],

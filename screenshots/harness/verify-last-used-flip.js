@@ -35,6 +35,8 @@
 //
 // BREAK=flipnote serves split-manager.js with the flip's record cut out (_endHostLastUsed
 // never records where the flip landed): the flip-back checks must fail.
+// BREAK=hostshown serves it walking from the window under a service the app shows (item 292's bug):
+// step 12a and 12c must fail.
 // BREAK=transit serves it recording the window the flip passed through when another is
 // picked: step 3's "not recorded" check must fail.
 //
@@ -371,6 +373,9 @@ async function main() {
     await sleep(900);
   }
 
+  // 12. service instances are stops (item 292), shown in the APP's region
+  await servicesRun(browser, errors);
+
   // 10. a panel region: no picker step; the flip works
   {
     await page.evaluate(() => window.tmuxToGoHost.setProfile({ ...window.__tmuxToGoHostInit.profile, panelRegion: { x: 0, y: 400, width: 382, height: 278 } }));
@@ -391,6 +396,94 @@ async function main() {
   const failed = results.filter((x) => !x.ok).length;
   console.log(`\n${results.length - failed}/${results.length} passed`);
   process.exit(failed ? 1 : 0);
+}
+
+// 12. Service instances on the quick flip (item 292), under an app that shows a service in its own
+// region (profile serviceInstances, a fake launcher with one service): the page draws no cover, so
+// the window under the service is still the view's window. The flip must walk from what the app
+// shows: service → the window before it (the app told closeService), window → the service again
+// (openService naming it), and between two instances. Every wait is on state, none on time.
+async function servicesRun(browser, errors) {
+  const ctx = await browser.newContext({
+    httpCredentials: { username: 'wt', password: 'wt' },
+    viewport: { width: 382, height: 678 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true,
+  });
+  if (process.env.BREAK === 'hostshown') {
+    await ctx.route('**/js/split-manager.js', async (route) => {
+      const res = await route.fetch();
+      const text = await res.text();
+      const from = 'const shown = this.services?.hostShownItem?.() || this.focusedItem();';
+      if (!text.includes(from)) console.log('BREAK pattern not found in split-manager.js');
+      await route.fulfill({ response: res, body: text.replace(from, 'const shown = this.focusedItem();') });
+    });
+  }
+  await ctx.addInitScript(fakeHost, { ...HOSTED, serviceInstances: true });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.route(/\/_launcher\/services(\?|$)/, (route) => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify([{ name: 'flipsvc', port: 18193, path: '', url: 'http://127.0.0.1:18193/', frameable: true, alive: true, remotePort: 3000, localPort: 18193 }]),
+  }));
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  const until = (fn, arg, ms = 5000) => page.waitForFunction(fn, arg, { timeout: ms, polling: 50 }).then(() => true, () => false);
+  const ready = await until(() => window.splitManager?.services?.launcher === true && (window.__hostMsgs || []).some((x) => x.m.type === 'hello')
+    && !!window.splitManager.focusedUnit?.layout?.activeWindowId, null, 20000);
+  check('12: setup: the page sees the fake launcher and a window', ready);
+  const shown = () => page.evaluate(() => window.splitManager.services.hostShownInstance());
+  const active = () => page.evaluate(() => window.splitManager.focusedUnit?.layout?.activeWindowId || '');
+  const posts = (type) => page.evaluate((t) => (window.__hostMsgs || []).filter((x) => x.m.type === t).map((x) => x.m), type);
+  // One tap of the app's button: a flip, then its commit, each a new sequence.
+  let seq = 1000;
+  const tap = async () => { const s = ++seq; const a = await step(page, { back: 1, seq: s }); const b = await step(page, { commit: true, seq: s }); return a === true && b === true; };
+  const win = await active();
+  // The person opens the service in the app (its own list): the app's command, a visit.
+  const okOpen = await cmd(page, 'openService', { name: 'service:flipsvc' });
+  const s1 = await page.evaluate(() => window.splitManager.services.instances.byService('flipsvc')[0]?.id || '');
+  check('12: setup: the app shows the service (openService), the window under it unchanged',
+    okOpen === true && !!s1 && await shown() === s1 && await active() === win, `${okOpen} ${s1} ${await shown()}`);
+
+  // a. service → window (the user's report): the app is told to close the service.
+  let nClose = (await posts('closeService')).length;
+  const okA = await tap();
+  const gone = await until((n) => window.splitManager.services.hostShownInstance() === null
+    && (window.__hostMsgs || []).filter((x) => x.m.type === 'closeService').length > n, nClose);
+  check('12a: from the service the flip goes back to the window (the app told closeService)', okA && gone && await active() === win,
+    `${okA} shown=${await shown()} closes=${(await posts('closeService')).length - nClose} active=${await active() === win}`);
+
+  // b. window → service: the flip shows the service again, and the app is told which.
+  let nOpen = (await posts('openService')).length;
+  const okB = await tap();
+  const back = await until(([id, n]) => window.splitManager.services.hostShownInstance() === id
+    && (window.__hostMsgs || []).filter((x) => x.m.type === 'openService').length > n, [s1, nOpen]);
+  const lastOpen = (await posts('openService')).pop();
+  check('12b: from the window the next flip comes back to the service (openService names it)', okB && back && lastOpen?.instance === `svcinst:${s1}`,
+    `${okB} shown=${await shown()} ${JSON.stringify(lastOpen)}`);
+
+  // and again: A → S → A keeps working.
+  nClose = (await posts('closeService')).length;
+  const okA2 = await tap();
+  const gone2 = await until((n) => window.splitManager.services.hostShownInstance() === null
+    && (window.__hostMsgs || []).filter((x) => x.m.type === 'closeService').length > n, nClose);
+  check('12a: …and once more back to the window', okA2 && gone2 && await active() === win, `shown=${await shown()}`);
+
+  // c. service → service: from the first instance the person opens a second (both visits, the first
+  // now more recent than the window); the flip goes to the first, the next back to the second.
+  await cmd(page, 'openServiceInstance', { id: `svcinst:${s1}` });
+  const s2 = await page.evaluate(() => window.splitManager.services.instances.create('flipsvc')?.id || '');
+  const okOpen2 = await cmd(page, 'openServiceInstance', { id: `svcinst:${s2}` });
+  check('12c: setup: a second instance shown', okOpen2 === true && !!s2 && await shown() === s2, `${okOpen2} ${await shown()}`);
+  nOpen = (await posts('openService')).length;
+  const okC = await tap();
+  const toS1 = await until(([id, n]) => window.splitManager.services.hostShownInstance() === id
+    && (window.__hostMsgs || []).filter((x) => x.m.type === 'openService').length > n, [s1, nOpen]);
+  check('12c: from the second instance the flip goes to the first (the app told which)', okC && toS1
+    && (await posts('openService')).pop()?.instance === `svcinst:${s1}`, `${okC} shown=${await shown()}`);
+  nOpen = (await posts('openService')).length;
+  const okC2 = await tap();
+  const toS2 = await until(([id, n]) => window.splitManager.services.hostShownInstance() === id
+    && (window.__hostMsgs || []).filter((x) => x.m.type === 'openService').length > n, [s2, nOpen]);
+  check('12c: …and the next flip comes back to the second', okC2 && toS2, `${okC2} shown=${await shown()}`);
+  await ctx.close();
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

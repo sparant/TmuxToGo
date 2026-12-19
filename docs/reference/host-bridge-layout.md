@@ -245,6 +245,10 @@ which is the chord's and the panel's (`SplitManager.mruWalkOrder`). Code:
   (it stays open until a pick, Escape, the scrim or `setLastUsed(false)`). The steps
   (`back: n`, `'next'`) stay for hosts that use them.
 - `lastUsedOpen` follows the picker as it follows the overlay.
+- *Service instances* (item 292, with a launcher): they are stops too. One the app shows in its
+  own region (the page drew no cover, so its view still holds the window under it) is where the
+  walk starts: a flip from it goes back to the window (the app is posted `closeService`), or to
+  another instance (`openService` naming it); a flip to one posts `openService`.
 - *Generations*: send `seq`, a whole number raised for each new sequence of taps, with every
   step of it (`{ back: 1, seq: 12 }`, `{ back: 2, seq: 12 }`, `{ commit: true, seq: 12 }`). A
   step of an older sequence than the newest seen, or of one that has ended (committed,
