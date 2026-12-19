@@ -251,6 +251,13 @@ export class ServiceFrames {
     return this.hostedDisplay && this.hostShown && this.hostShownId && this.instances.get(this.hostShownId) ? this.hostShownId : null;
   }
 
+  // The shown instance as a view item (hostShownInstance), or null: what the app's region shows over
+  // the focused view, which itself still holds the window under it (the last-used walk starts here).
+  hostShownItem() {
+    const i = this.instances.get(this.hostShownInstance());
+    return i ? instanceItem(i.id, { name: i.name, service: i.service }) : null;
+  }
+
   // The keys to the frame of instance `item`, when it is shown (a pick's focus, item 296).
   focusFrame(item) {
     const e = this.residents.get(item?.id);
