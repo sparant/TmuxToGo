@@ -78,3 +78,15 @@ t228('item 228: a pick closes the floating bar only; mount, region, forced float
   assert228.equal(pinsAutoHides('region', true, null), false);
   assert228.equal(pinsAutoHides('normal', true, { pins: 'floating' }), false);
 });
+
+test('pinnedBarFrame: the mounted bar\'s box rounded outward, null unless docked and mounted', async () => {
+  const { pinnedBarFrame } = await import('../resources/js/hosted-pins.js');
+  const r = { left: 0, top: 568.6, right: 950.5, bottom: 669 };
+  assert.deepEqual(pinnedBarFrame(true, false, r), { x: 0, y: 568, width: 951, height: 101 });
+  assert.equal(pinnedBarFrame(true, true, r), null, 'floating over the terminals');
+  assert.equal(pinnedBarFrame(false, false, r), null, 'not the docked bar (hidden, corner boxes, grid, region)');
+  assert.equal(pinnedBarFrame(true, false, null), null, 'not drawn');
+  assert.equal(pinnedBarFrame(true, false, { left: 0, top: 0, right: 0, bottom: 0 }), null, 'no size (display: none)');
+  assert.equal(pinnedBarFrame(true, false, { left: NaN, top: 0, right: 5, bottom: 5 }), null);
+  assert.deepEqual(pinnedBarFrame(true, false, { left: 0, top: 0, right: 120, bottom: 600 }), { x: 0, y: 0, width: 120, height: 600 }, 'a side bar');
+});
