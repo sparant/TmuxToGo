@@ -35,7 +35,13 @@ async function loadOnce(page) {
 
 async function run(name, engine) {
   const browser = await engine.launch();
-  const ctx = await browser.newContext({ httpCredentials: { username: 'wt', password: 'wt' } });
+  // WebKit, the phone's engine, answers the challenge as the app does (httpCredentials), so its
+  // second load shows the sign-in cookie at work. Chromium sends the password with every request
+  // instead: Playwright answers its challenges through request interception, which Chromium does
+  // not serve from its cache (a harness effect, not the page's).
+  const ctx = await browser.newContext(name === 'webkit'
+    ? { httpCredentials: { username: 'wt', password: 'wt' } }
+    : { extraHTTPHeaders: { Authorization: 'Basic ' + Buffer.from('wt:wt').toString('base64') } });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
