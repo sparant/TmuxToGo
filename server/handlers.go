@@ -424,8 +424,14 @@ func (server *Server) indexVariables(r *http.Request) (map[string]interface{}, e
 		return nil, err
 	}
 
+	// The build's cached asset path (assets.go), "./" when there is none.
+	assets := "./"
+	if server.assets != "" {
+		assets = "./" + server.assets
+	}
 	indexVars := map[string]interface{}{
-		"title": titleBuf.String(),
+		"title":  titleBuf.String(),
+		"assets": assets,
 	}
 	return indexVars, err
 }

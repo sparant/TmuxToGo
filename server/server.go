@@ -50,6 +50,17 @@ type Server struct {
 	// window_id dedup is what makes "one capture per window across all grouped
 	// sessions / connections" hold. nil when tmux mode is off.
 	captureStore *tmux.CaptureStore
+
+	// assets is the build's cached path relative to the URL prefix ("b/<id>/",
+	// assets.go); the index names it.
+	assets string
+
+	// basicSession is this process's sign-in cookie value under Basic auth
+	// (basicCookie in middleware.go): random per start, so a restart signs
+	// every browser out of the cookie and back onto Basic once.
+	basicSession string
+	// cookiePath is the URL prefix the sign-in cookie is scoped to (setupHandlers).
+	cookiePath string
 }
 
 // New creates a new instance of Server.
@@ -114,6 +125,7 @@ func New(factory Factory, options *Options) (*Server, error) {
 		indexTemplate:    indexTemplate,
 		titleTemplate:    titleTemplate,
 		manifestTemplate: manifestTemplate,
+		basicSession:     newBasicSession(),
 	}
 
 	// Detect tmux session + socket from env or command
@@ -298,6 +310,7 @@ func (server *Server) Run(ctx context.Context, options ...RunOption) error {
 }
 
 func (server *Server) setupHandlers(ctx context.Context, cancel context.CancelFunc, pathPrefix string, counter *counter) http.Handler {
+	server.cookiePath = pathPrefix
 	fs, err := fs.Sub(bindata.Fs, "static")
 	if err != nil {
 		log.Fatalf("failed to open static/ subdirectory of embedded filesystem: %v", err)
@@ -308,6 +321,12 @@ func (server *Server) setupHandlers(ctx context.Context, cancel context.CancelFu
 	// "I rebuilt but still see the old UI" trap). Force revalidation so a fresh
 	// container's assets always load.
 	staticFileHandler := noStore(http.FileServer(http.FS(fs)))
+	// The same files under the build's own path, cached for good (assets.go).
+	if id, err := assetBuildID(fs); err != nil {
+		log.Printf("Warning: no cached asset path (%v); the page loads its files uncached", err)
+	} else {
+		server.assets = assetsRoute + id + "/"
+	}
 
 	var siteMux = http.NewServeMux()
 	siteMux.HandleFunc(pathPrefix, server.handleIndex)
@@ -319,6 +338,9 @@ func (server *Server) setupHandlers(ctx context.Context, cancel context.CancelFu
 	// import map and the xterm stylesheet links point here instead of at a CDN.
 	siteMux.Handle(pathPrefix+"vendor/", http.StripPrefix(pathPrefix, staticFileHandler))
 	siteMux.Handle(pathPrefix+"icon_192.png", http.StripPrefix(pathPrefix, staticFileHandler))
+	if server.assets != "" {
+		siteMux.Handle(pathPrefix+server.assets, http.StripPrefix(pathPrefix+server.assets, immutableAssets(http.FileServer(http.FS(fs)))))
+	}
 	// The bundled terminal face (resources/fonts). Unlike the JS these may be
 	// cached: a stale copy of a font is harmless, and re-fetching it on every page
 	// load would hold up the first paint (the page waits for it — tmuxtogo.js).
