@@ -226,6 +226,7 @@ async function newPage(browser, opts, init, errors) {
     blocked: ['**/js/panel-host.js', [['blocked = blockedLayout(viewport(), layout, profile?.blocked);', 'blocked = blockedLayout(viewport(), layout, []);']]],
     sidebar: ['**/js/hosted-sidebar.js', [["return (profile?.sidebar === 'floating' || profile?.panelFull === true) && !inRegion;", 'return false;']]],
     trace: ['**/js/host-bridge.js', [["case 'appTrace': {", "case 'appTraceCut': {"]]],
+    renew: ['**/js/service-frames.js', [['      this._renewHostAddress();\n', '']]],
     stripmore: ['**/js/components/toolbar.js', [['.strip-more {\n', '.strip-more {\n      position: fixed; left: 400px; top: 20px; z-index: 99;\n']]],
   }[process.env.BREAK];
   if (cut) {
@@ -1211,6 +1212,67 @@ async function serviceInstancesRun(browser, errors) {
   await ctx.close();
 }
 
+// Resume (user report 2026-12-19): the app resumes a dropped connection with a new launcher and keeps
+// the page and the instance its region shows. The new launcher's list carries a new sign-in address
+// (ticket; also a new local port); the old cookie is refused there, so the page hands the app the new
+// address for the shown instance (openService, marked renewed), once per change and never on a poll with
+// the same list. A native host that takes instances (profile serviceInstances). Waits are on state only.
+// BREAK=renew cuts the renewal out: the checks marked (renew) must fail.
+async function serviceResumeRun(browser, errors) {
+  const label = 'resume';
+  const { ctx, page } = await newPage(browser, { viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
+    { fn: fakeHost, arg: { ...CLOSED, serviceInstances: true } }, errors);
+  const launcher = { ticket: 'T1', port: 18191 };
+  const listOf = () => [{ name: 'rsvc', port: 3000, path: '', url: `http://127.0.0.1:${launcher.port}/`, frameable: true, alive: true,
+    remotePort: 3000, localPort: launcher.port, open: `http://127.0.0.1:${launcher.port}/__tmuxtogo/service-auth?ticket=${launcher.ticket}&to=%2F` }];
+  await page.route(/\/_launcher\/services(\?|$)/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(listOf()) }));
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  const ready = await page.waitForFunction(() => window.splitManager?.services?.launcher === true
+    && (window.__hostMsgs || []).some((x) => x.m.type === 'hello'), null, { timeout: 20000 }).then(() => true, () => false);
+  check(`${label}: the page sees the fake launcher and says hello`, ready);
+  const opens = async () => (await msgs(page)).filter((x) => x.m.type === 'openService').map((x) => x.m);
+  // One ask of the launcher's list, as the poll makes (the model emits only when the list changed).
+  const poll = () => page.evaluate(() => window.splitManager.services.model.refresh().then(() => true));
+  const ok = await cmd(page, 'openService', { name: 'service:rsvc' });
+  const first = (await opens())[0];
+  check(`${label}: setup: the pick posts openService with the sign-in address and the instance`,
+    ok === true && (await opens()).length === 1 && first?.url === listOf()[0].open && /^svcinst:/.test(first?.instance || '') && first?.renewed === undefined,
+    JSON.stringify(first));
+  const shown = await page.evaluate(() => window.splitManager.services.hostShownInstance());
+  check(`${label}: setup: the instance is the one the app's region shows`, !!shown && first?.instance === `svcinst:${shown}`, String(shown));
+  await poll();
+  check(`${label}: a poll with the same list posts nothing`, (await opens()).length === 1, String((await opens()).length));
+  // The launcher restarts (the app resumed): a new ticket.
+  launcher.ticket = 'T2';
+  await poll();
+  const n2 = await page.waitForFunction(() => (window.__hostMsgs || []).filter((x) => x.m.type === 'openService').length >= 2, null, { timeout: 4000 })
+    .then(() => true, () => false);
+  const re = (await opens())[1];
+  check(`${label}: (renew) a new ticket hands the app the new sign-in address for the shown instance, marked renewed`,
+    n2 && re?.url === listOf()[0].open && re?.name === 'rsvc' && re?.instance === first?.instance && re?.renewed === true, JSON.stringify(re));
+  await poll();
+  check(`${label}: …once: the next poll with that list posts nothing`, (await opens()).length === 2, String((await opens()).length));
+  // A new local port as well.
+  launcher.ticket = 'T3'; launcher.port = 18192;
+  await poll();
+  const n3 = await page.waitForFunction(() => (window.__hostMsgs || []).filter((x) => x.m.type === 'openService').length >= 3, null, { timeout: 4000 })
+    .then(() => true, () => false);
+  check(`${label}: (renew) a new local port hands the app that address`, n3 && (await opens())[2]?.url === listOf()[0].open, JSON.stringify((await opens())[2]));
+  const st = await page.evaluate(() => window.tmuxToGoHost.getState());
+  check(`${label}: the state still names the shown instance, and state.services carries the plain address`,
+    st.focusedItem === first?.instance && st.services?.[0]?.url === `http://127.0.0.1:${launcher.port}/`, JSON.stringify([st.focusedItem, st.services?.[0]?.url]));
+  // The region closed (a window picked): a later change reopens nothing.
+  const nClose = (await msgs(page)).filter((x) => x.m.type === 'closeService').length;
+  await page.evaluate(() => window.splitManager.services.closeHosted());
+  const closed = (await msgs(page)).filter((x) => x.m.type === 'closeService').length === nClose + 1;
+  launcher.ticket = 'T4';
+  await poll();
+  const sig = await page.evaluate(() => window.splitManager.services.model._sig || '');
+  check(`${label}: after closeService a new ticket posts nothing (the list was read: ${sig.includes('T4')})`,
+    closed && sig.includes('T4') && (await opens()).length === 3, String((await opens()).length));
+  await ctx.close();
+}
+
 (async () => {
   require('fs').mkdirSync('/src/screenshots/verify', { recursive: true });
   const browser = await chromium.launch();
@@ -1228,6 +1290,7 @@ async function serviceInstancesRun(browser, errors) {
   await sidebarModeRun(browser, 'wide', { viewport: { width: 1400, height: 860 } }, false, 'saved', errors);
   await traceRun(browser, errors);
   await serviceInstancesRun(browser, errors);
+  await serviceResumeRun(browser, errors);
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();
   const bad = results.filter((r) => !r.ok);

@@ -290,6 +290,8 @@ export const OTHER_TERMINAL_COMMANDS = Object.freeze(['otherTerminal']);
 // service as the page's own lists do (a visit: Recents, Exposé, Last used). State:
 // services [{ name, url, frameable, alive, remotePort?, localPort? }] (empty while no launcher answers), launcher
 // (bool), focusedItem (the item ref the focused terminal shows: 'tmux:@N', a capture...).
+// While the app shows an instance, a new sign-in address for it in the launcher's list (a new launcher
+// after a resume: ticket or port) is posted again as openService with renewed: true, once per change.
 export const SERVICES_FEATURE = 'services';
 // With the profile field serviceInstances (item 292): state.serviceInstances is the live instances
 // [{ id: 'svcinst:<id>', service, name, order }] in list order, and the commands
@@ -1393,13 +1395,16 @@ export function createHostBridge({
       // Feature services: the page's service picks go to the app (service-frames.js host).
       if (m?.services && !m.services.host) {
         m.services.host = {
-          open: (sv, instanceId) => {
+          open: (sv, instanceId, { renewed = false } = {}) => {
             if (!announced) return false;
             // A private service's open address signs the app's view in (item 106 security). A host
-            // that takes instances is also told which instance is shown.
+            // that takes instances is also told which instance is shown. `renewed`: not a pick, the
+            // shown instance's sign-in address changed (a new launcher: ticket or port;
+            // ServiceFrames._renewHostAddress).
             post({
               type: 'openService', name: sv.name, url: sv.open || sv.url, frameable: !!sv.frameable,
               ...(profile.serviceInstances === true && instanceId ? { instance: `svcinst:${instanceId}` } : {}),
+              ...(renewed ? { renewed: true } : {}),
             });
             return true;
           },
