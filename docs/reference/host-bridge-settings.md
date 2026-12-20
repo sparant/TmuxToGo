@@ -31,6 +31,18 @@ instance being shown (absent for an older host), and while a service is shown in
 the window; an older host keeps `service:<name>` / the window as before). Each `state.services` entry
 also carries `remotePort` and `localPort` when the launcher reports them, for the app's port map.
 
+**A new sign-in address for the shown instance (user report 2026-12-19).** `state.services[].url` is the
+service's plain forward address; the sign-in address (`/__tmuxtogo/service-auth?ticket=<ticket>&to=<path>`,
+its ticket an HMAC under a secret the launcher makes at start) goes to the app only in `openService.url`.
+When the app resumes a dropped connection with a new launcher and keeps the page, the new launcher's list
+carries a new ticket (and maybe a new local port), and it refuses the old cookie. So when the launcher's
+list changes and the instance shown in the app's region now has another sign-in address than the one the
+app was last given, the page posts `openService` again for that instance, the same message a pick posts
+(`name`, the new `url`, `frameable`, `instance` with the flag) plus `renewed: true`. It is posted once per
+change (a poll with the same list posts nothing), only while the region shows an instance (not after
+`closeService`), and it is no visit. The app re-signs its region when its `url` changes (the instance's
+remembered place as `to`); an app that ignores `renewed` treats it as a pick of the instance already shown.
+
 ## View profile
 
 **View profile** (feature `viewProfile`, always present, still `bridge: 2`).

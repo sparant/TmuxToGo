@@ -275,7 +275,7 @@ Accepted on `tmuxToGoHost`:
 | `socketClosed` | A terminal socket closed: a reconnect-ladder event |
 | `pasteImageResult` | The answer to the app's own `pasteImage` command: the pasted file's path as text (put in the compose draft when asked) or why it failed, shown to the person (feature pasteImage) |
 | `appTrace` | The answer to the editor's own `appTrace` command: the focused terminal's command line and match trace, shown in the open sequence editor and dropped when it closes (feature appTrace) |
-| `openService` | Shows a remote service the person picked (its name and its forward's `http://127.0.0.1:<port>/` address from the launcher) in the app's own service region; the app loads only a loopback address there (feature services) |
+| `openService` | Shows a remote service the person picked (its name and its forward's `http://127.0.0.1:<port>/` address from the launcher) in the app's own service region, and again (`renewed`) when the shown instance's sign-in address changes (a new launcher's ticket or port); the app loads only a loopback address there (feature services) |
 | `closeService` | A window picked in the page: the app's service region closes (the service keeps running; feature services) |
 <!-- /bridge-messages -->
 

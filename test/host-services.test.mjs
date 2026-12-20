@@ -257,3 +257,56 @@ test('servicePreview (item 354c) is a services command; it stores the app\'s pic
   assert.equal(m.services.putHostShot('nope', image), false, 'unknown instance');
   assert.equal(m.services.putHostShot(inst.id, 'data:text/html;base64,AAAA'), false);
 });
+
+// Resume (user report 2026-12-19): the app resumes a dropped connection with a new launcher, whose
+// sign-in tickets differ; the page keeps the instance the app shows. Its old cookie is refused, so the
+// page hands the app the new sign-in address for that instance, once per change, never per poll.
+test('hosted: a new sign-in address for the shown instance is posted again as openService (renewed), once', async () => {
+  const svc = (ticket, port = 40123) => ({ name: 'grafana', url: `http://127.0.0.1:${port}/`, frameable: false, alive: true,
+    open: `http://127.0.0.1:${port}/__tmuxtogo/service-auth?ticket=${ticket}&to=%2F` });
+  const { h, m, b } = await hostedPage({ services: [svc('T1')] });
+  await b.setProfile?.({ serviceInstances: true });
+  assert.equal(b.command('openService', { name: 'grafana' }), true);
+  const opens = () => h.msgs.filter((x) => x.type === 'openService');
+  assert.equal(opens().length, 1);
+  assert.equal(opens()[0].url, svc('T1').open);
+  assert.equal(opens()[0].renewed, undefined, 'a pick is not a renewal');
+  assert.match(opens()[0].instance || '', /^svcinst:/, 'the host takes instances');
+  const visits = m.visits.length;
+  // A poll with the same list: nothing is posted.
+  m.services.model.emit();
+  assert.equal(opens().length, 1, 'an unchanged address is not posted again');
+  // The launcher restarted: a new ticket.
+  m.services.model.services = [svc('T2')];
+  m.services.model.emit();
+  assert.equal(opens().length, 2);
+  const re = opens()[1];
+  assert.equal(re.url, svc('T2').open);
+  assert.equal(re.name, 'grafana');
+  assert.equal(re.renewed, true);
+  assert.equal(re.instance, opens()[0].instance, 'the same instance');
+  assert.equal(m.visits.length, visits, 'a renewal is no visit');
+  m.services.model.emit();
+  assert.equal(opens().length, 2, 'posted once per change');
+  // A new local port too.
+  m.services.model.services = [svc('T3', 40200)];
+  m.services.model.emit();
+  assert.equal(opens().length, 3);
+  assert.equal(opens()[2].url, svc('T3', 40200).open);
+  // No launcher answering for a while (the list is gone): nothing; the instance is not shown any more
+  // after closeService: nothing.
+  assert.equal(m.services.closeHosted(), true);
+  m.services.model.services = [svc('T4')];
+  m.services.model.emit();
+  assert.equal(opens().length, 3, 'a closed region is not reopened');
+});
+
+test('hosted: a service not shown gets no renewal when its ticket changes', async () => {
+  const svc = (ticket) => ({ name: 'grafana', url: 'http://127.0.0.1:40123/', frameable: false, alive: true,
+    open: `http://127.0.0.1:40123/__tmuxtogo/service-auth?ticket=${ticket}&to=%2F` });
+  const { h, m } = await hostedPage({ services: [svc('T1')] });
+  m.services.instances.create('grafana');
+  m.services.model.services = [svc('T2')];
+  m.services.model.emit();
+  assert.equal(h.msgs.filter((x) => x.type === 'openService').length, 0);
+});

@@ -232,6 +232,7 @@ export class ServiceFrames {
       if (!s.url || this.host.open(s, inst.id) !== true) return false;
       this.hostShown = true;
       this.hostShownId = inst.id;
+      this.hostShownAddress = openAddress(s);
       if (!quiet) this.mgr.noteItemAccess(it);
       return true;
     }
@@ -589,7 +590,25 @@ export class ServiceFrames {
     if (!this.hostedDisplay || !this.hostShown) return false;
     this.hostShown = false;
     this.hostShownId = null;
+    this.hostShownAddress = '';
     return this.host.close?.() === true;
+  }
+
+  // The launcher's list changed while the app's region shows an instance (hosted): when that
+  // instance's sign-in address is no longer the one the app was given (the app resumed a dropped
+  // connection with a new launcher: a new ticket, or a new local port), the app is handed the new
+  // one, the same openService a pick posts, marked `renewed` (no visit). The old cookie is refused
+  // by the new launcher, so without it the region reloads into "This service is private". Only an
+  // actual change posts; a poll with the same list posts nothing.
+  _renewHostAddress() {
+    const id = this.hostShownInstance();
+    if (!id || !this.model.launcher) return false;
+    const s = this.model.byName(this.instances.get(id)?.service);
+    const addr = s?.url ? openAddress(s) : '';
+    if (!addr || addr === this.hostShownAddress) return false;
+    if (this.host.open(s, id, { renewed: true }) !== true) return false;
+    this.hostShownAddress = addr;
+    return true;
   }
 
   // The bar's × (and the host's stepAsideServiceInstance): the pane moves on to the next view (the one closing a recents tab picks,
@@ -749,6 +768,7 @@ export class ServiceFrames {
         if (!s) { this._dropFrame(i.id); this.instances.close(i.id); }
       }
       this._migrateLegacy();
+      this._renewHostAddress();
     }
     for (const e of this.residents.entries()) {
       const s = this.model.launcher ? this.model.byName(e.service) : null;
