@@ -49,6 +49,9 @@ async function run(name, engine) {
   check(`${name}: the first load fetches the build's files from ${build}`, /^\/b\/[0-9a-f]{12}\/$/.test(build) && firstBuild.length > 50,
     `${firstBuild.length} files`);
 
+  // The app's own sequence on a reconnect: the web view goes to a blank page, then loads the
+  // page again (a navigation to the URL it already shows would be a reload instead).
+  await page.goto('about:blank');
   const at1 = logLines().length;
   await loadOnce(page);
   const second = logLines().slice(at1);
