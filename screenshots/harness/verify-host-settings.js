@@ -516,7 +516,7 @@ async function noHostPart(browser, errors) {
 // The windows sidebar as drawn: its switches (segmented buttons, text squashed:
 // 'sessionall', 'floatmount', 'sidebottom'), the hint, the rows.
 const sbView = (page) => page.evaluate(async () => {
-  const look = (await import('/js/state-store.js')).stateStore.section('look');
+  const look = (await import(TTG_ASSETS + 'js/state-store.js')).stateStore.section('look');
   const sb = window.splitManager?.sidebar;
   const sr = sb?.shadowRoot;
   const vis = (el) => !!el && el.getBoundingClientRect().width > 0;
@@ -709,7 +709,7 @@ async function sidebarClosedPart(browser, errors) {
   // side|bottom: the view profile's look section, the same way from the page and the host.
   await onePath(page, label, 'the side|bottom switch', 'sidebar.bottomBar', 'bottom', 'side',
     async () => { if (!(await sbView(page)).open) await cmd(page, 'toggleSidebar'); await sleep(300); return pressSeg(page, 'sidebottom'); },
-    () => page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['tmuxtogo-bottom-bar'] ?? null));
+    () => page.evaluate(async () => (await import(TTG_ASSETS + 'js/state-store.js')).stateStore.section('look')['tmuxtogo-bottom-bar'] ?? null));
   const vb = await sbView(page);
   check(`${label}: … bottom closes the panel and shows the bar (profile look '1')`, vb.bottomBar && !vb.open && vb.ls === '1', JSON.stringify(vb));
   await cmd(page, 'setSetting', { id: 'sidebar.bottomBar', value: 'side' });
@@ -1188,7 +1188,7 @@ async function toolbarNoHostPart(browser, errors) {
 // ---- terminal (subplan 05) ----------------------------------------------------------
 
 const termView = (page) => page.evaluate(async () => {
-  const look = (await import('/js/state-store.js')).stateStore.section('look');
+  const look = (await import(TTG_ASSETS + 'js/state-store.js')).stateStore.section('look');
   const m = window.splitManager, u = m.focusedUnit, t = u?.terminal, tb = m.toolbar, sr = tb.shadowRoot;
   const cell = t?._core?._renderService?.dimensions?.css?.cell;
   return {
@@ -1214,7 +1214,7 @@ const menuClick = (page, sel, text) => page.evaluate(([q, t]) => {
 }, [sel, text]);
 // The view profile's look section (subplan 03; was this browser's localStorage).
 const lsRead = (page) => page.evaluate(async () => {
-  const look = (await import('/js/state-store.js')).stateStore.section('look');
+  const look = (await import(TTG_ASSETS + 'js/state-store.js')).stateStore.section('look');
   return { size: look['tmuxtogo-font-size'] ?? null, theme: look['tmuxtogo-appearance'] ?? null,
     weight: look['tmuxtogo-font-weight'] ?? null, spacing: look['tmuxtogo-letter-spacing'] ?? null, family: look['tmuxtogo-font-family'] ?? null };
 });
@@ -1370,7 +1370,7 @@ async function terminalScrollDefaultPart(browser, errors) {
   const { ctx, page } = await newPage(browser, { viewport: { width: 1400, height: 860 } }, {}, errors);
   // Unset the stored choice (earlier parts wrote one), then let the units and rows re-resolve.
   await page.evaluate(async () => {
-    const { stateStore } = await import('/js/state-store.js');
+    const { stateStore } = await import(TTG_ASSETS + 'js/state-store.js');
     stateStore.dropSection('renderer');
   });
   await sleep(500);

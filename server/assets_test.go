@@ -13,6 +13,7 @@ import (
 	noesctmpl "text/template"
 
 	"tmuxtogo/bindata"
+	"tmuxtogo/pkg/launchauth"
 )
 
 // pageServer is a server with the real index template, as New makes it.
@@ -85,6 +86,12 @@ func TestTheIndexLoadsEveryFileFromTheCachedBuildPath(t *testing.T) {
 	if strings.Contains(page, `"./vendor/`) || strings.Contains(page, `src="./js/`) || strings.Contains(page, `url(fonts/`) {
 		t.Errorf("the index still loads a file from an uncached path")
 	}
+	// Code that imports a page module by name (the verify drivers) reads the same path.
+	m0 := regexp.MustCompile(`window\.TTG_ASSETS = ("[^"]*");`).FindStringSubmatch(page)
+	var named string
+	if m0 == nil || json.Unmarshal([]byte(m0[1]), &named) != nil || named != pre {
+		t.Errorf("the index does not name its asset path %q for module imports: %v", pre, m0)
+	}
 	// The import map is still JSON, with every library under the build's path.
 	m := regexp.MustCompile(`(?s)<script type="importmap">(.*?)</script>`).FindStringSubmatch(page)
 	if m == nil {
@@ -138,12 +145,16 @@ func TestBasicSignInHandsOutACookieThatAdmitsLaterRequests(t *testing.T) {
 	}
 	var ck *http.Cookie
 	for _, c := range w.Result().Cookies() {
-		if strings.HasPrefix(c.Name, "ttg_signin_") {
+		if strings.HasPrefix(c.Name, "tmuxtogo_") {
 			ck = c
 		}
 	}
 	if ck == nil {
 		t.Fatal("no sign-in cookie after a Basic answer")
+	}
+	// The session cookie's shape: the service proxy never hands it to a service.
+	if !launchauth.IsCookieName(ck.Name) {
+		t.Errorf("cookie %q does not have the shape the service proxy drops", ck.Name)
 	}
 	if !ck.HttpOnly || ck.SameSite != http.SameSiteStrictMode || ck.Path != "/box/" {
 		t.Errorf("cookie attributes: %+v", ck)

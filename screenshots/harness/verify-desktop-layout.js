@@ -204,7 +204,7 @@ async function seedPage(page) {
   await page.evaluate(() => { const m = window.splitManager; if ((m.captures?.length || 0) < 2) m.captureHere(); if (!(m.marks?.marks?.length)) m.markHere(); });
   await page.waitForFunction(() => (window.splitManager.captures?.length || 0) >= 2 && window.splitManager.captures.every((c) => c.capturedAt), null, { timeout: 15000 }).catch(() => {});
   await page.evaluate(async () => {
-    const { copyBuffers } = await import('/js/copy-buffer-store.js');
+    const { copyBuffers } = await import(TTG_ASSETS + 'js/copy-buffer-store.js');
     if (!copyBuffers.entries.some((e) => e.text === 'kubectl -n tmuxtogo get pods')) {
       for (const t of ['kubectl -n tmuxtogo get pods', 'a much longer clipboard entry that keeps going past the width of any sidebar row at all', 'ok', 'git log --oneline local-main..integ/wave13-page']) copyBuffers.copy(t);
     }

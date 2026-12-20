@@ -249,10 +249,10 @@ async function run(browser, label, pose, visit, errors) {
   // page's own module.
   check(`${label}: the pages follow the region's long side`, l.axis === (region.width > region.height ? 'x' : 'y'), `${l.axis} for ${region.width}×${region.height}`);
   const want = await page.evaluate(async ([w, h, ax]) => {
-    const { tileGrid } = await import('/js/panel-region.js');
+    const { tileGrid } = await import(TTG_ASSETS + 'js/panel-region.js');
     // The band: 36, or the compact strip where the region is short (item 260).
-    const { shortBox } = await import('/js/short-box.js');
-    const { DOTS_BAND, DOTS_COMPACT_BAND } = await import('/js/tile-grid.js');
+    const { shortBox } = await import(TTG_ASSETS + 'js/short-box.js');
+    const { DOTS_BAND, DOTS_COMPACT_BAND } = await import(TTG_ASSETS + 'js/tile-grid.js');
     const band = shortBox({ width: w, height: h }) ? DOTS_COMPACT_BAND : DOTS_BAND;
     const g = ax === 'x' ? tileGrid(6, w - 16, h - band - 16, { gap: 8 }) : tileGrid(6, w - band - 16, h - 16, { gap: 8 });
     return { cols: g.cols, rows: g.rows, band };

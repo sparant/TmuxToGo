@@ -76,7 +76,7 @@ async function openPage(ctx, errors, { host, seed = null }) {
 
 // The theme stored in this page's view profile (the `look` section of its state).
 const storedTheme = (page) => page.evaluate(async () => {
-  const { stateStore } = await import('/js/state-store.js');
+  const { stateStore } = await import(TTG_ASSETS + 'js/state-store.js');
   const look = stateStore.section('look');
   return look['tmuxtogo-theme-light'] ?? look['tmuxtogo-theme-dark'] ?? null;
 });

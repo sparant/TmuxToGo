@@ -69,7 +69,7 @@ const sb = (P, fn, arg) => P.page.evaluate(([f, a]) => {
   return node ? eval(f)(node, node.shadowRoot, a) : null;
 }, [fn.toString(), arg]);
 const store = (P, fn, arg) => P.page.evaluate(async ([f, a]) => {
-  const m = await import('/js/copy-buffer-store.js');
+  const m = await import(TTG_ASSETS + 'js/copy-buffer-store.js');
   return eval(f)(m.copyBuffers, a);
 }, [fn.toString(), arg]);
 
@@ -233,7 +233,7 @@ async function suite(type, engine, touch) {
     const HINT_CHARS = 600;
     const tipText = () => sb(A, (n, rr) => { const t = rr.querySelector('.ttg-tip'); return t && t.classList.contains('show') ? t.textContent : ''; });
     const previewing = (id) => A.page.evaluate(async (bid) => {
-      const v = await import('/js/view-item.js');
+      const v = await import(TTG_ASSETS + 'js/view-item.js');
       const m = window.splitManager;
       return { is: m.previewingItem(v.clipItem(bid, { text: '' })), cur: m._itemPreview?.id || '' };
     }, id);
@@ -372,7 +372,7 @@ async function suite(type, engine, touch) {
   check('tmux: @ttg_clip_size is 6', opt('@ttg_clip_size') === '6', opt('@ttg_clip_size'));
   check('the other browser has six slots too', await waitFor(async () => (await slotRows(B)).length === 6));
   const viaRegistry = await A.page.evaluate(async () => {
-    const m = await import('/js/settings-registry.js');
+    const m = await import(TTG_ASSETS + 'js/settings-registry.js');
     const ok = m.settings.set('sidebar.clipboardEntries', 12);
     return { ok, value: m.settings.get('sidebar.clipboardEntries') };
   });

@@ -50,7 +50,7 @@ const look = (page) => page.evaluate(() => {
   return { name: document.documentElement.dataset.termTheme, bg: t.theme.background, fg: t.theme.foreground,
     cssBg: cs.getPropertyValue('--term-bg').trim(), cssFg: cs.getPropertyValue('--term-fg').trim() };
 });
-const via = async (page, id, v) => page.evaluate(async ([i, x]) => (await import('/js/settings-registry.js')).settings.set(i, x), [id, v]);
+const via = async (page, id, v) => page.evaluate(async ([i, x]) => (await import(TTG_ASSETS + 'js/settings-registry.js')).settings.set(i, x), [id, v]);
 async function until(fn, ms = 4000) {
   const t0 = Date.now(); let v;
   while (Date.now() - t0 < ms) { v = await fn(); if (v) return v; await sleep(80); }

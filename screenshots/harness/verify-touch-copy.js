@@ -152,7 +152,7 @@ async function main() {
   await tapSelector('.ttg-touch-bubble button[data-action=copypaste]');
   await sleep(1000);
   check('Copy and Paste puts the selection on the clipboard', (await clip()) === 'HELLO-WORLD-123', JSON.stringify(await clip()));
-  check('…and in the copy buffers', await page.evaluate(async () => (await import('./js/copy-buffer-store.js')).copyBuffers.entries.some((e) => e.text === 'HELLO-WORLD-123')));
+  check('…and in the copy buffers', await page.evaluate(async () => (await import(TTG_ASSETS + 'js/copy-buffer-store.js')).copyBuffers.entries.some((e) => e.text === 'HELLO-WORLD-123')));
   check('…and types the selection at the prompt, not the old clipboard', (await promptLine()).includes('HELLO-WORLD-123') && !(await promptLine()).includes('stale'), JSON.stringify(await promptLine()));
   check('…and clears the selection', !(await selection()));
   await clearPrompt();
@@ -209,7 +209,7 @@ async function main() {
   const n = await page.locator('button.bpaste').count();
   check('each filled clipboard entry has a Paste button', n >= 2, `count ${n}`);
   const first = await page.locator('button.bpaste').first().getAttribute('data-paste');
-  const want = await page.evaluate(async (id) => (await import('./js/copy-buffer-store.js')).copyBuffers.entries.find((e) => e.id === id)?.text, first);
+  const want = await page.evaluate(async (id) => (await import(TTG_ASSETS + 'js/copy-buffer-store.js')).copyBuffers.entries.find((e) => e.id === id)?.text, first);
   await tapSelector('button.bpaste');
   await sleep(800);
   check("an entry's Paste types that entry at the prompt", (await promptLine()).includes(want), `want ${JSON.stringify(want)} got ${JSON.stringify(await promptLine())}`);
@@ -249,7 +249,7 @@ async function main() {
     window.__realExec = document.execCommand.bind(document);
     document.execCommand = () => false;
   });
-  await page.evaluate(async () => (await import('./js/copy-buffer-store.js')).copyBuffers.copy('FROM-TMUX-YANK'));
+  await page.evaluate(async () => (await import(TTG_ASSETS + 'js/copy-buffer-store.js')).copyBuffers.copy('FROM-TMUX-YANK'));
   await sleep(500);
   b = await bubble();
   check('a refused terminal copy shows a tap-to-copy prompt', !!b && b.actions.join() === 'retry', JSON.stringify(b));

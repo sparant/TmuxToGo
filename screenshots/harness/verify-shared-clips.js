@@ -41,7 +41,7 @@ function tmuxBuffers() {
 
 // The clip store, through the same module instance the page uses.
 const store = (page, fn, arg) => page.evaluate(async ([f, a]) => {
-  const m = await import('/js/copy-buffer-store.js');
+  const m = await import(TTG_ASSETS + 'js/copy-buffer-store.js');
   return eval(f)(m.copyBuffers, a);
 }, [fn.toString(), arg]);
 const texts = (page) => store(page, (c) => c.entries.map((e) => e.text));

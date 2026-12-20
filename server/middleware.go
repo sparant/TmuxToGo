@@ -314,7 +314,8 @@ func redactPath(p, pathPrefix string) string {
 // (2026-12-20). The value is random per start and compared in constant time; the
 // cookie is HttpOnly, SameSite=Strict, scoped to the URL prefix, and Secure over
 // TLS. Its name carries a hash of the value, so two servers on one host (the
-// same 127.0.0.1, other ports) never overwrite each other's.
+// same 127.0.0.1, other ports) never overwrite each other's, and it has the session
+// cookie's shape, so no private service is ever handed it (SECURITY.md).
 func newBasicSession() string {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
@@ -324,8 +325,11 @@ func newBasicSession() string {
 }
 
 func (server *Server) basicCookieName() string {
+	// The session cookie's shape (launchauth.IsCookieName): the launcher's service proxy
+	// drops every cookie of that shape before a request reaches a service's front end, which
+	// shares 127.0.0.1 and so receives this host's cookies.
 	h := sha256.Sum256([]byte(server.basicSession))
-	return "ttg_signin_" + hex.EncodeToString(h[:])[:8]
+	return "tmuxtogo_" + hex.EncodeToString(h[:6])
 }
 
 func (server *Server) hasBasicCookie(r *http.Request) bool {

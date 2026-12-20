@@ -129,7 +129,7 @@ const menuRow = (page) => toolbarEval(page, (tb, rr) => {
   };
 });
 const settingValue = (page) => page.evaluate(async () => {
-  const { settings } = await import('/js/settings-registry.js');
+  const { settings } = await import(TTG_ASSETS + 'js/settings-registry.js');
   return { present: settings.present('terminal.leftOptionAlt'), value: settings.get('terminal.leftOptionAlt'), stored: localStorage.getItem('tmuxtogo-left-option-alt') };
 });
 
@@ -193,13 +193,13 @@ async function macPart(browser) {
   check('…and the composed ƒ reaches the program as ƒ (cat -v M-FM-^R)', l.some((x) => x === 'M-FM-^R.4.'), JSON.stringify(l));
 
   // ---- 4. a ⌃⌥ chord is still tmuxtogo's -----------------------------------------------
-  const text0 = await page.evaluate(async () => (await import('/js/settings-registry.js')).settings.get('terminal.text'));
+  const text0 = await page.evaluate(async () => (await import(TTG_ASSETS + 'js/settings-registry.js')).settings.get('terminal.text'));
   await page.keyboard.down('Control');
   await page.keyboard.down('AltLeft');
   await page.keyboard.press('KeyT');
   await page.keyboard.up('AltLeft');
   await page.keyboard.up('Control');
-  const text1 = await until(async () => { const v = await page.evaluate(async () => (await import('/js/settings-registry.js')).settings.get('terminal.text')); return v !== text0 ? { v } : null; }, 3000);
+  const text1 = await until(async () => { const v = await page.evaluate(async () => (await import(TTG_ASSETS + 'js/settings-registry.js')).settings.get('terminal.text')); return v !== text0 ? { v } : null; }, 3000);
   l = await endLine(page, '.5.');
   check('⌃⌥T still does its tmuxtogo action (Prose text flips)', !!text1 && text1.v !== text0, `${text0} -> ${text1?.v}`);
   check('…and sends nothing to the pane', l.some((x) => x === '.5.') && !l.some((x) => x.includes('^[') || x.includes('^T')), JSON.stringify(l));

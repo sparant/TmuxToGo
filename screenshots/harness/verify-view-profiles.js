@@ -138,8 +138,8 @@ async function open(browser, { hosted = false, query = '', seeded = false, look 
 const mgr = (page, fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
 // What a page holds: its profile key, the pinned window ids and its stored recents bar.
 const held = (page) => page.evaluate(async () => {
-  const { stateStore } = await import('/js/state-store.js');
-  const { viewProfile } = await import('/js/view-profile.js');
+  const { stateStore } = await import(TTG_ASSETS + 'js/state-store.js');
+  const { viewProfile } = await import(TTG_ASSETS + 'js/view-profile.js');
   return {
     key: viewProfile.key,
     pins: [...window.splitManager.pip.allWindowIds()].sort().join(','),
@@ -189,7 +189,7 @@ const stillFor = async (page, before, ms = 3500) => {
     const B = await open(browser); pages.push(B);
     await sleep(4500);
     check('the old @ttg_state seeds the first use of desktop-default',
-      await A.page.evaluate(async () => (await import('/js/state-store.js')).stateStore.get('legacyMarker') === 'old-shared-state'));
+      await A.page.evaluate(async () => (await import(TTG_ASSETS + 'js/state-store.js')).stateStore.get('legacyMarker') === 'old-shared-state'));
     check('A and B are desktop-default', (await held(A.page)).key === 'desktop-default' && (await held(B.page)).key === 'desktop-default');
 
     // Arrange A: recents from real visits, and two pins.
@@ -287,7 +287,7 @@ const stillFor = async (page, before, ms = 3500) => {
     const lo = lookOption(optA);
     check('look: they are in @ttg_state_desktop-default under look (migrated)',
       lo['tmuxtogo-theme'] === 'light' && lo['tmuxtogo-font-size'] === '16' && lo.migrated === 1,
-      JSON.stringify({ tmux: lo, a: await A.page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')) }));
+      JSON.stringify({ tmux: lo, a: await A.page.evaluate(async () => (await import(TTG_ASSETS + 'js/state-store.js')).stateStore.section('look')) }));
     r = await until(async () => { const b = await lookOf(B.page); return { ok: b.theme === 'light' && b.size === 16, b }; }, 3000);
     check('look: B, with no look of its own, takes the profile\'s', r.ok, JSON.stringify(r.b));
     const lc0 = await lookOf(C.page);
@@ -315,10 +315,10 @@ const stillFor = async (page, before, ms = 3500) => {
       lc1.theme === lc0.theme && lc1.size === lc0.size && lc1.bg === lc0.bg && !lc1.reloaded, JSON.stringify({ lc0, lc1 }));
 
     const barB0 = (await lookOf(B.page)).bar;
-    await A.page.evaluate(async () => (await import('/js/bottom-bar.js')).setBottomBar(true));
+    await A.page.evaluate(async () => (await import(TTG_ASSETS + 'js/bottom-bar.js')).setBottomBar(true));
     r = await until(async () => { const b = await lookOf(B.page); return { ok: b.bar, b }; }, 3000);
     check('look: a bottom-bar pick in A shows the bar in B', !barB0 && r.ok, JSON.stringify({ barB0, b: r.b }));
-    await A.page.evaluate(async () => (await import('/js/bottom-bar.js')).setBottomBar(false));
+    await A.page.evaluate(async () => (await import(TTG_ASSETS + 'js/bottom-bar.js')).setBottomBar(false));
 
 
     // Part "picker": E and F, one browser context, on desktop-default (arrangement Y).
@@ -329,12 +329,12 @@ const stillFor = async (page, before, ms = 3500) => {
     await F.page.goto(URL, { waitUntil: 'domcontentloaded' });
     pages.push(F);
     await sleep(4500);
-    const optionNames = (page) => page.evaluate(async () => (await import('/js/settings-registry.js')).settings.entry('profile.name').options.map((o) => o.value));
+    const optionNames = (page) => page.evaluate(async () => (await import(TTG_ASSETS + 'js/settings-registry.js')).settings.entry('profile.name').options.map((o) => o.value));
     r = await until(async () => { const e = await held(E.page); return { ok: e.key === 'desktop-default' && e.pins === Y, e }; });
     check('picker setup: E shows desktop-default with arrangement Y (pins), not the old X', r.ok && Y.split(',').length >= 3, JSON.stringify({ Y, e: r.e }));
     check('picker setup: the old @ttg_state holds a different arrangement', !/"wins"/.test(oldBlob));
     await E.page.evaluate(async () => {
-      const { settings } = await import('/js/settings-registry.js');
+      const { settings } = await import(TTG_ASSETS + 'js/settings-registry.js');
       setTimeout(() => settings.set('profile.create', 'Work 2'), 0);
     });
     r = await until(async () => { try { const e = await held(E.page); return { ok: e.key === 'desktop-work-2' && e.pins === Y, e }; } catch (err) { return { ok: false, e: String(err) }; } }, 15000);
@@ -358,7 +358,7 @@ const stillFor = async (page, before, ms = 3500) => {
     check('…and F follows back', r.ok, JSON.stringify(r.f));
     const G = await open(browser, { query: '?viewProfile=x' }); pages.push(G);
     await sleep(3500);
-    const applies = (page) => page.evaluate(async () => { const { settings } = await import('/js/settings-registry.js'); return ['profile.name', 'profile.create'].map((id) => settings.entry(id).applies); });
+    const applies = (page) => page.evaluate(async () => { const { settings } = await import(TTG_ASSETS + 'js/settings-registry.js'); return ['profile.name', 'profile.create'].map((id) => settings.entry(id).applies); });
     check('with ?viewProfile=x neither profile entry applies', JSON.stringify(await applies(G.page)) === '[false,false]', JSON.stringify(await applies(G.page)));
     check('hosted C lists only iphone names', JSON.stringify(await optionNames(C.page)) === '["default"]', JSON.stringify(await optionNames(C.page)));
     check('no page errors', pages.every((p) => p.errors.length === 0), pages.map((p) => p.errors.join('|')).join(' / '));

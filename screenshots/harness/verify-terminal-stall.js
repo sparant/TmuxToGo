@@ -20,7 +20,7 @@ async function waitFor(pred, ms = 15000) {
 }
 const allOpen = () => units((us) => us.every((u) => u.ws && u.ws.readyState === 1));
 const bridgeLink = () => page.evaluate(async () => {
-  const m = await import('/js/host-bridge.js');
+  const m = await import(TTG_ASSETS + 'js/host-bridge.js');
   const s = m.readState(window.splitManager);
   return { link: s.link, reconnecting: s.reconnecting };
 });

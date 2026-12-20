@@ -58,7 +58,7 @@ async function client() {
   await page.waitForFunction(() => window.splitManager?.units?.[0]?.layout, null, { timeout: 30000 });
   await sleep(1500);
   await page.evaluate(async () => {
-    const { stateStore, commonStore } = await import('/js/state-store.js');
+    const { stateStore, commonStore } = await import(TTG_ASSETS + 'js/state-store.js');
     window.__stores = [stateStore, commonStore];
     await window.splitManager.services.model.refresh();
   });

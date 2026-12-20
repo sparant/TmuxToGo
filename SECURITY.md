@@ -131,8 +131,11 @@ forward would hand them to every app on the phone.
   cookie's name. It drops cookies by shape instead: TmuxToGo names its session
   cookie `tmuxtogo_` and 12 lowercase hex digits under any key
   (`launchauth.IsCookieName`, tested against `Key.CookieName`), and the
-  launcher's own are `tmuxtogo_svc_<port>`. Every other cookie, the service's
-  own, passes unchanged.
+  launcher's own are `tmuxtogo_svc_<port>`. A TmuxToGo under HTTP basic auth
+  hands a browser that answered the challenge a cookie of the same shape
+  (random per start, HttpOnly, `SameSite=Strict`), so the page's files need no
+  challenge each; it is dropped the same way. Every other cookie, the
+  service's own, passes unchanged.
   The connection log's redaction drops the ticket (a 40+ character token).
   A listener iOS takes away while the app is suspended (connections refused,
   Accept silent) is found by the connection ladder's rung 1, whose check

@@ -172,7 +172,7 @@ async function swipeSection(cdp) {
   // Frame by frame: is the incoming page's text on screen without its prose rows? And what
   // each layer redraw and each frame cost while the strip moves.
   await ev(async (sel) => {
-    const { ProseLayer } = await import('/js/prose-layer.js');
+    const { ProseLayer } = await import(TTG_ASSETS + 'js/prose-layer.js');
     const real = ProseLayer.prototype._paint;
     const w = window.__swipe = { costs: [], frames: [], mono: 0, shown: 0, on: true };
     ProseLayer.prototype._paint = function () {
@@ -266,7 +266,7 @@ async function desktop() {
   check('…and the copy knows the application it was taken from', !!s.app, `${s.app}`);
   await sleep(900);
   check('…writing nothing to the common state while that application follows the switch', await ev(async () => {
-    const { commonStore } = await import('/js/state-store.js');
+    const { commonStore } = await import(TTG_ASSETS + 'js/state-store.js');
     return Object.values(commonStore.section('captureApps')).filter(Boolean).length === 0;
   }));
   const y = s.lines.indexOf(text);
@@ -377,7 +377,7 @@ async function desktop() {
   check(`override: "${app}" set to Always monospace: its capture is monospace`, !!s && /Always monospace/.test(s.state?.reason || ''), JSON.stringify((await snap()).state));
   // Now that it matters, the capture's application is kept: wait for the write to land.
   const t0 = Date.now();
-  const kept = await waitFor(() => ev(async (app) => { const { commonStore: c } = await import('/js/state-store.js'); return Object.values(c.section('captureApps')).includes(app) && !c._pending.length && !c._dirty; }, app), 8000);
+  const kept = await waitFor(() => ev(async (app) => { const { commonStore: c } = await import(TTG_ASSETS + 'js/state-store.js'); return Object.values(c.section('captureApps')).includes(app) && !c._pending.length && !c._dirty; }, app), 8000);
   check('override: the capture\'s application is now kept for a reload', !!kept, `${Date.now() - t0} ms`);
   console.log(`INFO  capture application kept after ${Date.now() - t0} ms more`);
   await sleep(500);

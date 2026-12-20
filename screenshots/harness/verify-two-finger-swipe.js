@@ -186,7 +186,7 @@ async function newPage(browser, profile) {
   await sleep(500);
   if (BREAK) {
     await p.evaluate(async () => {
-      const m = await import('/js/two-finger-swipe.js');
+      const m = await import(TTG_ASSETS + 'js/two-finger-swipe.js');
       m.TwoFingerSwipe.prototype.start = function () { this.state = 'dead'; };
     });
   }

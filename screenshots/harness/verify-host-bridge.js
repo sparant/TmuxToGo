@@ -816,7 +816,7 @@ const FLOATING = { ...BUTTONS, sidebar: 'floating' };
 // The sidebar as drawn: open, floating (position fixed), pinned, the switches it
 // shows and whether the ⌃⌥W hint is there; the terminal's size; the saved settings.
 const sidebarLook = (page) => page.evaluate(async () => {
-  const { stateStore } = await import('/js/state-store.js');
+  const { stateStore } = await import(TTG_ASSETS + 'js/state-store.js');
   const m = window.splitManager, sb = m.sidebar, t = m.focusedUnit.terminal;
   const segs = [...sb.shadowRoot.querySelectorAll('.mode-row .mode-btn.seg')].map((b) => b.textContent.replace(/\s+/g, ''));
   const r = sb.getBoundingClientRect();
@@ -846,11 +846,11 @@ const SWITCHES = (l) => l.segs.some((s) => s === 'floatmount');
 const NO_SWITCHES = (l) => !l.segs.some((s) => /float|mount|pin|auto/.test(s)) && l.segs.length === 1;
 // Write the shared float/pin settings, as the page's own switches would.
 const saveSettings = (page, v) => page.evaluate(async (v) => {
-  const { stateStore } = await import('/js/state-store.js');
+  const { stateStore } = await import(TTG_ASSETS + 'js/state-store.js');
   stateStore.patchSection('sidebar', v);
 }, v);
 const savedNow = (page) => page.evaluate(async () => {
-  const { stateStore } = await import('/js/state-store.js');
+  const { stateStore } = await import(TTG_ASSETS + 'js/state-store.js');
   const s = stateStore.section('sidebar');
   return { overlay: s.overlay, pinned: s.pinned };
 });
@@ -958,7 +958,7 @@ async function copyFocusRun(browser, errors) {
   await sleep(3500);
   // The clipboard API refused (no gesture in a WKWebView): copyText takes the legacy path.
   const r = await page.evaluate(async () => {
-    const { copyText } = await import('/js/clipboard.js');
+    const { copyText } = await import(TTG_ASSETS + 'js/clipboard.js');
     const ta = document.querySelector('.xterm-helper-textarea');
     ta.focus();
     const log = [];

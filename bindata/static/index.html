@@ -774,6 +774,8 @@
        component reads that choice. -->
   <tmuxtogo-mobile-controls hidden></tmuxtogo-mobile-controls>
 
+  <!-- The build's cached path (server/assets.go), for code that imports a page module by name. -->
+  <script>window.TTG_ASSETS = {{ .assets }};</script>
   <script src="./auth_token.js"></script>
   <script src="./config.js"></script>
   <script type="module" src="{{ .assets }}js/tmuxtogo.js"></script>

@@ -138,7 +138,7 @@ async function main() {
   await sleep(1800);
   // The page's own module instance (same URL as tmuxtogo.js imports), so this is the
   // ring the chord reads.
-  await page.evaluate(() => import('/js/copy-buffer-store.js')
+  await page.evaluate(() => import(TTG_ASSETS + 'js/copy-buffer-store.js')
     .then(({ copyBuffers }) => copyBuffers.copy('echo pasted-by-bracket')));
   await sleep(500);
   await press(']', 1500);
