@@ -122,19 +122,38 @@ p LINGER "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || true
 p KILLUSER "$(grep -hs '^[[:space:]]*KillUserProcesses' /etc/systemd/logind.conf /etc/systemd/logind.conf.d/*.conf 2>/dev/null | tail -1)"
 p SELFPIDNS "$(readlink /proc/self/ns/pid 2>/dev/null || true)"
 p SELFNETNS "$(readlink /proc/self/ns/net 2>/dev/null || true)"
-if command -v pgrep >/dev/null 2>&1; then
+# The process list. Where there is a /proc (Linux) it is read directly, with the
+# shell's own read and test, so no process is started per entry: pgrep took 0.6 s
+# of this probe on a busy host and ps 0.4 s more, on every connect (2026-12-20).
+# pgrep and ps remain for a box without /proc (macOS, the BSDs).
+pids=""
+if [ -r /proc/self/stat ]; then
+  for d in /proc/[0-9]*; do
+    ttgl_c=""
+    read -r ttgl_c < "$d/comm" 2>/dev/null || continue
+    case "$ttgl_c" in
+      tmuxtogo*) [ -O "$d" ] && pids="$pids ${d#/proc/}" ;;
+    esac
+  done
+elif command -v pgrep >/dev/null 2>&1; then
   pids=$(pgrep -u "$(id -u)" '^tmuxtogo' 2>/dev/null || true)
 elif command -v ps >/dev/null 2>&1; then
   pids=$(ps -eo pid=,comm= 2>/dev/null | awk '$2 ~ /^tmuxtogo/{print $1}')
-else
-  # No procps at all (a minimal container): read the process list from /proc.
-  pids=""
-  for d in /proc/[0-9]*; do
-    case "$(cat "$d/comm" 2>/dev/null)" in
-      tmuxtogo*) [ "$(stat -c %u "$d" 2>/dev/null)" = "$(id -u)" ] && pids="$pids ${d#/proc/}" ;;
-    esac
-  done
 fi
+# Seconds since a process started: from /proc/<pid>/stat (field 22, start time in
+# clock ticks after boot) and /proc/uptime; ps where there is no /proc.
+ttgl_etime() {
+  ttgl_s=""; ttgl_u=""
+  if read -r ttgl_s < "/proc/$1/stat" 2>/dev/null && read -r ttgl_u _ < /proc/uptime 2>/dev/null; then
+    ttgl_hz=$(getconf CLK_TCK 2>/dev/null || echo 100)
+    # The command name (field 2) is in parentheses and may hold spaces: start after it.
+    set -- ${ttgl_s##*) }
+    shift 19
+    echo $(( ${ttgl_u%.*} - $1 / ttgl_hz ))
+  else
+    ps -o etimes= -p "$1" 2>/dev/null | tr -d ' '
+  fi
+}
 for pid in $pids; do
   [ -r "/proc/$pid/cmdline" ] || continue
   # The launcher installs tmuxtogo content-addressed, so a deployed instance's
@@ -157,7 +176,7 @@ for pid in $pids; do
     if command -v sha256sum >/dev/null 2>&1; then p KEYSHA "$pid $(printf %s "$ttgl_k" | sha256sum | cut -d' ' -f1)"
     else p KEYSHA "$pid $(printf %s "$ttgl_k" | shasum -a 256 2>/dev/null | cut -d' ' -f1)"; fi
   fi
-  p ETIME "$pid $(ps -o etimes= -p $pid 2>/dev/null | tr -d ' ')"
+  p ETIME "$pid $(ttgl_etime "$pid")"
   p CGROUP "$pid $(head -1 /proc/$pid/cgroup 2>/dev/null)"
   # Which build is running, asked of the running file itself: /proc/<pid>/exe
   # is the binary that process was started from, even one since replaced on
