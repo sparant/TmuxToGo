@@ -140,6 +140,44 @@ const dropSocket = () => primary((u) => { u.ws.close(); return true; });
     back.session === 'dev' && back.win === tmuxCurrentId(),
     `on ${back.session}:${back.win}, tmux says ${tmuxCurrentId()}`);
 
+  // --- 5. a hop sent over a socket that then dies (user, 2026-12-20) ---------
+  // The phone came back from another session; the restore's switch-session went out on a
+  // socket that was already dying and never reached the server. The page kept "on my way
+  // to scratch" while the server stayed on the base, the next layouts made the base the
+  // view to return to, so the next reconnect sent no hop at all, and every pick of a
+  // scratch window was then sent as a plain select (the page thought it was there) and
+  // refused: "That window is not available here". Only a reload cleared it.
+  // Simulated exactly: go to scratch, drop the socket, swallow the restore's switch
+  // (the dying socket), let the parked layouts settle, drop again, then pick a scratch
+  // window: it must land.
+  await page.evaluate(([id, s]) => window.splitManager.goToWindow(id, s), [target.id, target.session]);
+  await waitFor(async () => (await view()).session === 'scratch');
+  await primary((u) => {
+    const send = u.sendMessage.bind(u);
+    let swallowed = false;
+    u.sendMessage = (type, payload) => {
+      if (!swallowed && u.restorePending === false && type === 'E') { swallowed = true; return; }
+      return send(type, payload);
+    };
+    return true;
+  });
+  await dropSocket();
+  await waitFor(async () => await primary((u) => u.ws && u.ws.readyState === 1), 15000);
+  await sleep(3000);
+  const lost = await view();
+  check('(setup) the swallowed hop left the pane on the base session', lost.session === 'dev', JSON.stringify(lost));
+  await dropSocket();
+  await waitFor(async () => await primary((u) => u.ws && u.ws.readyState === 1), 15000);
+  await sleep(3000);
+  const other = dir.find((w) => w.session === 'scratch' && w.id !== target.id) || target;
+  await page.evaluate(([id, s]) => window.splitManager.goToWindow(id, s), [other.id, 'scratch']);
+  const landed = await waitFor(async () => {
+    const v = await view();
+    return v.session === 'scratch' && v.win === other.id;
+  });
+  check('after a lost hop and another reconnect, a pick in that session lands', landed,
+    `on ${JSON.stringify(await view())}, picked scratch:${other.id}`);
+
   await browser.close();
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
