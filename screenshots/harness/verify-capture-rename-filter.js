@@ -65,7 +65,7 @@ async function doubleTap(cdp, p) {
 }
 // The common state's capture names, read through the module the page itself loaded.
 const exposeNames = async (page) => page.evaluate(async () => {
-  const { commonStore } = await import('/js/state-store.js');
+  const { commonStore } = await import(TTG_ASSETS + 'js/state-store.js');
   window.__ttgCommonNames = () => JSON.parse(JSON.stringify(commonStore.section('captureNames')));
 });
 

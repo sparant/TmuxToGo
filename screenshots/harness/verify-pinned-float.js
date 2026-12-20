@@ -88,7 +88,7 @@ const pinOne = (page) => page.evaluate(() => { const m = window.splitManager; m.
 const setHidden = (page, h) => page.evaluate((x) => window.splitManager.pip.setHidden(x), h);
 const setEdge = (page, e) => page.evaluate((x) => window.splitManager.pip.setEdge(x), e);
 const setPlace = (page, v) => page.evaluate((x) => window.splitManager.pip.setBarOverlay(x), v);
-const pipSection = (page) => page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('pip'));
+const pipSection = (page) => page.evaluate(async () => (await import(TTG_ASSETS + 'js/state-store.js')).stateStore.section('pip'));
 
 async function deskPart(browser, errors) {
   const label = 'desk-1400';

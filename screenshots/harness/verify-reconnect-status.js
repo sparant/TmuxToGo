@@ -228,7 +228,7 @@ async function waitFor(pred, ms, every = 100) {
   // ---- 6. the three hues in every theme -----------------------------------------
   for (const theme of ['tmuxtogo', 'classic', 'soft', 'light', 'cream', 'linen', 'parchment']) {
     const c = await page.evaluate(async (theme) => {
-      const m = await import('./js/term-theme.js');
+      const m = await import(TTG_ASSETS + 'js/term-theme.js');
       m.applyChromeCss(theme);
       const el = document.querySelector('tmuxtogo-toolbar');
       const s = el.shadowRoot.querySelector('.spin');

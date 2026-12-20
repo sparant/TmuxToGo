@@ -526,7 +526,7 @@ async function markdownSection() {
   const copyOn = [await copyLine(yRun), await copyLine(yNote)];
   await shot('prose-markdown-on');
   // Off: through the setting; Smart stays on.
-  const setOff = await ev(async () => { const { settings } = await import('/js/settings-registry.js'); return settings.set('terminal.proseMarks', false); });
+  const setOff = await ev(async () => { const { settings } = await import(TTG_ASSETS + 'js/settings-registry.js'); return settings.set('terminal.proseMarks', false); });
   const off = await waitFor(async () => { const m = await marks(); return m.run.length === 0 && m.note.length === 0 ? m : null; }, 3000);
   s = await snap();
   check('Terminal > Markdown marks Off: no marks, Smart still on (the rows still drawn by the layer)',
@@ -535,7 +535,7 @@ async function markdownSection() {
   check('…copying gives the same text with the marks on and off (the terminal\'s own)', JSON.stringify(copyOn) === JSON.stringify(copyOff) && copyOn[0].trimEnd() === s.lines[yRun].trimEnd(),
     JSON.stringify({ copyOn, copyOff }));
   await shot('prose-markdown-off');
-  await ev(async () => { const { settings } = await import('/js/settings-registry.js'); settings.set('terminal.proseMarks', true); });
+  await ev(async () => { const { settings } = await import(TTG_ASSETS + 'js/settings-registry.js'); settings.set('terminal.proseMarks', true); });
   const back = await waitFor(async () => { const m = await marks(); return m.run.length ? m : null; }, 3000);
   check('…and On again draws them', !!back);
 }
@@ -664,7 +664,7 @@ async function phonePreviewSection(browser) {
     let s = await snap();
     check('hosted, no flag: Monospace whatever is stored or in the URL; nothing drawn', (await ev(() => window.splitManager.proseText())) === 'mono' && s.anyLayer === 0 && s.anyHide === 0, `layer ${s.anyLayer}`);
     const hidden = await ev(async () => {
-      const { settings } = await import('/js/settings-registry.js');
+      const { settings } = await import(TTG_ASSETS + 'js/settings-registry.js');
       const ids = settings.snapshot().entries.map((e) => e.id);
       return { text: ids.includes('terminal.text'), marks: ids.includes('terminal.proseMarks') };
     });
@@ -677,7 +677,7 @@ async function phonePreviewSection(browser) {
     await ev(() => window.tmuxToGoHost.setProfile({ ...window.tmuxToGoHost.getProfile(), proseText: true }));
     s = await waitFor(async () => { const v = await snap(); return v && v.anyLayer > 0 ? v : null; });
     check('hosted, proseText: Smart on and the layer draws rows', !!s && (await ev(() => window.splitManager.proseText())) === 'smart', JSON.stringify(s?.state));
-    check('hosted, proseText: Markdown marks on with it', (await ev(async () => (await import('/js/prose-mode.js')).proseMode.md())) === true);
+    check('hosted, proseText: Markdown marks on with it', (await ev(async () => (await import(TTG_ASSETS + 'js/prose-mode.js')).proseMode.md())) === true);
     const on = await waitFor(async () => ((await lastState())?.prose === 'on' ? true : null), 3000);
     check("hosted, proseText: state.prose 'on' reaches the host", !!on);
     check('hosted, proseText: the profile echo says so', (await ev(() => window.tmuxToGoHost.getProfile().proseText)) === true);
@@ -977,7 +977,7 @@ async function main() {
   s = await waitFor(async () => { const v = await snap(); return v && rowOf(v, /Just a sentence/) >= 0 && v.anyLayer > 0 ? v : null; }, 10000);
   check('gate off (the trial default): the alternate screen is not gated; its prose line is prose', !!s && s.hidden.includes(rowOf(s, /Just a sentence/)),
     JSON.stringify((await ev(() => window.splitManager.focusedUnit.prose.debugInfo()))?.info));
-  await ev(() => import('/js/prose-mode.js').then((m) => m.proseMode.setGate(true)));
+  await ev(() => import(TTG_ASSETS + 'js/prose-mode.js').then((m) => m.proseMode.setGate(true)));
   s = await waitFor(async () => { const v = await snap(); return v && rowOf(v, /Just a sentence/) >= 0 && v.state?.mono ? v : null; }, 10000);
   check('gate on: a full-screen program (alternate screen) is all monospace', !!s && s.anyLayer === 0 && s.anyHide === 0, JSON.stringify(s?.state || (await snap())?.state));
   const altSmart = await shot('prose-alt-smart');
@@ -986,7 +986,7 @@ async function main() {
   const altMono = await shot('prose-alt-mono');
   await page.keyboard.press('Control+Alt+KeyT');
   await sideBySide(ctx, altMono, altSmart, 'prose-compare-alt');
-  await ev(() => import('/js/prose-mode.js').then((m) => m.proseMode.setGate(false)));
+  await ev(() => import(TTG_ASSETS + 'js/prose-mode.js').then((m) => m.proseMode.setGate(false)));
   T('select-window -t dev:editor');
   T('kill-window -t dev:top');
   s = await waitFor(async () => { const v = await snap(); return v && v.anyLayer > 0 ? v : null; }, 10000);
@@ -1051,14 +1051,14 @@ async function main() {
   // The same screen from a program the server does not know as claude (Claude in a docker
   // container, before item 279): gated, and the readout says so. (Made before the claude
   // window goes, so the view moves to it rather than to wherever tmux falls back.)
-  await ev(() => import('/js/prose-mode.js').then((m) => m.proseMode.setGate(true)));
+  await ev(() => import(TTG_ASSETS + 'js/prose-mode.js').then((m) => m.proseMode.setGate(true)));
   cl = await claudeShot('docker', 'dock');
   T('kill-window -t dev:claude');
   if (!cl) console.log('panes:', T('list-panes -a -F "#{session_name}:#{window_name} #{pane_active} #{pane_current_command} alt=#{alternate_on} mouse=#{mouse_any_flag}"'));
   const dd = await ev(() => window.splitManager.focusedUnit.prose.debugInfo());
   check('gate on: the same fullscreen screen under an unrecognised program (docker): gated monospace, the readout names it',
     !!cl && dd.state.mono === true && /full-screen program/.test(dd.state.reason) && dd.info.prose === false, JSON.stringify({ state: dd.state, app: dd.info?.app, command: dd.info?.command }));
-  await ev(() => import('/js/prose-mode.js').then((m) => m.proseMode.setGate(false)));
+  await ev(() => import(TTG_ASSETS + 'js/prose-mode.js').then((m) => m.proseMode.setGate(false)));
   T('kill-window -t dev:dock');
   T('select-window -t dev:editor');
   await waitFor(async () => { const v = await snap(); return v && v.anyLayer > 0 ? v : null; }, 10000);
@@ -1163,7 +1163,7 @@ async function main() {
   const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
   for (const [appearance, theme] of [['light', 'cream'], ['dark', 'soft']]) {
     await ev(async ([ap, th]) => {
-      const { settings } = await import('/js/settings-registry.js');
+      const { settings } = await import(TTG_ASSETS + 'js/settings-registry.js');
       settings.set('terminal.appearance', ap);
       settings.set(ap === 'light' ? 'terminal.lightTheme' : 'terminal.darkTheme', th);
     }, [appearance, theme]);
@@ -1219,7 +1219,7 @@ async function main() {
     }
   }
   await ev(async () => {
-    const { settings } = await import('/js/settings-registry.js');
+    const { settings } = await import(TTG_ASSETS + 'js/settings-registry.js');
     settings.set('terminal.appearance', 'system');
   });
   paintSample();
@@ -1322,7 +1322,7 @@ async function main() {
   await page.goto(URL + '?prose=1&prose-md=0');
   await waitUnit();
   check('?prose-md=0 turns Markdown marks off for the page, Smart untouched', (await ev(async () => {
-    const { proseMode } = await import('/js/prose-mode.js');
+    const { proseMode } = await import(TTG_ASSETS + 'js/prose-mode.js');
     return proseMode.md() === false && window.splitManager.proseText() === 'smart';
   })) === true);
   await page.goto(URL + '?prose=1');
@@ -1331,8 +1331,8 @@ async function main() {
 
   // ---- WebGL: the setting is off and says why ----
   const gl = await page.evaluate(async () => {
-    const { stateStore } = await import('/js/state-store.js');
-    const { settings } = await import('/js/settings-registry.js');
+    const { stateStore } = await import(TTG_ASSETS + 'js/state-store.js');
+    const { settings } = await import(TTG_ASSETS + 'js/settings-registry.js');
     const was = stateStore.section('renderer').webgl;
     stateStore.patchSection('renderer', { webgl: true });
     const e = settings.snapshot().entries.find((x) => x.id === 'terminal.text');

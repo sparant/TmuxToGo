@@ -445,7 +445,7 @@ const clearLights = () => {
     await page.locator('tmuxtogo-sidebar h3.clip-h').hover();
     await sleep(1600);
     // The header has no pin switch any more (worklist 123): pin through the Closing setting.
-    await page.evaluate(async () => (await import('/js/settings-registry.js')).settings.set('sidebar.pinned', 'pin'));
+    await page.evaluate(async () => (await import(TTG_ASSETS + 'js/settings-registry.js')).settings.set('sidebar.pinned', 'pin'));
     await sleep(1200);
 
     await rows.nth(0).click();                  // buffer 1 -> the clipboard
@@ -467,7 +467,7 @@ const clearLights = () => {
     try { tmux(`send-keys -t scratch:shell C-u`); } catch {}
     await page.evaluate(async () => {
       const cs = document.querySelector('tmuxtogo-sidebar');
-      if (cs.pinned) (await import('/js/settings-registry.js')).settings.set('sidebar.pinned', 'auto');   // pinned is SHARED state — don't leak it
+      if (cs.pinned) (await import(TTG_ASSETS + 'js/settings-registry.js')).settings.set('sidebar.pinned', 'auto');   // pinned is SHARED state — don't leak it
       cs.collapsed = true;
     });
     await sleep(600);

@@ -177,7 +177,7 @@
   <!-- xterm.js styles. Loaded without holding up the first paint (media swap);
        tmuxtogo.js waits for it before any terminal opens, as xterm measures with it. -->
   <link id="ttg-xterm-css" rel="stylesheet" media="print" onload="this.media='all'" onerror="this.media='all'"
-        href="./vendor/xterm.css" />
+        href="{{ .assets }}vendor/xterm.css" />
 
   <style>
     /* The bundled terminal face (font-family.js BUNDLED_FACE), served from the
@@ -188,21 +188,21 @@
       font-style: normal;
       font-weight: 300;
       font-display: block;
-      src: url(fonts/monaspace-argon-latin-300-normal.woff2) format('woff2');
+      src: url({{ .assets }}fonts/monaspace-argon-latin-300-normal.woff2) format('woff2');
     }
     @font-face {
       font-family: 'Monaspace Argon';
       font-style: normal;
       font-weight: 400;
       font-display: block;
-      src: url(fonts/monaspace-argon-latin-400-normal.woff2) format('woff2');
+      src: url({{ .assets }}fonts/monaspace-argon-latin-400-normal.woff2) format('woff2');
     }
     @font-face {
       font-family: 'Monaspace Argon';
       font-style: normal;
       font-weight: 700;
       font-display: block;
-      src: url(fonts/monaspace-argon-latin-700-normal.woff2) format('woff2');
+      src: url({{ .assets }}fonts/monaspace-argon-latin-700-normal.woff2) format('woff2');
     }
     /* Terminal colours (term-theme.js applyThemeCss sets these at boot and on a
        theme change); the soft theme's values until then. */
@@ -742,19 +742,20 @@
        Deliberately after every <style> above: the in-browser compiler this replaces added
        its sheet last, so its reset and utilities have always won ties. Loaded without holding
        up the first paint (media swap, as the xterm sheet is), as the deferred compiler was. -->
-  <link rel="stylesheet" media="print" onload="this.media='all'" onerror="this.media='all'" href="./vendor/tailwind.css" />
+  <link rel="stylesheet" media="print" onload="this.media='all'" onerror="this.media='all'" href="{{ .assets }}vendor/tailwind.css" />
 
   <!-- ES Module imports: the libraries are bundled in vendor/ (scripts/vendor-libs.sh), so nothing here
-       reaches the network. The paths are relative, as js/ is, so any base path works. -->
+       reaches the network. The paths are relative, as js/ is, so any base path works. {{ .assets }} is
+       the build's cached path (server/assets.go): every file under it is kept by the browser for good. -->
   <script type="importmap">
   {
     "imports": {
-      "lit": "./vendor/lit.js",
-      "lit/decorators.js": "./vendor/lit-decorators.js",
-      "@xterm/xterm": "./vendor/xterm.js",
-      "@xterm/addon-fit": "./vendor/addon-fit.js",
-      "@xterm/addon-webgl": "./vendor/addon-webgl.js",
-      "@xterm/addon-unicode11": "./vendor/addon-unicode11.js"
+      "lit": "{{ .assets }}vendor/lit.js",
+      "lit/decorators.js": "{{ .assets }}vendor/lit-decorators.js",
+      "@xterm/xterm": "{{ .assets }}vendor/xterm.js",
+      "@xterm/addon-fit": "{{ .assets }}vendor/addon-fit.js",
+      "@xterm/addon-webgl": "{{ .assets }}vendor/addon-webgl.js",
+      "@xterm/addon-unicode11": "{{ .assets }}vendor/addon-unicode11.js"
     }
   }
   </script>
@@ -773,8 +774,10 @@
        component reads that choice. -->
   <tmuxtogo-mobile-controls hidden></tmuxtogo-mobile-controls>
 
+  <!-- The build's cached path (server/assets.go), for code that imports a page module by name. -->
+  <script>window.TTG_ASSETS = {{ .assets }};</script>
   <script src="./auth_token.js"></script>
   <script src="./config.js"></script>
-  <script type="module" src="./js/tmuxtogo.js"></script>
+  <script type="module" src="{{ .assets }}js/tmuxtogo.js"></script>
 </body>
 </html>

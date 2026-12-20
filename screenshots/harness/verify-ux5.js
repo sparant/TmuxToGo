@@ -160,7 +160,7 @@ async function main() {
 
   // The header no longer has a pin|auto switch (worklist 123): Settings' "Closing" entry
   // is the override, so set it through the settings registry.
-  const setClosing = (v) => page.evaluate(async (val) => (await import('/js/settings-registry.js')).settings.set('sidebar.pinned', val), v);
+  const setClosing = (v) => page.evaluate(async (val) => (await import(TTG_ASSETS + 'js/settings-registry.js')).settings.set('sidebar.pinned', val), v);
   await setClosing('auto');   // start from auto-hide whatever the blob remembered
   await sleep(300);
   const pin = await sidebar((el) => ({ text: el.pinned ? 'pin' : 'auto', pinned: el.pinned }));

@@ -163,7 +163,7 @@ async function main() {
   check('light reaches xterm, with a contrast floor for fixed colours', u.bg === '#f9f9f7' && u.contrast === 4.5, `${u.bg} ${u.contrast}`);
   check('light reaches the page colours', u.cssBg === '#f9f9f7', u.cssBg);
   // Kept in the view profile's look section (subplan 03 of the view profiles; was localStorage).
-  check('light is kept in the view profile', (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['tmuxtogo-theme-light'] ?? null)) === 'light' && (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['tmuxtogo-appearance'] ?? null)) === 'light');
+  check('light is kept in the view profile', (await page.evaluate(async () => (await import(TTG_ASSETS + 'js/state-store.js')).stateStore.section('look')['tmuxtogo-theme-light'] ?? null)) === 'light' && (await page.evaluate(async () => (await import(TTG_ASSETS + 'js/state-store.js')).stateStore.section('look')['tmuxtogo-appearance'] ?? null)) === 'light');
   await menu((el) => { el.mouseMenuOpen = false; });
   await shot('light');
 
@@ -189,11 +189,11 @@ async function main() {
   await shot('powershell');
   check('powershell is light text on navy, in xterm and the page colours', u.bg === '#012456' && u.fg === '#eeedf0' && u.contrast === 1 && u.cssBg === '#012456', `${u.bg} ${u.fg} ${u.cssBg}`);
   check('…and the toolbar draws its navy bar (#0a3165)', psBar === 'rgb(10, 49, 101)', psBar);
-  check('powershell is kept as the dark theme', (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['tmuxtogo-theme-dark'] ?? null)) === 'powershell');
+  check('powershell is kept as the dark theme', (await page.evaluate(async () => (await import(TTG_ASSETS + 'js/state-store.js')).stateStore.section('look')['tmuxtogo-theme-dark'] ?? null)) === 'powershell');
   await clickRow('.mouse-menu [data-theme="soft"]');
   await clickRow('.mouse-menu [data-appearance="system"]');
   u = await unitInfo();
-  check('back to soft and Follow OS forgets the keys', u.bg === '#1f1e1d' && (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['tmuxtogo-theme-dark'] ?? null)) === null && (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['tmuxtogo-appearance'] ?? null)) === null);
+  check('back to soft and Follow OS forgets the keys', u.bg === '#1f1e1d' && (await page.evaluate(async () => (await import(TTG_ASSETS + 'js/state-store.js')).stateStore.section('look')['tmuxtogo-theme-dark'] ?? null)) === null && (await page.evaluate(async () => (await import(TTG_ASSETS + 'js/state-store.js')).stateStore.section('look')['tmuxtogo-appearance'] ?? null)) === null);
 
   const before = u;
   await clickRow('.mouse-menu [data-weight="light"]');

@@ -251,3 +251,52 @@ func TestProbeReportsTheKeyHashOfARunningTmuxToGo(t *testing.T) {
 	}
 	t.Fatalf("the probe did not list pid %d:\n%s", cmd.Process.Pid, out)
 }
+
+// On Linux the probe finds a running tmuxtogo and its age from /proc alone,
+// starting no pgrep or ps per connect (those cost a busy host 1 s, 2026-12-20):
+// with a pgrep and a ps that find nothing on the PATH, it still lists the
+// process, with the seconds since it started.
+func TestProbeReadsProcessesAndTheirAgeFromProc(t *testing.T) {
+	if _, err := os.Stat("/proc/self/stat"); err != nil {
+		t.Skip("no /proc")
+	}
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip("no sleep")
+	}
+	dir := t.TempDir()
+	fake := filepath.Join(dir, "tmuxtogo-ageprobe")
+	b, _ := os.ReadFile(sleep)
+	if err := os.WriteFile(fake, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "bin")
+	os.Mkdir(bin, 0o755)
+	for _, tool := range []string{"pgrep", "ps"} {
+		os.WriteFile(filepath.Join(bin, tool), []byte("#!/bin/sh\necho called >> "+filepath.Join(dir, "called")+"\nexit 1\n"), 0o755)
+	}
+	cmd := exec.Command(fake, "30")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cmd.Process.Kill(); cmd.Wait() }()
+	time.Sleep(2200 * time.Millisecond)
+	probe := exec.Command("/bin/sh", "-c", probeScript)
+	probe.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"))
+	out, err := probe.Output()
+	if err != nil {
+		t.Fatalf("probe: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "called")); err == nil {
+		t.Error("the probe ran pgrep or ps although /proc was there")
+	}
+	for _, in := range parseProbe(string(out)).Instances {
+		if in.PID == cmd.Process.Pid {
+			if in.UptimeSec < 1 || in.UptimeSec > 20 {
+				t.Fatalf("age %d s, want about 2", in.UptimeSec)
+			}
+			return
+		}
+	}
+	t.Fatalf("the probe did not list pid %d:\n%s", cmd.Process.Pid, out)
+}

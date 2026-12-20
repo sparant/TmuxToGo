@@ -873,7 +873,7 @@ async function part6(browser, errors) {
   };
   const pick = (o) => JSON.stringify({ pip: o?.pip ?? null, sidebar: o?.sidebar ?? null, expose: o?.expose ?? null });
   const pageState = () => page.evaluate(async () => {
-    const { stateStore } = await import('/js/state-store.js');
+    const { stateStore } = await import(TTG_ASSETS + 'js/state-store.js');
     const pickS = (n) => stateStore.section(n);
     const session = {};
     for (let i = 0; i < sessionStorage.length; i++) { const k = sessionStorage.key(i); session[k] = sessionStorage.getItem(k); }

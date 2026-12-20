@@ -86,7 +86,7 @@ async function goTo(name) {
 // the crop that was applied, the transform that came out, and — measured FRESH in
 // the page from the same buffer — where the ink actually is.
 const pipTiles = () => page.evaluate(async () => {
-  const { terminalContentBox } = await import('/js/content-bounds.js');
+  const { terminalContentBox } = await import(TTG_ASSETS + 'js/content-bounds.js');
   const el = document.querySelector('tmuxtogo-pip');
   const out = [];
   for (const [id, rec] of (el?._terms || new Map())) {
@@ -109,7 +109,7 @@ const pipTiles = () => page.evaluate(async () => {
 });
 
 const exposeTiles = () => page.evaluate(async () => {
-  const { terminalContentBox } = await import('/js/content-bounds.js');
+  const { terminalContentBox } = await import(TTG_ASSETS + 'js/content-bounds.js');
   const el = document.querySelector('tmuxtogo-expose');
   return (el?._tiles || []).filter((r) => r.term).map((rec) => ({
     id: rec.windowId,

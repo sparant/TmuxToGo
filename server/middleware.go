@@ -1,8 +1,11 @@
 package server
 
 import (
+	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"log"
 	"net"
@@ -259,6 +262,13 @@ func (server *Server) wrapBasicAuth(handler http.Handler, credential string) htt
 			return
 		}
 
+		// A browser signed in by Basic once this run carries the cookie (basicCookie):
+		// its next requests need no challenge round trip each.
+		if server.hasBasicCookie(r) {
+			handler.ServeHTTP(w, r)
+			return
+		}
+
 		token := strings.SplitN(r.Header.Get("Authorization"), " ", 2)
 
 		if len(token) != 2 || strings.ToLower(token[0]) != "basic" {
@@ -283,6 +293,7 @@ func (server *Server) wrapBasicAuth(handler http.Handler, credential string) htt
 		// Success - reset IP counter
 		authRateLimiter.recordSuccess(ip)
 		log.Printf("Basic Authentication Succeeded: %s", r.RemoteAddr)
+		server.setBasicCookie(w, r)
 		handler.ServeHTTP(w, r)
 	})
 }
@@ -292,4 +303,57 @@ func redactPath(p, pathPrefix string) string {
 		return p
 	}
 	return "/<url-path>/" + strings.TrimPrefix(p, pathPrefix)
+}
+
+// The Basic sign-in cookie. A browser that answered the Basic challenge once is
+// handed a cookie holding this run's random session value, and the cookie admits
+// its later requests without the Authorization header. A browser that does not
+// send Basic credentials up front (iOS's web view answers every request's
+// challenge anew) otherwise paid two round trips per file: on a page of ~200
+// modules through an SSH tunnel that was 186 extra round trips per load
+// (2026-12-20). The value is random per start and compared in constant time; the
+// cookie is HttpOnly, SameSite=Strict, scoped to the URL prefix, and Secure over
+// TLS. Its name carries a hash of the value, so two servers on one host (the
+// same 127.0.0.1, other ports) never overwrite each other's, and it has the session
+// cookie's shape, so no private service is ever handed it (SECURITY.md).
+func newBasicSession() string {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "" // no cookie: every request is challenged, as before
+	}
+	return hex.EncodeToString(b)
+}
+
+func (server *Server) basicCookieName() string {
+	// The session cookie's shape (launchauth.IsCookieName): the launcher's service proxy
+	// drops every cookie of that shape before a request reaches a service's front end, which
+	// shares 127.0.0.1 and so receives this host's cookies.
+	h := sha256.Sum256([]byte(server.basicSession))
+	return "tmuxtogo_" + hex.EncodeToString(h[:6])
+}
+
+func (server *Server) hasBasicCookie(r *http.Request) bool {
+	if server.basicSession == "" {
+		return false
+	}
+	c, err := r.Cookie(server.basicCookieName())
+	return err == nil && subtle.ConstantTimeCompare([]byte(c.Value), []byte(server.basicSession)) == 1
+}
+
+func (server *Server) setBasicCookie(w http.ResponseWriter, r *http.Request) {
+	if server.basicSession == "" {
+		return
+	}
+	path := server.cookiePath
+	if path == "" {
+		path = "/"
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     server.basicCookieName(),
+		Value:    server.basicSession,
+		Path:     path,
+		HttpOnly: true,
+		Secure:   r.TLS != nil,
+		SameSite: http.SameSiteStrictMode,
+	})
 }

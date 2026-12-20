@@ -52,8 +52,11 @@ test('no remote script, style, import or importmap target outside the allow-list
 test('every importmap target exists in vendor/ and is committed in both trees', () => {
   const html = readFileSync(join(root, 'resources/index.html'), 'utf8');
   const map = JSON.parse(html.match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]).imports;
-  for (const [spec, target] of Object.entries(map)) {
-    assert.match(target, /^\.\/vendor\/[\w.-]+\.js$/, spec);
+  // `{{ .assets }}` is the build's cached path the server fills in (server/assets.go): the
+  // file is the same one under vendor/.
+  for (const [spec, t] of Object.entries(map)) {
+    assert.match(t, /^\{\{ \.assets \}\}vendor\/[\w.-]+\.js$/, spec);
+    const target = t.replace('{{ .assets }}', './');
     assert.ok(existsSync(join(root, 'resources', target)), `${spec} -> resources/${target}`);
     assert.ok(existsSync(join(root, 'bindata/static', target)), `${spec} -> bindata/static/${target}`);
   }
@@ -78,5 +81,5 @@ test('the xterm stylesheet constants in the shadow-DOM components resolve to the
     assert.ok(existsSync(join(root, 'resources/js/components', '../../vendor/xterm.css')), c);
   }
   const html = readFileSync(join(root, 'resources/index.html'), 'utf8');
-  assert.match(html, /id="ttg-xterm-css"[^>]*\n?[^>]*href="\.\/vendor\/xterm\.css"/);
+  assert.match(html, /id="ttg-xterm-css"[^>]*\n?[^>]*href="\{\{ \.assets \}\}vendor\/xterm\.css"/);
 });

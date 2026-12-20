@@ -114,8 +114,8 @@ async function main() {
   if (BREAK) {
     console.log('BREAK MODE: view ignored, no pan, loose pinch, no Show-all cap');
     await page.evaluate(async () => {
-      const pc = await import('/js/pan-chip.js');
-      const tp = await import('/js/terminal-pan.js');
+      const pc = await import(TTG_ASSETS + 'js/pan-chip.js');
+      const tp = await import(TTG_ASSETS + 'js/terminal-pan.js');
       pc.PanView.prototype.setView = function () {};
       pc.PanView.prototype.panBy = function () { return false; };
       pc.PanView.prototype.capDims = function () {};
