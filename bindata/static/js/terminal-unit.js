@@ -2576,6 +2576,7 @@ export class TerminalUnit {
       // Who brings it back: the host's ladder when driven (reconnect(runId)); otherwise the
       // page's one recovery (page-recovery.js), which the owner hears of below. No timer here.
       this.restorePending = true;
+      this._dropClaims();
       this._ls.begin();
       if (standsDown()) notifySocketClosed(this);
       // Told before the owner decides: a closed socket with a retry coming is
@@ -2600,6 +2601,7 @@ export class TerminalUnit {
     if (this.destroyed || this.isConnected()) return;
     if (this.ws && this.ws.readyState === WebSocket.CONNECTING) return;
     this.restorePending = true;
+    this._dropClaims();
     this._ls.begin();
     this.connect();
   }
@@ -2676,6 +2678,7 @@ export class TerminalUnit {
     this.link.closed();
     this._linkState = LOST;
     this.restorePending = true;
+    this._dropClaims();
     this._ls.begin();
     this.connect();
   }
@@ -2852,6 +2855,9 @@ export class TerminalUnit {
         // swallowed: nothing changed, so the layout push that follows looks
         // identical to the one before it and says nothing at all.
         console.warn('tmux refused:', payload);
+        // The server just said this view is not where the page thought: the layout it sends
+        // next is the truth, and no in-flight claim may steer the next pick.
+        this._dropClaims();
         this._ls.refused();
         this._pokeLanding();
         if (this.onNotice) this.onNotice(payload);
@@ -3473,6 +3479,17 @@ export class TerminalUnit {
   unlinkWindow(windowId, session = '') {
     this.manager?.noteClosedHere?.({ window: windowId });
     this.sendMessage(MSG.TmuxUnlinkWindow, windowId + (session ? ' ' + session : ''));
+  }
+
+  // The server's tmux state is the truth (user, 2026-12-20). `_targetSession` / `_targetWindowId`
+  // say where this view is on its way to while a switch is in flight; they are a note, never the
+  // state. A note dies with the socket its request went out on (the next connection's server never
+  // heard of it), and with a refusal (the server just said the view is not where the note says).
+  // A note left standing past either made every pick in the noted session a plain select the server
+  // refused ("That window is not available here"), until a reload.
+  _dropClaims() {
+    this._targetSession = null;
+    this._targetWindowId = null;
   }
 
   // Show `sessionName` in this terminal (its own client only), for a reason of window-move.js.
