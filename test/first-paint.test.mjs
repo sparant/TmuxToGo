@@ -221,3 +221,20 @@ test('a native host is told once the loader is on screen, with the colours; a br
   b.advance(500);
   assert.equal(b.posted.length, 0);
 });
+
+test('ready carries the connect steps: each the first time, in order, ending at drawn', () => {
+  const p = page({ host: true, at: 100 });
+  const l = p.win.__ttgLoader;
+  l.setPhase('connecting');
+  p.advance(250); l.setPhase('tmux');
+  p.advance(300); l.mark('first layout');
+  p.advance(320); l.mark('landing held');
+  p.advance(900); l.mark('first layout'); l.mark('landed'); l.mark('first output');
+  p.advance(950); l.finish();
+  l.mark('late');
+  const ready = p.posted.find((m) => m.type === 'ready');
+  assert.deepEqual(JSON.parse(JSON.stringify(ready.steps)), [
+    ['socket opening', 100], ['socket open', 250], ['first layout', 300], ['landing held', 320],
+    ['landed', 900], ['first output', 900], ['drawn', 950],
+  ]);
+});

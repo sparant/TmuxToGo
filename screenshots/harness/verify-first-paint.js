@@ -272,6 +272,17 @@ async function timeline(browser, stored) {
     const readyMsgs = await h.page.evaluate(() => window.__hostMsgs.filter((x) => x.m.type === 'ready'));
     check('hosted: exactly one `ready`, after `loading`, once the terminal has text and the loader has gone',
       readyMsgs.length === 1 && later.indexOf('ready') > later.indexOf('loading') && typeof readyMsgs[0].m.t === 'number', JSON.stringify(readyMsgs));
+    // `ready` times the connect for the app's connection log: the page's steps in order, each
+    // once, ending at `drawn` (the moment it was sent).
+    const st = readyMsgs[0]?.m.steps || [];
+    const names = st.map((x) => x[0]);
+    const want = ['index', 'page code', 'socket opening', 'socket open', 'first layout', 'first output', 'drawn'];
+    check('hosted: `ready` carries the connect\'s steps in order, each once, ending at `drawn`',
+      want.every((n) => names.includes(n)) && new Set(names).size === names.length &&
+      st.every((x, i) => typeof x[1] === 'number' && (i === 0 || x[1] >= st[i - 1][1])) &&
+      names[names.length - 1] === 'drawn' && st[st.length - 1][1] <= readyMsgs[0].m.t &&
+      names.indexOf('socket open') < names.indexOf('first layout') && names.indexOf('first layout') < names.indexOf('first output'),
+      JSON.stringify(st));
     const afterReady = await h.page.evaluate(() => ({ loader: !!document.getElementById('ttg-loader'), text: (document.querySelector('.xterm-rows')?.textContent || '').trim().length }));
     check('hosted: when `ready` came the terminal was drawn (loader leaves in the same moment)', afterReady.text > 0, JSON.stringify(afterReady));
     await h.ctx.close();
