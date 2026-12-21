@@ -90,6 +90,10 @@ function firstPaint() {
   const l = globalThis.window?.__ttgLoader;
   return l && !l.done ? l : null;
 }
+// A step of the primary terminal's first connect, for the connection log (index.html mark).
+function paintStep(unit, name) {
+  if (unit.primary) firstPaint()?.mark?.(name);
+}
 // The primary terminal's first output has been parsed: xterm draws it in its next
 // animation frame, so the loading screen goes in the frame after that has been queued.
 function finishFirstPaint() {
@@ -2718,6 +2722,7 @@ export class TerminalUnit {
         // A landing in flight (landing-hold.js): the bytes are the parked window's, or the
         // target's arriving under the hidden screen; either way the loading screen stays
         // until the landing ends (_landingChanged).
+        paintStep(this, 'first output');
         this._land.output();
         this._ls.output();
         const landing = this._land.hidden;
@@ -2777,6 +2782,7 @@ export class TerminalUnit {
         break;
 
       case MSG.TmuxLayoutUpdate:
+        paintStep(this, 'first layout');
         this.layout = JSON.parse(payload);
         if (this._pictureOf && !this._previewHold && this.layout.activeWindowId === this._pictureOf.windowId) this._pictureOf = null;
         this.prose?.refresh();
@@ -3658,6 +3664,7 @@ export class TerminalUnit {
   _landingChanged(change) {
     if (!change) return;
     const el = this.terminalEl;
+    paintStep(this, change === 'hold' ? 'landing held' : 'landed');
     if (change === 'hold') {
       if (el) el.style.visibility = 'hidden';
       if (el) el.dataset.landing = '1';
