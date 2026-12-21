@@ -148,8 +148,8 @@
         // A step of the connect (terminal-unit.js: first layout, landing, first output).
         mark: mark,
         // The terminal has drawn its first frame: fade out and go.
-        // `extra.size`: the terminal's last size sent to tmux and its cols x rows
-        // (terminal-unit.js readySize), carried in `ready` for the host's connection log.
+        // extra.size: the terminal's last size sent to tmux and its cols x rows
+        // (terminal-unit.js readySize), carried in the ready message for the host's log.
         finish: function (extra) {
           if (finished) return;
           mark('drawn');
