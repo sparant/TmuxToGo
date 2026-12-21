@@ -23,6 +23,13 @@
 // Events only, no timers. Output before any layout means a server without tmux: nothing is
 // ever held. A later navigation by the person is never held: only a socket's first landing.
 //
+// A HOLD OUTLIVES ITS SOCKET. A socket can die while its terminal is held (the hop sent, its
+// layout never came: a phone suspended mid-landing, a cellular drop). The screen stays hidden,
+// and the next socket's first layout decides as ever: moving holds on; not moving (or output
+// with no layout) shows it. Before 2026-12-21 a held screen whose next socket did not move was
+// never shown again: the terminal stayed hidden and the host's state.landing true for good (the
+// phone's landing cover over a live terminal for minutes, until a reload).
+//
 // Pure (no DOM) so `node --test` pins it; terminal-unit.js does the hiding.
 
 // Is a terminal on its way to another view? The view it is going to is the claim the page
@@ -36,14 +43,16 @@ export function landingPending({ activeWindowId = null, session = '', targetWind
 export class LandingHold {
   constructor() {
     this.phase = 'idle';    // 'idle' | 'await' (socket open, no layout yet) | 'landing'
+    this.held = false;      // the screen is hidden (from a 'hold' to its 'release', across sockets)
     this.outputSeen = false;
     this._expect = 0;       // the Pong count that ends a landing that cannot complete
   }
 
   // The terminal's screen is hidden.
-  get hidden() { return this.phase === 'landing'; }
+  get hidden() { return this.held; }
 
-  // A socket opened: its first layout decides.
+  // A socket opened: its first layout decides (a screen still held from the last socket stays
+  // hidden until then).
   opened() {
     this.phase = 'await';
     this.outputSeen = false;
@@ -51,17 +60,21 @@ export class LandingHold {
   }
 
   // Output arrived. Before any layout: no tmux on this server, never held.
+  // -> 'release' when a screen held from an earlier socket must show now, else null.
   output() {
     this.outputSeen = true;
-    if (this.phase === 'await') this.phase = 'idle';
+    if (this.phase !== 'await') return null;
+    this.phase = 'idle';
+    return this.held ? this._release() : null;
   }
 
   // A layout was handled (the owner made its landing decisions on it).
   // -> 'hold' (hide now), 'release' (show now), or null (no change).
   layout({ pending = false } = {}) {
     if (this.phase === 'await') {
-      this.phase = pending ? 'landing' : 'idle';
-      return pending ? 'hold' : null;
+      if (pending) { this.phase = 'landing'; this.held = true; return 'hold'; }
+      this.phase = 'idle';
+      return this.held ? this._release() : null;
     }
     if (this.phase === 'landing' && !pending) return this._release();
     return null;
@@ -81,6 +94,7 @@ export class LandingHold {
 
   _release() {
     this.phase = 'idle';
+    this.held = false;
     this._expect = 0;
     return 'release';
   }

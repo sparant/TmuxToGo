@@ -2723,7 +2723,7 @@ export class TerminalUnit {
         // target's arriving under the hidden screen; either way the loading screen stays
         // until the landing ends (_landingChanged).
         paintStep(this, 'first output');
-        this._land.output();
+        this._landingChanged(this._land.output());
         this._ls.output();
         const landing = this._land.hidden;
         // The real screen arriving long after a picture was painted ends it (the layout
@@ -3185,6 +3185,7 @@ export class TerminalUnit {
         // reconnects, and each landing recorded anew put the other view's window above
         // the one the Last used toggle should go back to (item 188).
         this._returnTo = plan.select || null;
+        this._returnSession = plan.hop || null;
         // Claim the view we are on our way to, the same way a live switch does.
         // SplitManager saves a region's view from these when they are set, so a
         // persist triggered by this parked layout (the session half of the view
@@ -3203,10 +3204,7 @@ export class TerminalUnit {
       }
     }
     // A second layout of the parking spot, the return not landed yet: keep waiting.
-    if (reconnectReturnPending({
-      returnTo: this._returnTo, parked: this._parkedWindowId, active, target: this._targetWindowId,
-      windows: (this.layout.windows || []).map((w) => w.id),
-    })) return;
+    if (this._returnPending(this.layout)) return;
     // Reached on every layout that is NOT an in-flight restore hop — including the
     // one the hop above lands on — so the parked marker clears itself the moment the
     // region is genuinely showing something.
@@ -3628,15 +3626,22 @@ export class TerminalUnit {
     this._pokeLanding();
   }
 
+  // Is the reconnect's return (its hop, its select) still on its way in layout `l`?
+  _returnPending(l) {
+    return reconnectReturnPending({
+      returnTo: this._returnTo, returnSession: this._returnSession, parked: this._parkedWindowId,
+      active: l.activeWindowId, session: l.sessionBase || l.sessionName || '',
+      target: this._targetWindowId, targetSession: this._targetSession,
+      windows: (l.windows || []).map((w) => w.id), sessions: (l.sessions || []).map((x) => x.name),
+    });
+  }
+
   // Everything that must be quiet for a settled landing (the owner's half of landing()).
   landingNow() {
     if (this.destroyed) return false;
     const l = this.layout;
     const quiet = !(this._land.hidden || this.terminalEl?.dataset?.landing)
-      && !(l && reconnectReturnPending({
-        returnTo: this._returnTo, parked: this._parkedWindowId, active: l.activeWindowId, target: this._targetWindowId,
-        windows: (l.windows || []).map((w) => w.id),
-      }))
+      && !(l && this._returnPending(l))
       && !(l && this.manager?.viewReturnPending?.(this))
       && !this.prose?.busy;
     return this._ls.landing({ quiet });
@@ -3675,9 +3680,12 @@ export class TerminalUnit {
     // screen is shown in the frame after xterm's render of it, so the first frame seen is
     // the window landed on. The page's loading screen goes with it (the primary), if output
     // has come; otherwise on the first output, as always.
+    // Shown is one of the things a settled landing waits for (landingNow): it hears it here, not
+    // at whatever event comes next (on the phone, the cover lifted only at the next layout).
     const show = () => {
       if (this.destroyed || this._land.hidden) return;
       if (el) { el.style.visibility = ''; delete el.dataset.landing; }
+      this._pokeLanding();
     };
     const done = () => {
       if (globalThis.requestAnimationFrame) globalThis.requestAnimationFrame(show); else show();
