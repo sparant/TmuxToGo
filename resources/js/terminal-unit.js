@@ -32,6 +32,7 @@ import { IS_MAC, chord } from './os.js';
 import { FONT_SIZE_DEFAULT, loadFontSize } from './font-size.js';
 import { fontStack, loadFontFamily } from './font-family.js';
 import { ResizeSettle, saneSize } from './resize-settle.js';
+import { sizeHold } from './size-hold.js';
 import { renameSessionPayload, sessionCmdsPayload, newWindowPayload } from './tmux-payloads.js';
 import { planReconnectLanding, reconnectReturnPending } from './restore-view.js';
 import {
@@ -96,11 +97,17 @@ function paintStep(unit, name) {
 }
 // The primary terminal's first output has been parsed: xterm draws it in its next
 // animation frame, so the loading screen goes in the frame after that has been queued.
-function finishFirstPaint() {
+// `unit`: the terminal whose sizes the `ready` message reports (the last size sent to tmux
+// and its cols x rows, after making sure tmux has the latter: TerminalUnit.ensureSize).
+function finishFirstPaint(unit) {
   const l = firstPaint();
   if (!l) return;
   const raf = globalThis.requestAnimationFrame || ((f) => setTimeout(f, 16));
-  raf(() => l.finish());
+  raf(() => {
+    let size = null;
+    try { size = unit?.readySize?.() || null; } catch (e) { size = null; }
+    l.finish(size ? { size } : undefined);
+  });
 }
 
 // Protocol message types (must match Go constants)
@@ -712,6 +719,16 @@ export class TerminalUnit {
       this._resizeSettle.changed();
     });
     this.resizeObserver.observe(container);
+    // The host's first view applied (size-hold.js): tmux hears this terminal's size from the
+    // layout that view put up, never from the guess before it. That layout may still be settling
+    // (the pinned bar the view hides leaves in a later frame), so the size goes the way every box
+    // change does: refit now, sent once it holds still (resize-settle.js), and a box change on the
+    // way only moves that on.
+    this._unholdSize = sizeHold.onRelease(() => {
+      if (this.destroyed || !this._resizeSettle) return;
+      try { this.fitAddon?.fit(); } catch (e) { /* a box mid-teardown */ }
+      this._resizeSettle.changed();
+    });
 
     // Setup input handling
     this.encoder = new TextEncoder();
@@ -2730,9 +2747,9 @@ export class TerminalUnit {
         // that names its window ends it sooner).
         if (!this._previewHold && this._pictureOf && Date.now() - this._pictureOf.at > PICTURE_MS) this._pictureOf = null;
         if (this._previewHold) this._holdOutput(bytes);
-        else this.terminal.write(bytes, this.primary && firstPaint() && !landing ? finishFirstPaint : undefined);
+        else this.terminal.write(bytes, this.primary && firstPaint() && !landing ? () => finishFirstPaint(this) : undefined);
         // (Held: the preview is what is drawn, so that counts as the first frame.)
-        if (this._previewHold && this.primary && !landing) finishFirstPaint();
+        if (this._previewHold && this.primary && !landing) finishFirstPaint(this);
         break;
 
       case MSG.Pong:
@@ -3061,6 +3078,8 @@ export class TerminalUnit {
     const buf = this._previewBuf;
     this._previewBuf = [];
     this.showPicture(null);
+    // A size that changed while the preview held the region (a font, the box) goes now.
+    this.ensureSize();
     if (!restore) return;
     this.refreshClient();
     for (const bytes of buf) { try { this.terminal?.write(bytes); } catch (e) {} }
@@ -3107,10 +3126,35 @@ export class TerminalUnit {
   }
 
   sendResize() {
+    // Not before the host's first view (size-hold.js): the layout is still a guess. The view's
+    // release sends it (ensureSize).
+    if (sizeHold.held) return;
+    // Not while a hover preview borrows this terminal: its cols x rows are the previewed
+    // capture's (hover-preview.js _fit), no size of this region. The release refits and ensures.
+    if (this._previewHold) return;
     const dims = this._dims();
     // Never a degenerate size: tmux would resize the window for every client.
     if (!saneSize(dims)) return;
     if (this.sendMessage(MSG.ResizeTerminal, JSON.stringify(dims))) this._resizeSettle?.sent(dims);
+  }
+
+  // tmux should have this terminal's size now: at the page's `ready`, when a landing ends, when a
+  // hover preview hands the region back. Refits from
+  // the layout as it is (a forced reflow: the view was applied in one synchronous step) and sends
+  // the size if tmux was last told another one. 'resize', 'none'.
+  ensureSize() {
+    if (this.destroyed || !this.terminal || sizeHold.held || this._previewHold) return 'none';
+    if (this.ws?.readyState !== WebSocket.OPEN) return 'none';   // the socket's open sends it
+    try { this.fitAddon?.fit(); } catch (e) { /* a box mid-teardown: what xterm has */ }
+    return this._resizeSettle ? this._resizeSettle.ensure() : 'none';
+  }
+
+  // What the page's `ready` reports (index.html finish): the last size tmux was told on this
+  // socket ('' before any) and the terminal's cols x rows, once ensureSize has had its say.
+  readySize() {
+    this.ensureSize();
+    const t = this.terminal;
+    return { sent: this._resizeSettle?.sentKey || '', terminal: t ? `${t.cols}x${t.rows}` : '' };
   }
 
   _dims() {
@@ -3327,6 +3371,7 @@ export class TerminalUnit {
   // observers. Used by the split manager when a region is closed.
   destroy() {
     this.destroyed = true;
+    this._unholdSize?.();
     this._ls.dispose();
     this._outbox?.clear();
     this._settleOpen({ ok: false, reason: 'destroyed' });
@@ -3685,11 +3730,14 @@ export class TerminalUnit {
     const show = () => {
       if (this.destroyed || this._land.hidden) return;
       if (el) { el.style.visibility = ''; delete el.dataset.landing; }
+      // The landing ended: tmux has the size of the terminal now shown (a layout that moved while
+      // held reached tmux through the observer, or here).
+      this.ensureSize();
       this._pokeLanding();
     };
     const done = () => {
       if (globalThis.requestAnimationFrame) globalThis.requestAnimationFrame(show); else show();
-      if (this.primary && firstPaint() && this._land.outputSeen) finishFirstPaint();
+      if (this.primary && firstPaint() && this._land.outputSeen) finishFirstPaint(this);
     };
     if (this.terminal) this.terminal.write('', done); else done();
   }

@@ -93,6 +93,17 @@ export class ResizeSettle {
     return 'repaint';
   }
 
+  // The size tmux should have now (the first view applied after a hold, size-hold.js; the page's
+  // `ready`; a landing's end): sent if tmux was last told another one, nothing otherwise (no
+  // repaint: nothing says the screen is stale). 'resize' or 'none'.
+  ensure() {
+    this._clear();
+    const d = this.dims();
+    if (!saneSize(d) || key(d) === this.sentKey) return 'none';
+    this.send(d);
+    return 'resize';
+  }
+
   // A size was sent some other way (a new socket, a font change): it is what
   // tmux has, and nothing waits any more.
   sent(d) {

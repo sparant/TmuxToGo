@@ -411,9 +411,12 @@ export class HoverPreview {
   // as garbage — box drawing, TUI panels and wrapped prose all shear. Exposé and the
   // PiP dodge this by building a throwaway xterm per capture; a preview borrows a REAL
   // region, so it resizes the region's terminal instead and scales it down when the
-  // captured pane is larger than the region can show. Safe because sendResize() only
-  // fires from the region's ResizeObserver (a DOM box change) — resizing the xterm
-  // programmatically, and CSS-scaling it, tell tmux nothing.
+  // captured pane is larger than the region can show. Resizing the xterm programmatically
+  // and CSS-scaling it change no DOM box, so the region's ResizeObserver stays quiet; the
+  // other ways a size goes to tmux (the socket's open, a font or look change, a repair, the
+  // size hold's release, ready, a landing's end) all go through TerminalUnit.sendResize /
+  // ensureSize, which send nothing while the preview holds the region (_previewHold). The
+  // release puts the region's own size back and ensureSize sends it if it moved meanwhile.
   _fit(unit, entry) {
     const term = unit.terminal;
     const held = this._held;

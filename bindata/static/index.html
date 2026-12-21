@@ -148,7 +148,9 @@
         // A step of the connect (terminal-unit.js: first layout, landing, first output).
         mark: mark,
         // The terminal has drawn its first frame: fade out and go.
-        finish: function () {
+        // extra.size: the terminal's last size sent to tmux and its cols x rows
+        // (terminal-unit.js readySize), carried in the ready message for the host's log.
+        finish: function (extra) {
           if (finished) return;
           mark('drawn');
           finished = true;
@@ -161,7 +163,9 @@
           } catch (e) { /* no navigation timing: the page's own steps only */ }
           steps.sort(function (a, b) { return a[1] - b[1]; });
           // The host's positive signal that the terminal is on screen (README "Host bridge", ready).
-          post({ type: 'ready', t: Math.round(now()), steps: steps });
+          var ready = { type: 'ready', t: Math.round(now()), steps: steps };
+          if (extra && extra.size) ready.size = extra.size;
+          post(ready);
           var l = el();
           if (!l) return;
           var reduce = win.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
