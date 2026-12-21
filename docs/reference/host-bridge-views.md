@@ -224,6 +224,19 @@ that draws over the terminal's area (the iPhone app's service region) leaves thi
 beside what it draws; a floating bar would be under such a drawing, so that host mounts it with the
 view's `pinnedBar.docked` while it draws there.
 
+**The open sidebar's box** (feature `sidebarFrame`). The state carries `sidebarFrame: { x, y, width,
+height, floating }`, the Windows sidebar's box while it is open beside or over the terminals, in CSS
+px viewport coordinates (the web view's own; a host adds the web view's origin for its window),
+rounded outward to whole px; `floating` is true when it floats over the terminals (the float|mount
+setting, or forced by the profile's `sidebar: 'floating'`) and false when it is mounted beside them
+(they shrink for it). `null` while the sidebar is closed, in the panel region or full screen (there it
+covers everything). It is sent again whenever it changes (open or close, float or mount, a resize). A
+host that draws over the terminal's area (the iPhone app's service region) keeps what it draws beside
+a mounted sidebar and leaves a floating one showing through what it draws, so the person still sees
+the service while the sidebar is open (user, 2026-12-20). While such a host shows a service, the
+page draws no window row as current (the shown service is the view's item), so a tap on a row is a
+pick: the page posts `closeService` and shows that window.
+
 **One layout message** (feature `viewWithProfile`, still `bridge: 2`). The page applies a view's
 `profile` and its panels in one synchronous step: one layout pass, never a frame with the new
 panels and the old edges or the reverse. A host that sees the feature sends the whole profile

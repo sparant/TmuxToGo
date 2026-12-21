@@ -234,6 +234,7 @@ export class ServiceFrames {
       this.hostShownId = inst.id;
       this.hostShownAddress = openAddress(s);
       if (!quiet) this.mgr.noteItemAccess(it);
+      this.mgr._refreshToolbar?.();   // the sidebar's rows: none current while it shows
       return true;
     }
     if (displayMode(s, { hosted: false }) !== 'iframe') return this._openTab(s, it, quiet);
@@ -591,6 +592,7 @@ export class ServiceFrames {
     this.hostShown = false;
     this.hostShownId = null;
     this.hostShownAddress = '';
+    this.mgr._refreshToolbar?.();
     return this.host.close?.() === true;
   }
 

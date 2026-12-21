@@ -79,3 +79,18 @@ export function placementReason(which, profile, inRegion = false) {
   if (sidebarForced(profile, inRegion)) return PLACEMENT_REASONS[which] || PLACEMENT_REASONS.overlay;
   return null;
 }
+
+// The open sidebar's box as a host reads it (feature sidebarFrame, state.sidebarFrame; the
+// iPhone app, user 2026-12-20): `{ x, y, width, height, floating }` in CSS px, viewport
+// coordinates (the web view's own), rounded outward to whole px, while the sidebar is on screen
+// beside or over the terminals; null while it is closed, peeking, in the panel region or full
+// screen (there it covers everything). `floating` says it floats over the terminals (the
+// float|mount setting, or forced) rather than mounted beside them. The app keeps a service it
+// shows beside a mounted sidebar, and leaves a floating one showing through the service.
+export const sidebarFrame = (open, floating, rect) => {
+  if (open !== true || !rect) return null;
+  const { left, top, right, bottom } = rect;
+  if (![left, top, right, bottom].every(Number.isFinite) || !(right > left) || !(bottom > top)) return null;
+  const x = Math.floor(left), y = Math.floor(top);
+  return { x, y, width: Math.ceil(right) - x, height: Math.ceil(bottom) - y, floating: floating === true };
+};

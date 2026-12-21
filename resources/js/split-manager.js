@@ -39,7 +39,7 @@
 // focuses it and the shared sidebar re-points to reflect/control that region.
 import { mayMove, ClosedHere, swapWhy } from './window-move.js';
 import { CAPTURE_APPS, appToKeep, captureAppOf, captureAppStored, noteApp } from './capture-apps.js';
-import { clearAllCaptures, CAPTURE_NAMES, captureNameOf, captureNamePatch, cleanCaptureName, compactCaptureNames } from './captures-panel.js';
+import { clearAllCaptures, CAPTURE_NAMES, captureNameOf, captureNamePatch, cleanCaptureName, compactCaptureNames, sidebarCover } from './captures-panel.js';
 import { toPage } from './cursor-tap.js';
 import { panelsAside, tapMovesFocus } from './tap-keyboard.js';
 import { clipCardPlace } from './clip-card-place.js';
@@ -5681,8 +5681,10 @@ export class SplitManager {
     // screen). Back to full size the instant the focused pane moves to another window.
     this.pip?.setFocusedWindow(activeId);
     // A service cover is the focused item: the sidebar's window rows are not current (as
-    // under a focused capture), item 290.
-    if (this.sidebar) this.sidebar.focusedCover = focusedItem && kindOf(focusedItem) === KIND.INSTANCE ? focusedItem.id : '';
+    // under a focused capture), item 290. Hosted, a service the app shows in its own region draws
+    // no cover here, yet it is what the view shows (hostShownItem): no window row is current either,
+    // so a tap on one is a real pick that closes the service (user, 2026-12-20).
+    if (this.sidebar) this.sidebar.focusedCover = sidebarCover(this.services?.hostShownItem?.(), focusedItem);
   }
 
   // ---- attention flashes -------------------------------------------------------

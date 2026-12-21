@@ -310,3 +310,19 @@ test('hosted: a service not shown gets no renewal when its ticket changes', asyn
   m.services.model.emit();
   assert.equal(h.msgs.filter((x) => x.type === 'openService').length, 0);
 });
+
+test('hosted: the shown service is the sidebar\'s focused view at once, so no window row is current; closed, the rows are again', async () => {
+  const { sidebarCover } = await import('../resources/js/captures-panel.js');
+  const { m, b } = await hostedPage();
+  let refreshes = 0;
+  m._refreshToolbar = () => { refreshes += 1; };
+  const under = { kind: 'window', id: '@3' };
+  assert.equal(sidebarCover(m.services.hostShownItem(), under), '', 'nothing shown: the window row is current');
+  assert.equal(b.command('openService', { name: 'grafana' }), true);
+  assert.ok(refreshes >= 1, 'the open redraws the sidebar\'s rows');
+  assert.match(sidebarCover(m.services.hostShownItem(), under), /^svcinst:/, 'shown in the app\'s region: no window row is current');
+  const n = refreshes;
+  assert.equal(m.services.closeHosted(), true, 'a window row tap (goToWindowIn) closes the service');
+  assert.ok(refreshes > n, 'the close redraws them');
+  assert.equal(sidebarCover(m.services.hostShownItem(), under), '');
+});
