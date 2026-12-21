@@ -350,3 +350,22 @@ test('a reconnect return waits through further layouts of the parking spot, and 
   assert.equal(reconnectReturnPending({ ...on, returnTo: null }), false, 'no reconnect');
   assert.equal(reconnectReturnPending({ ...on, parked: null }), false);
 });
+
+// 2026-12-21, the phone: the primary's return is a hop alone (it never selects in a shared
+// session). A second layout of the parking spot made the base session the view to return to; the
+// socket died before the hop landed, and the next reconnect stayed on the base session. The
+// session half of the return waits the same way.
+test('a reconnect hop waits through further layouts of the base session, and no longer', () => {
+  const on = {
+    returnSession: 'editors', parked: '@0', active: '@0', session: 'services',
+    targetSession: 'editors', windows: ['@0'], sessions: ['services', 'editors'],
+  };
+  assert.equal(reconnectReturnPending(on), true);
+  assert.equal(reconnectReturnPending({ ...on, active: '@1' }), true, 'another window of the base session: still not there');
+  assert.equal(reconnectReturnPending({ ...on, session: 'editors', active: '@5' }), false, 'landed');
+  assert.equal(reconnectReturnPending({ ...on, targetSession: null }), false, 'the claim died (the socket, a refusal)');
+  assert.equal(reconnectReturnPending({ ...on, targetSession: 'other' }), false, 'a newer switch was asked for');
+  assert.equal(reconnectReturnPending({ ...on, sessions: ['services'] }), false, 'the session is gone');
+  assert.equal(reconnectReturnPending({ ...on, sessions: [] }), true, 'an empty list says nothing');
+  assert.equal(reconnectReturnPending({ ...on, parked: null }), false, 'no reconnect');
+});
