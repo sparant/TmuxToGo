@@ -148,6 +148,7 @@ import { proseMode, proseDrawing } from './prose-mode.js';
 import { appList, isMonoProse, editsArg, PROSE_CHOICES } from './applications.js';
 import { toRef, parse as parseRef, INSTANCE, SERVICE } from './item-ref.js';
 import { instanceItem } from './view-item.js';
+import { sizeHold } from './size-hold.js';
 // The focused terminals' resizes seen (xterm's onResize, terminal-unit.js): state.findKeep.resizes.
 let termResizes = 0;
 
@@ -1353,6 +1354,9 @@ export function createHostBridge({
       // 7. The live feeds.
       reconcileFeeds();
     });
+    // 8. The first view of this document ends the size hold (size-hold.js): the terminals tell
+    // tmux the size of the layout just put up, never the one guessed before it.
+    sizeHold.viewApplied();
     scheduleState();
     return true;
   };

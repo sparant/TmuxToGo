@@ -49,7 +49,10 @@ nothing version 1 defined. This page says `bridge: 2`.
     since the navigation started). `steps` times the connect for a host's log: `[name, ms]` pairs in
     order, each the first time it happened, among `index`, `page code`, `socket opening`,
     `socket open`, `socket closed`, `first layout`, `landing held`, `landed`, `first output` and
-    `drawn` (a step that did not happen is absent; an older page sends none). This is the positive signal that terminal content is on
+    `drawn` (a step that did not happen is absent; an older page sends none). `size`
+    `{ "sent": "39x41", "terminal": "39x41" }`: the last size the primary terminal told tmux on
+    its socket (`""` before any) and its cols x rows, after the page made sure tmux has the latter
+    (`TerminalUnit.ensureSize`); absent on an older page. This is the positive signal that terminal content is on
     screen; it is sent from the same inline block as `loading`, so it can arrive before
     `hello`. A host that covers the web view while the page loads (the iPhone app's
     "Connecting… / Loading…" screen) keeps covering until `ready`, and offers "Reconnect"
@@ -302,6 +305,17 @@ the page will; the host can then watch `link` and `reconnecting`. Feature `overl
 *Overlays on and off*). Feature `lastUsedOverlay`: `setLastUsed(open)` (see *Last used as
 an overlay*). Feature `lastUsedStep`: `lastUsedStep({ back | commit | cancel })` (see *Last
 used as a quick flip*).
+
+## The size hold: `view: true`
+
+A host that writes the page's view (feature `view`) puts `view: true` in `__tmuxToGoHostInit`.
+Until the first view is applied in that document, the page tells tmux no terminal size: the
+layout before it is a guess from the init profile, and a size measured from it resizes the tmux
+window (and redraws the program in it) for a terminal nobody sees (`size-hold.js`; the iPhone app,
+2026-12-21: a 17-column terminal beside a docked pinned bar reached tmux before the app's next
+view). The first view applied releases it: each terminal refits from that view's layout and its
+size goes once the layout holds still, the way every box change does (`resize-settle.js`). At `ready` and when a landing ends the page sends the size again
+if it differs from the last one sent. A page or host without `view: true` is never held.
 
 ## Driven mode and the connection ladder
 
