@@ -67,3 +67,39 @@ test('only a socket\'s first landing is held, never a later navigation', () => {
   h.opened();
   assert.equal(h.layout({ pending: true }), 'hold');
 });
+
+// 2026-12-21, the phone: a socket died while its terminal was held (the hop sent, its layout
+// never came), and the next socket's first layout did not move. The screen stayed hidden and
+// state.landing true for good. A hold outlives its socket; the next first layout decides.
+test('a hold outlives its socket: the next first layout that does not move shows the screen', () => {
+  const h = new LandingHold();
+  h.opened();
+  assert.equal(h.layout({ pending: true }), 'hold');
+  // The socket dies; a new one opens: still hidden until its first layout decides.
+  h.opened();
+  assert.equal(h.hidden, true);
+  assert.equal(h.layout({ pending: false }), 'release');
+  assert.equal(h.hidden, false);
+});
+
+test('a hold outlives its socket: the next first layout that moves holds on', () => {
+  const h = new LandingHold();
+  h.opened();
+  h.layout({ pending: true });
+  h.opened();
+  assert.equal(h.layout({ pending: true }), 'hold');
+  assert.equal(h.hidden, true);
+  assert.equal(h.layout({ pending: false }), 'release');
+});
+
+test('a hold outlives its socket: output before any layout (no tmux) shows the screen', () => {
+  const h = new LandingHold();
+  h.opened();
+  h.layout({ pending: true });
+  h.opened();
+  assert.equal(h.output(), 'release');
+  assert.equal(h.hidden, false);
+  // Output with nothing held changes nothing.
+  h.opened();
+  assert.equal(h.output(), null);
+});

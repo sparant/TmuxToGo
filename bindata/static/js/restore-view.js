@@ -76,12 +76,25 @@ export function resolveRestoreView({
 }
 
 // Is a reconnect's return still on its way? After the first post-reconnect layout asked for
-// the window the view showed before the drop (`returnTo`), tmux may push further layouts that
-// still show the parking spot (`parked`) before the select lands. Those are not a window the
-// view is showing: nothing is remembered from them. Over once the layout shows anything else,
-// a newer switch was asked for (`target`), or the window is gone (item 304).
-export function reconnectReturnPending({ returnTo = null, parked = null, active = '', target = null, windows = [] } = {}) {
-  return !!returnTo && !!parked && active === parked && target === returnTo && windows.includes(returnTo);
+// the view the region showed before the drop, tmux may push further layouts that still show
+// the parking spot before the hop or the select lands. Those are not a view the region is
+// showing: nothing is remembered from them (else a drop before the landing made the parking
+// spot the view to return to, and the view was lost). One rule for both halves of the return:
+// pending while the claim for it stands (`target` / `targetSession`, which die with the socket
+// and on a refusal) and the layout does not show it yet, and it can still be reached.
+//   • the window (`returnTo`, a select): the layout still shows the parked window, and the
+//     window is in the pane's list (item 304);
+//   • the session (`returnSession`, a hop): the layout is in another session, and the session
+//     exists (2026-12-21: the primary's hop had no guard; a second parked layout and a drop
+//     before the hop landed left the view on the base session).
+export function reconnectReturnPending({
+  returnTo = null, returnSession = null, parked = null, active = '', session = '',
+  target = null, targetSession = null, windows = [], sessions = [],
+} = {}) {
+  if (!parked) return false;
+  if (returnSession && targetSession === returnSession && session !== returnSession
+    && (!sessions.length || sessions.includes(returnSession))) return true;
+  return !!returnTo && active === parked && target === returnTo && windows.includes(returnTo);
 }
 
 // planReconnectLanding — the same question as planRestoreLanding, asked for the OTHER
