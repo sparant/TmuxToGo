@@ -42,7 +42,7 @@ import { keyHints } from '../key-hints.js';
 import { BOTTOM_BAR_EVENT, loadBottomBar } from '../bottom-bar.js';
 import { settings } from '../settings-registry.js';
 import { initialSidebarCollapsed, hostFirstCollapse } from '../phone-width.js';
-import { sidebarForced, showsToggleHint, sidebarPlacement, showsPlacementSwitches, peeksAlone } from '../hosted-sidebar.js';
+import { sidebarForced, showsToggleHint, sidebarPlacement, showsPlacementSwitches, peeksAlone, sidebarFrame } from '../hosted-sidebar.js';
 import { panelFull, placeFull, FullPlacer } from '../full-panels.js';
 import { showsPart, sectionTitle, normalizeSection } from '../sidebar-sections.js';
 import { renderServicesGroup } from './services-group.js';
@@ -1414,6 +1414,22 @@ class TmuxToGoSidebar extends LitElement {
       this._publishSidebarWidth();
       setTimeout(() => this._publishSidebarWidth(), 240);
     }
+    this._checkHostFrame();
+  }
+
+  // The open sidebar's box for a host (feature sidebarFrame, hosted-sidebar.js sidebarFrame):
+  // on screen beside or over the terminals, floating or mounted; null while closed, peeking,
+  // in the panel region or full screen.
+  hostFrame() {
+    const open = !this.collapsed && !this._peeking && !this.region && !this.full;
+    return sidebarFrame(open, this.overlay, open ? this.getBoundingClientRect() : null);
+  }
+
+  // Tell the host bridge (onFrame) when the box came, went or moved: after a render, and when
+  // the sidebar's own size changes (its width settling after it opens).
+  _checkHostFrame() {
+    const f = JSON.stringify(this.hostFrame());
+    if (f !== this._hostFrameWas) { this._hostFrameWas = f; this.onFrame?.(); }
   }
 
   // The panel is open for real: by a toggle, or a peek you reached for.
@@ -1439,7 +1455,7 @@ class TmuxToGoSidebar extends LitElement {
   }
 
   firstUpdated() {
-    try { new ResizeObserver(() => this._fitTimeCols()).observe(this); } catch (e) { /* no observer: renders still refit */ }
+    try { new ResizeObserver(() => { this._fitTimeCols(); this._checkHostFrame(); }).observe(this); } catch (e) { /* no observer: renders still refit */ }
     this._publishSidebarWidth();
     this._tapArm.attach(this.renderRoot);
     // Bound AFTER the tap arm: the second tap's own click has run when the rename opens.

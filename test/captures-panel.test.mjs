@@ -141,3 +141,15 @@ test('the filter matches a capture by its name and by its window, keeping a matc
   assert.deepEqual(filterCaptureGroups(groups, ['zzz'], matchesWords), []);
   assert.equal(captureHaystack({ name: 'n', title: 't', windowName: 'w' }), 'n t w');
 });
+
+test('sidebarCover: a service the app shows hosted is the focused view, so no window row is current', async () => {
+  const { sidebarCover, windowRowCurrent } = await import('../resources/js/captures-panel.js');
+  const svc = { kind: 'svcinst', id: 'svcinst:a1', name: 'Grafana' };
+  const win = { id: '@3' };
+  assert.equal(sidebarCover(svc, win), 'svcinst:a1', 'shown in the app\'s region over window @3');
+  assert.equal(sidebarCover(null, svc), 'svcinst:a1', 'a cover over the focused view (item 290)');
+  assert.equal(sidebarCover(null, win), '', 'a window is the focused view');
+  assert.equal(sidebarCover(null, null), '');
+  assert.equal(windowRowCurrent({ winId: '@3', activeWindow: '@3', focusedCover: sidebarCover(svc, win) }), false,
+    'the window under the shown service is not drawn as current');
+});

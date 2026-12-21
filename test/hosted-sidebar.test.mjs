@@ -74,3 +74,14 @@ test('peekRequested posts { type: peek, tag } once hello has gone (item 164)', a
   assert.deepEqual(msgs.filter((m) => m.type === 'peek'), [{ type: 'peek', tag: 'buffer captured' }]);
   assert.equal(b.peekRequested(''), false);
 });
+
+test('sidebarFrame: the open sidebar\'s box rounded outward with whether it floats, null unless open', async () => {
+  const { sidebarFrame } = await import('../resources/js/hosted-sidebar.js');
+  const r = { left: 621.4, top: 44.2, right: 951, bottom: 669.6 };
+  assert.deepEqual(sidebarFrame(true, false, r), { x: 621, y: 44, width: 330, height: 626, floating: false }, 'mounted');
+  assert.deepEqual(sidebarFrame(true, true, r), { x: 621, y: 44, width: 330, height: 626, floating: true }, 'floating');
+  assert.equal(sidebarFrame(false, true, r), null, 'closed, peeking, in the panel region or full screen');
+  assert.equal(sidebarFrame(true, false, null), null, 'not drawn');
+  assert.equal(sidebarFrame(true, false, { left: 0, top: 0, right: 0, bottom: 0 }), null, 'no size (display: none)');
+  assert.equal(sidebarFrame(true, false, { left: NaN, top: 0, right: 5, bottom: 5 }), null);
+});

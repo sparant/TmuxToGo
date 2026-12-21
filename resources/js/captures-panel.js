@@ -3,13 +3,15 @@
 // "Clear all captures": the panel asks first
 // (sidebar-copy.js clearCaptures), then every capture is deleted the way its own × deletes
 // it (SplitManager.deleteCapture), so its marks and tmux buffer go and an open capture view
-// closes by the same path. Dependency-free, unit-tested under node (test/captures-panel.test.mjs).
+// closes by the same path. Unit-tested under node (test/captures-panel.test.mjs).
 //
 // A pick, as in the Windows sidebar (sidebar.js selectWindow / dismissAccept): a tap or click
 // on a row closes the panel only full screen (a phone's portrait panel: the list is a picker,
 // so you see what you picked); Enter closes it unless it is pinned or in the panel region.
 // Either close is the person's, so while the app hosts the view it is the app's (the
 // sidebar's dismissPanel or toggleCollapsed, which the view gate turns into `closePanel`).
+
+import { KIND, kindOf } from './view-item.js';
 
 export const CLEAR_CAPTURES_LABEL = 'Clear all captures';
 
@@ -47,6 +49,16 @@ export function dismissPanel(sb) {
 // window of the pane under the capture lit instead, which read as the wrong window selected).
 export function windowRowCurrent({ winId = '', activeWindow = '', focusedCapture = '', focusedCover = '' } = {}) {
   return !focusedCapture && !focusedCover && !!winId && winId === activeWindow;
+}
+
+// The service the sidebar treats as the focused view (its `focusedCover`: then no window row is
+// current), as an instance id, or '': the service the app shows in its own region while it hosts
+// the page (`shown`, ServiceFrames.hostShownItem: no cover is drawn here, yet it is what the view
+// shows), else a service cover over the focused view (`focused`, item 290). So with a service shown
+// a tap on a window row is a real pick, and it closes the service (user, 2026-12-20).
+export function sidebarCover(shown, focused) {
+  const it = shown || focused;
+  return it && kindOf(it) === KIND.INSTANCE ? it.id : '';
 }
 
 // ---- a capture's own name (item 187) ---------------------------------------------------

@@ -237,9 +237,14 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // null while it is hidden, empty, floating, a corner box, the full-screen grid or in the panel
 // region; sent again whenever it changes: a resize, show or hide, mount or float, the bar moving.
 // A host drawing over the terminal's area (the app's service region) leaves it showing beside;
-// hosted-pins.js pinnedBarFrame).
+// hosted-pins.js pinnedBarFrame), sidebarFrame (the state field `sidebarFrame` { x, y, width,
+// height, floating }: the open sidebar's box beside or over the terminals, in CSS px viewport
+// coordinates, `floating` true when it floats over them rather than mounted beside them; null
+// while it is closed, in the panel region or full screen; sent again whenever it changes. A host
+// drawing over the terminal's area keeps beside a mounted one and leaves a floating one showing
+// through; hosted-sidebar.js sidebarFrame).
 // Not the host's layout `profile` above: that is hello.profile.
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences', 'appTrace', 'sequenceGroups', 'viewToolsTray', 'cornerCover', 'viewKeys', 'panelClear', 'pinnedBarFrame']);
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences', 'appTrace', 'sequenceGroups', 'viewToolsTray', 'cornerCover', 'viewKeys', 'panelClear', 'pinnedBarFrame', 'sidebarFrame']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -938,6 +943,10 @@ export function createHostBridge({
     let pf = null;
     try { pf = typeof manager?.pip?.dockedBarFrame === 'function' ? manager.pip.dockedBarFrame() : null; } catch { pf = null; }
     st.pinnedBarFrame = isObj(pf) ? copy(pf) : null;
+    // Feature sidebarFrame: the open sidebar's box in viewport px and whether it floats, or null.
+    let sf = null;
+    try { sf = typeof manager?.sidebar?.hostFrame === 'function' ? manager.sidebar.hostFrame() : null; } catch { sf = null; }
+    st.sidebarFrame = isObj(sf) ? copy(sf) : null;
     if (viewRev !== null) st.viewRev = viewRev;
     return st;
   };
@@ -1428,6 +1437,8 @@ export function createHostBridge({
       // Feature pinnedBarFrame: the mounted bar's box moved, came or went (pip-overlay.js onFrame),
       // or the viewport resized under it: the state is checked on the next frame.
       if (m?.pip) m.pip.onFrame = () => scheduleState();
+      // Feature sidebarFrame: the open sidebar's box came, went, moved, or floats or mounts.
+      if (m?.sidebar) m.sidebar.onFrame = () => scheduleState();
       globalThis.addEventListener?.('resize', scheduleState);
       // The pinned set changed (a tap, a remote `pip` push): the live feeds are reconciled again
       // once the bar has drawn, so no tile stays bound to a replaced terminal.
