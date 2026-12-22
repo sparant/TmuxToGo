@@ -293,6 +293,9 @@ type identState struct {
 
 // Controller manages tmux interactions for a session
 type Controller struct {
+	// startClock times StartWith's steps (phases.go); nil outside a start.
+	startClock atomic.Pointer[PhaseClock]
+
 	// identMu guards every field of id. No tmux command is ever run with it held
 	// (copy the snapshot out, act, copy the result back) — the same discipline
 	// layoutMu already follows.
@@ -399,18 +402,30 @@ func NewController(sessionName string, socket string, follow bool, groupBase str
 // server (argv shapes, cross-goroutine identity access) can be exercised in a unit
 // test.
 func newControllerWithRunner(sessionName string, follow bool, groupBase string, run tmuxRunner) *Controller {
-	return &Controller{
+	c := &Controller{
 		id: identState{
 			sessionName: sessionName,
 			baseSession: sessionName,
 			follow:      follow,
 			groupBase:   groupBase,
 		},
-		run:         run,
 		stateOption: StateOptionDefault,
 		eventChan:   make(chan Event, 100),
 		closeChan:   make(chan struct{}),
 	}
+	// Every tmux command, however it is reached (runTmux, globalOption(c.run…)),
+	// is counted into the start's step while a start is being timed.
+	c.run = func(args ...string) (string, error) {
+		p := c.startClock.Load()
+		if p == nil {
+			return run(args...)
+		}
+		t := time.Now()
+		out, err := run(args...)
+		p.tmuxCall(time.Since(t))
+		return out, err
+	}
+	return c
 }
 
 // StateOptionDefault is the shared UI-state option every connection used before
@@ -747,9 +762,11 @@ func (c *Controller) StartWith(prepare func()) error {
 		}
 	}
 
+	c.mark("session")
 	if prepare != nil {
 		prepare()
 	}
+	c.mark("prepare")
 
 	// Get initial layout
 	if err := c.RefreshLayout(); err != nil {
@@ -789,10 +806,12 @@ func (c *Controller) RefreshLayout() error {
 	// If a split has drifted onto a shared session (synced), decouple it first.
 	c.selfHeal(sess)
 	sess = c.session()
+	c.mark("heal")
 
 	// The clipboard ring's one-time migration may WRITE, so it stays outside the
 	// read-only list, before the ring is read (as it always was).
 	_ = c.MigrateRing()
+	c.mark("ring")
 
 	c.layoutMu.RLock()
 	serverID := c.serverID
@@ -801,6 +820,7 @@ func (c *Controller) RefreshLayout() error {
 
 	q := layoutQueries(sess, stateOpts, serverID == "")
 	out, errs := c.readLayout(q)
+	c.mark("read")
 
 	// Get session info
 	if errs[qIdent] != nil {
@@ -899,7 +919,9 @@ func (c *Controller) RefreshLayout() error {
 	}
 
 	// The app in the active pane (key + label only; see app.go).
+	c.mark("parse")
 	c.recogniseActive(layout)
+	c.mark("app")
 	layout.ServerSequences = ServerSequences.Current()
 	layout.SequenceGroups = ServerRules.SequenceGroupsLayer()
 
@@ -2020,6 +2042,16 @@ func exactPaneOf(session string) string {
 func (c *Controller) runTmux(args ...string) (string, error) {
 	return c.run(args...)
 }
+
+// StartWithClock is StartWith timed step by step on p (the connection's
+// "connect:" log line). p may be nil.
+func (c *Controller) StartWithClock(p *PhaseClock, prepare func()) error {
+	c.startClock.Store(p)
+	defer c.startClock.Store(nil)
+	return c.StartWith(prepare)
+}
+
+func (c *Controller) mark(name string) { c.startClock.Load().Mark(name) }
 
 // runTmuxOn runs a tmux command against the given socket path, or tmux's default
 // when empty. Shared with the CaptureStore so the two can't drift on

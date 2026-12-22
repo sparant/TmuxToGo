@@ -27,6 +27,8 @@ type LocalCommand struct {
 	cmd       *exec.Cmd
 	pty       *os.File
 	ptyClosed chan struct{}
+
+	size *pty.Winsize // the pty's starting size (WithSize); nil = 0x0
 }
 
 func New(command string, argv []string, headers map[string][]string, options ...Option) (*LocalCommand, error) {
@@ -45,13 +47,6 @@ func New(command string, argv []string, headers map[string][]string, options ...
 		cmd.Env = append(cmd.Env, h)
 	}
 
-	pty, err := pty.Start(cmd)
-	if err != nil {
-		// todo close cmd?
-		return nil, fmt.Errorf("failed to start command `%s`: %w", command, err)
-	}
-	ptyClosed := make(chan struct{})
-
 	lcmd := &LocalCommand{
 		command: command,
 		argv:    argv,
@@ -60,13 +55,20 @@ func New(command string, argv []string, headers map[string][]string, options ...
 		closeTimeout: DefaultCloseTimeout,
 
 		cmd:       cmd,
-		pty:       pty,
-		ptyClosed: ptyClosed,
+		ptyClosed: make(chan struct{}),
 	}
 
+	// Options first: WithSize decides the size the pty starts at.
 	for _, option := range options {
 		option(lcmd)
 	}
+
+	f, err := pty.StartWithSize(cmd, lcmd.size)
+	if err != nil {
+		// todo close cmd?
+		return nil, fmt.Errorf("failed to start command `%s`: %w", command, err)
+	}
+	lcmd.pty = f
 
 	// When the process is closed by the user,
 	// close pty so that Read() on the pty breaks with an EOF.
