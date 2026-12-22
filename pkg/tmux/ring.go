@@ -110,13 +110,18 @@ func (c *Controller) ReadRing() (RingState, error) {
 	if err != nil {
 		return RingState{}, err
 	}
+	return parseRingOutput(out), nil
+}
+
+// parseRingOutput reads the answer to ringOptionsArgs.
+func parseRingOutput(out string) RingState {
 	parts := strings.Split(out, layoutSplit+"\n")
 	for len(parts) < 5 {
 		parts = append(parts, "")
 	}
 	st := parseRingState(parts[0], parts[1], parts[2])
 	parseCapRing(&st, parts[3], parts[4])
-	return st, nil
+	return st
 }
 
 func (c *Controller) setOption(name, value string) error {

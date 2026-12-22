@@ -3,6 +3,7 @@ package tmux
 import (
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -158,7 +159,9 @@ func (r *stateRunner) run(args ...string) (string, error) {
 	if args[0] != "show-options" {
 		return r.fake.run(args...)
 	}
-	r.sent = append([]string(nil), args...)
+	if slices.Contains(args, MarksOption) { // the state read (other show-options: app rules)
+		r.sent = append([]string(nil), args...)
+	}
 	var out strings.Builder
 	for i := 0; i < len(args); i++ {
 		switch args[i] {

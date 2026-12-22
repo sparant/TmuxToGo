@@ -21,6 +21,10 @@ import (
 //     exactly enough to know the message did not fit without holding it. That
 //     check stays even with the transport limit armed: the caller's buffer is the
 //     real constraint, and it is the caller who must get the honest error.
+//
+// compressMin is the smallest message wsWrapper compresses.
+const compressMin = 512
+
 type wsWrapper struct {
 	*websocket.Conn
 }
@@ -33,6 +37,11 @@ func newWSWrapper(conn *websocket.Conn, limit int64) *wsWrapper {
 }
 
 func (wsw *wsWrapper) Write(p []byte) (n int, err error) {
+	// Small messages (keys echoed, pongs, activity clocks) go as they are: a
+	// DEFLATE stream of a few bytes is no shorter and costs a compressor each.
+	// Only applies when the client negotiated compression. Writes are serialised
+	// by webtty's write mutex, which also guards this flag.
+	wsw.Conn.EnableWriteCompression(len(p) >= compressMin)
 	writer, err := wsw.Conn.NextWriter(websocket.TextMessage)
 	if err != nil {
 		return 0, err

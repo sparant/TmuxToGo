@@ -15,6 +15,10 @@ import (
 // To support text-based streams and side channel commands such as
 // terminal resizing, WebTTY uses an original protocol.
 type WebTTY struct {
+	// afterInit runs once the initializing messages (the first layout among
+	// them) are written, before the connection is read (SetAfterInit).
+	afterInit func()
+
 	// PTY Master, which probably a connection to browser
 	masterConn Master
 	// PTY Slave
@@ -135,6 +139,9 @@ func (wt *WebTTY) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to send initializing message: %w", err)
 	}
+	if wt.afterInit != nil {
+		wt.afterInit()
+	}
 
 	errs := make(chan error, 2)
 
@@ -216,9 +223,15 @@ func (wt *WebTTY) sendInitializeMessage() error {
 		return fmt.Errorf("failed to set preferences: %w", err)
 	}
 
-	// Send initial tmux layout if available
+	// Send the initial tmux layout. The controller read it as it started
+	// (tmux.Controller.StartWith), moments ago, so it goes as it is: a second
+	// refresh here was the connect's longest step before the first layout. What
+	// changed since is the layout watcher's to send, and it only starts once
+	// this one is out (AfterInit), with a refresh of its own as it attaches.
 	if wt.tmuxCtrl != nil {
-		wt.tmuxCtrl.RefreshLayout()
+		if wt.tmuxCtrl.GetLayout() == nil {
+			wt.tmuxCtrl.RefreshLayout()
+		}
 		if err := wt.SendTmuxLayout(); err != nil {
 			// Non-fatal: log and continue
 		}
