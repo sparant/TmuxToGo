@@ -90,6 +90,14 @@ func (wt *WebTTY) SetTmuxController(tc TmuxController) {
 	wt.tmuxCtrl = tc
 }
 
+// SetAfterInit sets what Run does once the initializing messages, the first
+// layout among them, are written. The server starts the connection's layout
+// watcher there, so its attach and first refresh do not compete with the first
+// layout for tmux.
+func (wt *WebTTY) SetAfterInit(f func()) {
+	wt.afterInit = f
+}
+
 // CaptureProvider supplies color-preserving window snapshots. Implemented by the
 // server-global *tmux.CaptureStore; a single instance is shared by every
 // connection (see SetCaptureProvider).

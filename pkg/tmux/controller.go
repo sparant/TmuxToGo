@@ -677,6 +677,14 @@ func (c *Controller) discoverClient() {
 
 // Start initializes the controller and gets initial layout
 func (c *Controller) Start() error {
+	return c.StartWith(nil)
+}
+
+// StartWith is Start with prepare run once the session exists and BEFORE the
+// initial layout is read. A connection applies its tmux defaults there (the
+// status line, which changes every pane's height) so the initial layout already
+// describes them and the first push needs no second refresh.
+func (c *Controller) StartWith(prepare func()) error {
 	// Wait briefly for the session to exist. For a grouped split region the pty's
 	// attach-web.sh creates the session (`new-session -t <base> -s <name>`) at
 	// about the same moment this runs, so we must NOT race in and create a
@@ -715,6 +723,10 @@ func (c *Controller) Start() error {
 		if _, createErr := c.runTmux("new-session", "-d", "-s", name); createErr != nil {
 			return fmt.Errorf("failed to create tmux session %s: %w", name, createErr)
 		}
+	}
+
+	if prepare != nil {
+		prepare()
 	}
 
 	// Get initial layout

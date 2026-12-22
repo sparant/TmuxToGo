@@ -320,22 +320,27 @@ func (server *Server) processWSConn(ctx context.Context, conn *websocket.Conn, h
 			}
 			ctrl.SetClient(ttyName, pid)
 			ctrl.SetStateProfile(sanitizeProfileKey(init.Profile), sanitizeProfileKey(init.ProfileSeed))
-			return ctrl.Start()
+			// The defaults go in before the initial layout is read (StartWith),
+			// so it already has the status line's effect on pane heights and
+			// the first push needs no second refresh.
+			return ctrl.StartWith(func() {
+				// Hide tmux's own status line, unless the user has told tmuxtogo
+				// they want it (see pkg/tmux/settings.go). Gated on -w for the
+				// same reason every other mutation is: a read-only server
+				// watches, it does not rearrange the tmux server it is watching.
+				if server.options.PermitWrite {
+					ctrl.ApplyStatusDefault()
+					// …and let a program inside a pane reach the BROWSER's
+					// clipboard with OSC 52, which stock tmux drops. Same
+					// default-not-policy rules; the long why is in
+					// pkg/tmux/settings.go.
+					ctrl.ApplyClipboardDefault()
+				}
+			})
 		}(); err != nil {
 			log.Printf("Warning: failed to start tmux controller for %q: %v", sessionName, err)
 		} else {
 			defer ctrl.Stop()
-			// Hide tmux's own status line, unless the user has told tmuxtogo they
-			// want it (see pkg/tmux/settings.go). Gated on -w for the same reason
-			// every other mutation is: a read-only server watches, it does not
-			// rearrange the tmux server it is watching.
-			if server.options.PermitWrite {
-				ctrl.ApplyStatusDefault()
-				// …and let a program inside a pane reach the BROWSER's clipboard
-				// with OSC 52, which stock tmux drops. Same default-not-policy
-				// rules; the long why is in pkg/tmux/settings.go.
-				ctrl.ApplyClipboardDefault()
-			}
 			tty.SetTmuxController(ctrl)
 			// Hand this connection the ONE server-global capture store (shared by
 			// pointer across all connections) so Exposé / optimistic paint read a
@@ -346,9 +351,15 @@ func (server *Server) processWSConn(ctx context.Context, conn *websocket.Conn, h
 			// on the server ctx every disconnect would leave the goroutine polling
 			// — and, via selfHeal/regroupOnto, MUTATING tmux — forever, forking
 			// half a dozen tmux commands per tick on behalf of a dead connection.
+			//
+			// It starts once the first layout is out (SetAfterInit): its control
+			// client attach and first refresh used to run beside the first
+			// layout's own and slow it. Nothing is lost in between: the watcher
+			// refreshes as its control client attaches, which covers every change
+			// since the initial layout was read, and tmux notifies it of the rest.
 			connCtx, cancelConn := context.WithCancel(ctx)
 			defer cancelConn()
-			go server.handleTmuxEvents(connCtx, tty, ctrl)
+			tty.SetAfterInit(func() { go server.handleTmuxEvents(connCtx, tty, ctrl) })
 		}
 	}
 
