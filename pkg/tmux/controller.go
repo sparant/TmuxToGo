@@ -675,6 +675,14 @@ func (c *Controller) discoverClient() {
 	}
 }
 
+// How Start waits for its session (see StartWith).
+var (
+	sessionPollFast    = 10 * time.Millisecond
+	sessionPollFastFor = 200 * time.Millisecond
+	sessionPollSlow    = 100 * time.Millisecond
+	sessionWaitMax     = 2 * time.Second
+)
+
 // Start initializes the controller and gets initial layout
 func (c *Controller) Start() error {
 	return c.StartWith(nil)
@@ -689,16 +697,30 @@ func (c *Controller) StartWith(prepare func()) error {
 	// attach-web.sh creates the session (`new-session -t <base> -s <name>`) at
 	// about the same moment this runs, so we must NOT race in and create a
 	// *standalone* session of the same name (it would not be grouped with the
-	// base). Poll has-session for up to ~2s; only if it never appears do we fall
-	// back to creating one — and only on a server that is already running.
+	// base). Only if it never appears do we fall back to creating one — and only
+	// on a server that is already running. The attach script is the user's
+	// command, so there is no signal to wait on: has-session is polled, every
+	// sessionPollFast while the session would normally appear (tens of ms), then
+	// every sessionPollSlow, for at most sessionWaitMax. The old fixed 100 ms step
+	// made every split region wait a whole step for a session that was there in
+	// 20 ms.
 	name := c.ident().sessionName
 	exists := false
-	for i := 0; i < 20; i++ {
+	started := time.Now()
+	for {
 		if _, err := c.runTmux("has-session", "-t", exactSession(name)); err == nil {
 			exists = true
 			break
 		}
-		time.Sleep(100 * time.Millisecond)
+		waited := time.Since(started)
+		if waited >= sessionWaitMax {
+			break
+		}
+		step := sessionPollSlow
+		if waited < sessionPollFastFor {
+			step = sessionPollFast
+		}
+		time.Sleep(min(step, sessionWaitMax-waited))
 	}
 	if !exists {
 		// Session never appeared — create it (base bootstrap / non-grouped default).
