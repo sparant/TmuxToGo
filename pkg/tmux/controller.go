@@ -1,6 +1,8 @@
 package tmux
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -741,20 +743,38 @@ func (c *Controller) GetLayout() *Layout {
 	return c.layoutCache
 }
 
-// RefreshLayout fetches the current tmux layout
+// RefreshLayout fetches the current tmux layout.
+//
+// Everything the layout is built from is read in ONE tmux invocation (a command
+// list, see readLayout), not one fork per query and per window: a connect used
+// to run ~2x(13+windows) tmux commands one after another before its first
+// layout, and on a loaded host each costs milliseconds. The list is also one
+// consistent snapshot: tmux runs it without another client's command in between.
 func (c *Controller) RefreshLayout() error {
 	sess := c.session() // where the pane actually is (follows a roaming client)
 	// If a split has drifted onto a shared session (synced), decouple it first.
 	c.selfHeal(sess)
 	sess = c.session()
+
+	// The clipboard ring's one-time migration may WRITE, so it stays outside the
+	// read-only list, before the ring is read (as it always was).
+	_ = c.MigrateRing()
+
+	c.layoutMu.RLock()
+	serverID := c.serverID
+	c.layoutMu.RUnlock()
+	stateOpts := c.stateReadOrder()
+
+	q := layoutQueries(sess, stateOpts, serverID == "")
+	out, errs := c.readLayout(q)
+
 	// Get session info
-	sessionOut, err := c.runTmux("display-message", "-t", exactPaneOf(sess), "-p", sessionIdentFormat)
-	if err != nil {
-		return err
+	if errs[qIdent] != nil {
+		return errs[qIdent]
 	}
-	sessionID, sessionName, ok := parseSessionIdent(sessionOut)
+	sessionID, sessionName, ok := parseSessionIdent(out[qIdent])
 	if !ok {
-		return fmt.Errorf("invalid session output: %s", sessionOut)
+		return fmt.Errorf("invalid session output: %s", out[qIdent])
 	}
 
 	layout := &Layout{
@@ -767,19 +787,22 @@ func (c *Controller) RefreshLayout() error {
 	// own session is an ephemeral web-* group, but the UI must present the
 	// group's base session as "where this pane is".
 	var rows []sessionRow
-	sessionsOut, err := c.runTmux("list-sessions", "-F", sessionsFormat)
-	if err == nil {
-		rows = parseSessionRows(sessionsOut)
+	if errs[qSessions] == nil {
+		rows = parseSessionRows(out[qSessions])
 		layout.SessionBase = logicalBase(rows, sess)
 		// Each session's new-window command, from a SECOND list-sessions pass —
 		// see sessionCmdsFormat for why it cannot share the first one's line. A
 		// failure costs the sidebar's command field its value, never the layout:
 		// buildSessions takes a nil map as "no session has one".
 		var menus map[string][]NewCmd
-		if cmdsOut, cerr := c.runTmux("list-sessions", "-F", sessionCmdsFormat); cerr == nil {
-			menus = parseSessionCmds(cmdsOut)
+		if errs[qSessionCmds] == nil {
+			menus = parseSessionCmds(out[qSessionCmds])
 		}
-		layout.Sessions = buildSessions(rows, sess, c.sessionEmptiness(rows), menus)
+		var empty map[string]bool
+		if errs[qEmptiness] == nil {
+			empty = parseSessionEmptiness(out[qEmptiness], rows)
+		}
+		layout.Sessions = buildSessions(rows, sess, empty, menus)
 	}
 	if layout.SessionBase == "" {
 		layout.SessionBase = sess
@@ -787,15 +810,27 @@ func (c *Controller) RefreshLayout() error {
 
 	// How many distinct logical sessions each window is linked into (for the
 	// sidebar's unlink-vs-kill × affordance). Computed once per refresh.
-	linkCounts := c.windowLinkCounts(rows)
-
-	// Get windows
-	windowsOut, err := c.runTmux("list-windows", "-t", exactSession(sess), "-F", windowsFormat)
-	if err != nil {
-		return err
+	var linkCounts map[string]int
+	if errs[qLinks] == nil {
+		linkCounts = parseWindowLinkCounts(out[qLinks], rows)
 	}
 
-	for _, win := range parseWindowRows(windowsOut) {
+	// Get windows
+	if errs[qWindows] != nil {
+		return errs[qWindows]
+	}
+	// Every pane of the session in one listing, grouped by window (window ids
+	// are machine fields: the line's first '|' ends one).
+	panesOf := map[string][]string{}
+	if errs[qPanes] == nil {
+		for _, line := range strings.Split(strings.TrimSpace(out[qPanes]), "\n") {
+			if w, rest, ok := strings.Cut(line, panesSep); ok {
+				panesOf[w] = append(panesOf[w], rest)
+			}
+		}
+	}
+
+	for _, win := range parseWindowRows(out[qWindows]) {
 		// Distinct logical sessions holding this window; default to 1 (it's at
 		// least in the session we're listing) when the lookup came back empty.
 		if sc := linkCounts[win.ID]; sc > 0 {
@@ -808,13 +843,14 @@ func (c *Controller) RefreshLayout() error {
 			layout.ActiveWinID = win.ID
 		}
 
-		// Get panes for this window (window ids are already exact tmux targets).
-		panesOut, err := c.runTmux("list-panes", "-t", win.ID, "-F", panesFormat)
-		if err != nil {
+		// A window with no pane rows went away while it was being listed (only
+		// possible when the list fell back to one command at a time).
+		paneLines, ok := panesOf[win.ID]
+		if !ok {
 			continue
 		}
 
-		win.Panes = parsePaneRows(panesOut)
+		win.Panes = parsePaneRows(strings.Join(paneLines, "\n"))
 		for _, pane := range win.Panes {
 			if pane.Active && win.Active {
 				layout.ActivePaneID = pane.ID
@@ -838,18 +874,16 @@ func (c *Controller) RefreshLayout() error {
 	// `sess`, so a window in another session (e.g. an `editors` window while this
 	// region views `services`) would carry no status and its recent-tab dot would go
 	// blank/stale as the focus roams between sessions. One `list-windows -a` makes
-	// every window's light foreground-independent — and, since the fork is already
-	// happening, carries the session/index/name that make such a window NAVIGABLE
-	// (see Layout.AllWindows).
-	if allOut, err := c.runTmux("list-windows", "-a", "-F", allWindowsFormat); err == nil {
-		layout.AllWorking, layout.AllWorkingSince, layout.AllActivity, layout.AllWindows = parseAllWindows(allOut, rows)
+	// every window's light foreground-independent — and carries the
+	// session/index/name that make such a window NAVIGABLE (see Layout.AllWindows).
+	if errs[qAllWindows] == nil {
+		layout.AllWorking, layout.AllWorkingSince, layout.AllActivity, layout.AllWindows = parseAllWindows(out[qAllWindows], rows)
 	}
 
-	// The clipboard ring's shared state (size, write slot, pin order). Read BEFORE
-	// the @ttg_state read below, which the state tests pin as the last show-options.
-	// A failure leaves Ring nil, and the browser keeps a local ring.
-	_ = c.MigrateRing()
-	if st, err := c.ReadRing(); err == nil {
+	// The clipboard ring's shared state (size, write slot, pin order). A failure
+	// leaves Ring nil, and the browser keeps a local ring.
+	if errs[qRing] == nil {
+		st := parseRingOutput(out[qRing])
 		layout.Ring = &st
 	}
 
@@ -864,17 +898,8 @@ func (c *Controller) RefreshLayout() error {
 	// A connection with a view profile (SetStateProfile) reads its own option
 	// first, then the seed profile's, then @ttg_state, and takes the first that is
 	// valid JSON; Layout.StateFrom names the option when it is not its own.
-	stateOpts := c.stateReadOrder()
-	args := []string{}
-	for _, o := range stateOpts {
-		args = append(args, "show-options", "-gqv", o, ";",
-			"display-message", "-p", layoutSplit, ";")
-	}
-	args = append(args, "show-options", "-gqv", CommonStateOption, ";",
-		"display-message", "-p", layoutSplit, ";")
-	args = append(args, "show-options", "-sqv", MarksOption)
-	if raw, err := c.runTmux(args...); err == nil {
-		parts := strings.Split(raw, layoutSplit+"\n")
+	if errs[qState] == nil {
+		parts := strings.Split(out[qState], layoutSplit+"\n")
 		for i, o := range stateOpts {
 			if i >= len(parts) {
 				break
@@ -901,21 +926,16 @@ func (c *Controller) RefreshLayout() error {
 
 	// tmux's paste buffers: the shared copy-buffer list. Only names, times and
 	// sizes; the browser fetches the text it does not have yet.
-	if refs, err := c.ListBuffers(); err == nil {
-		layout.Buffers = refs
+	if errs[qBuffers] == nil {
+		layout.Buffers = parseBuffers(out[qBuffers])
 	}
 
 	// Which tmux SERVER this is, for the client's per-server offline cache key (see
 	// Layout.ServerStart). Resolved once — a running server's start time is fixed —
-	// and only re-attempted while it is still unknown, so the steady state costs
+	// and only asked again while it is still unknown, so the steady state costs
 	// nothing per refresh.
-	c.layoutMu.RLock()
-	serverID := c.serverID
-	c.layoutMu.RUnlock()
-	if serverID == "" {
-		if raw, err := c.runTmux("display-message", "-p", serverStartFormat); err == nil {
-			serverID = serverIdentity(raw)
-		}
+	if serverID == "" && len(q) > qServerStart && errs[qServerStart] == nil {
+		serverID = serverIdentity(out[qServerStart])
 	}
 	layout.ServerStart = serverID
 	layout.StateSeq = true
@@ -926,6 +946,92 @@ func (c *Controller) RefreshLayout() error {
 	c.layoutMu.Unlock()
 
 	return nil
+}
+
+// The queries RefreshLayout reads, by position in layoutQueries.
+const (
+	qIdent = iota
+	qSessions
+	qSessionCmds
+	qEmptiness
+	qLinks
+	qWindows
+	qPanes
+	qAllWindows
+	qRing
+	qState
+	qBuffers
+	qServerStart // only while the server's identity is unknown
+)
+
+// windowLinksFormat: session_name is the row's ONLY user-arbitrary field, so it
+// takes the last slot and SplitN(…, 2) hands it back whole. Deliberately not
+// #{session_id}: an id this refresh's list-sessions can't name would be dropped,
+// and a dropped placement UNDERCOUNTS the links, which turns the sidebar's ×
+// from an unlink into a kill. Counting a session we can name is the fail-safe
+// side (parseWindowLinkCounts).
+const windowLinksFormat = "#{window_id}|#{session_name}"
+
+// layoutQueries is every read a layout is built from, for session sess. Each
+// entry is one tmux command, or (ring, state) a command list of its own whose
+// parts are split by layoutSplit lines.
+func layoutQueries(sess string, stateOpts []string, wantServerStart bool) [][]string {
+	state := []string{}
+	for _, o := range stateOpts {
+		state = append(state, "show-options", "-gqv", o, ";",
+			"display-message", "-p", layoutSplit, ";")
+	}
+	state = append(state, "show-options", "-gqv", CommonStateOption, ";",
+		"display-message", "-p", layoutSplit, ";")
+	state = append(state, "show-options", "-sqv", MarksOption)
+	q := [][]string{
+		qIdent:       {"display-message", "-t", exactPaneOf(sess), "-p", sessionIdentFormat},
+		qSessions:    {"list-sessions", "-F", sessionsFormat},
+		qSessionCmds: {"list-sessions", "-F", sessionCmdsFormat},
+		qEmptiness:   {"list-panes", "-a", "-F", emptinessFormat},
+		qLinks:       {"list-windows", "-a", "-F", windowLinksFormat},
+		qWindows:     {"list-windows", "-t", exactSession(sess), "-F", windowsFormat},
+		qPanes:       {"list-panes", "-s", "-t", exactSession(sess), "-F", "#{window_id}" + panesSep + panesFormat},
+		qAllWindows:  {"list-windows", "-a", "-F", allWindowsFormat},
+		qRing:        ringOptionsArgs(),
+		qState:       state,
+		qBuffers:     {"list-buffers", "-F", buffersFormat},
+	}
+	if wantServerStart {
+		q = append(q, []string{"display-message", "-p", serverStartFormat})
+	}
+	return q
+}
+
+// readLayout runs the queries as ONE tmux command list, each answer cut from the
+// next by a marker line carrying a random nonce (so no window name, title or
+// option value can forge one). tmux stops a command list at the first command
+// that fails, and then the answers are lost: only then does it ask again, one
+// command at a time, so each query fails or answers on its own, as it did before
+// they were batched.
+func (c *Controller) readLayout(q [][]string) ([]string, []error) {
+	out := make([]string, len(q))
+	errs := make([]error, len(q))
+	var nb [8]byte
+	_, _ = rand.Read(nb[:])
+	marker := "tmuxtogo-layout-" + hex.EncodeToString(nb[:])
+	var args []string
+	for i, one := range q {
+		if i > 0 {
+			args = append(args, ";", "display-message", "-p", marker, ";")
+		}
+		args = append(args, one...)
+	}
+	if raw, err := c.runTmux(args...); err == nil {
+		if parts := strings.Split(raw, marker+"\n"); len(parts) == len(q) {
+			copy(out, parts)
+			return out, errs
+		}
+	}
+	for i, one := range q {
+		out[i], errs[i] = c.runTmux(one...)
+	}
+	return out, errs
 }
 
 // layoutSplit separates the two options read in one command list (RefreshLayout).
@@ -1695,25 +1801,14 @@ func (c *Controller) nextWindowIndex(session string) int {
 	return max + 1
 }
 
-// windowLinkCounts maps each window @id to the number of DISTINCT logical
-// sessions it's linked into. `list-windows -a` lists every window in every
+// parseWindowLinkCounts maps each window @id to the number of DISTINCT logical
+// sessions it's linked into, from `list-windows -a -F windowLinksFormat`, which lists every window in every
 // session including the ephemeral web-* grouped shadows; those collapse onto
 // their group's base via logicalBase, so a window shared only by a split's
 // grouped sessions counts once. rows is the already-parsed session list (used
 // for the shadow→base resolution); a nil/failed query yields a nil map (callers
 // default such windows to a link count of 1).
-func (c *Controller) windowLinkCounts(rows []sessionRow) map[string]int {
-	// window_id is "@N" (no separator chars); session_name is the row's ONLY
-	// user-arbitrary field, so it takes the last slot and SplitN(…, 2) hands it back
-	// whole — no id indirection needed here. Deliberately NOT switched to
-	// #{session_id} like the other listings: an id this refresh's `list-sessions`
-	// can't name would have to be dropped, and a dropped placement UNDERCOUNTS the
-	// links, which is the direction that turns the sidebar's × from an unlink into
-	// a kill. Counting a session we can name is the fail-safe side.
-	out, err := c.runTmux("list-windows", "-a", "-F", "#{window_id}|#{session_name}")
-	if err != nil {
-		return nil
-	}
+func parseWindowLinkCounts(out string, rows []sessionRow) map[string]int {
 	bases := map[string]map[string]bool{}
 	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
 		if line == "" {
@@ -1746,20 +1841,11 @@ const emptinessSep = "|"
 
 var emptinessFormat = "#{session_id}" + emptinessSep + "#{pane_current_command}"
 
-// sessionEmptiness maps a session name to whether it's "empty": a single window
+// parseSessionEmptiness maps a session name to whether it's "empty": a single window
 // with a single pane running only an idle shell. Computed from one `list-panes
 // -a` fork; ephemeral web-* grouped shadows are skipped (they mirror their base's
 // panes, which are counted under the base's own name). A nil/failed query yields
 // a nil map (every session then reports non-empty, so the kill confirm stays).
-func (c *Controller) sessionEmptiness(rows []sessionRow) map[string]bool {
-	out, err := c.runTmux("list-panes", "-a", "-F", emptinessFormat)
-	if err != nil {
-		return nil
-	}
-	return parseSessionEmptiness(out, rows)
-}
-
-// parseSessionEmptiness is the pure half of sessionEmptiness.
 func parseSessionEmptiness(out string, rows []sessionRow) map[string]bool {
 	shadow := map[string]bool{}
 	names := make(map[string]string, len(rows))
