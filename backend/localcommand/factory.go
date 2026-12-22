@@ -41,12 +41,16 @@ func (factory *Factory) Command() (string, []string) {
 	return factory.command, factory.argv
 }
 
-func (factory *Factory) New(params map[string][]string, headers map[string][]string) (server.Slave, error) {
+func (factory *Factory) New(params map[string][]string, headers map[string][]string, size server.TermSize) (server.Slave, error) {
 	argv := make([]string, len(factory.argv))
 	copy(argv, factory.argv)
 	if params["arg"] != nil && len(params["arg"]) > 0 {
 		argv = append(argv, params["arg"]...)
 	}
 
-	return New(factory.command, argv, headers, factory.opts...)
+	opts := factory.opts
+	if size.Cols > 0 && size.Rows > 0 {
+		opts = append(append([]Option(nil), opts...), WithSize(size.Cols, size.Rows))
+	}
+	return New(factory.command, argv, headers, opts...)
 }

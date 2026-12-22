@@ -166,6 +166,10 @@ func (server *Server) processWSConn(ctx context.Context, conn *websocket.Conn, h
 	// (see wsWrapper, which re-arms the same value for the session proper).
 	conn.SetReadLimit(webtty.DefaultBufferSize)
 
+	// The connect's steps, logged as one "connect:" line once the first layout
+	// is out (socket accepted -> first frames). Cheap: a few clock reads.
+	clock := tmux.NewPhaseClock()
+
 	// The read limit counts the bytes on the wire, so with permessage-deflate a
 	// small compressed frame could inflate to any size: the message itself is
 	// read through the same bound.
@@ -203,6 +207,7 @@ func (server *Server) processWSConn(ctx context.Context, conn *websocket.Conn, h
 		return fmt.Errorf("failed to parse arguments: %w", err)
 	}
 	params := query.Query()
+	clock.Mark("init")
 
 	// Per-connection tmux session (split-view). The client picks a grouped
 	// session name (init.Session); we sanitize it and, when tmux mode is on,
@@ -237,12 +242,28 @@ func (server *Server) processWSConn(ctx context.Context, conn *websocket.Conn, h
 		}
 	}
 
+	// The pty starts at the size the window it will show already has, so its
+	// tmux client attaches without resizing (and reflowing) anything; see
+	// pkg/tmux/attachsize.go. Without tmux mode it keeps the pty's default.
+	var size TermSize
+	if server.tmuxSession != "" {
+		start := "" // only a split starts on a window of its own (attach-web.sh)
+		if sessionName != server.tmuxSession {
+			start = sanitizeStartWindow(init.Window)
+		}
+		if c, r, ok := tmux.AttachSize(server.tmuxSocket, tmux.AttachTargets(sessionName, server.tmuxSession, start, groupSession)); ok {
+			size = TermSize{Cols: c, Rows: r}
+		}
+	}
+	clock.Mark("size")
+
 	var slave Slave
-	slave, err = server.factory.New(params, headers)
+	slave, err = server.factory.New(params, headers, size)
 	if err != nil {
 		return fmt.Errorf("failed to create backend: %w", err)
 	}
 	defer slave.Close()
+	clock.Mark("pty")
 
 	titleVars := server.titleVariables(
 		[]string{"server", "master", "slave"},
@@ -323,7 +344,8 @@ func (server *Server) processWSConn(ctx context.Context, conn *websocket.Conn, h
 			// The defaults go in before the initial layout is read (StartWith),
 			// so it already has the status line's effect on pane heights and
 			// the first push needs no second refresh.
-			return ctrl.StartWith(func() {
+			clock.Mark("setup")
+			return ctrl.StartWithClock(clock, func() {
 				// Hide tmux's own status line, unless the user has told tmuxtogo
 				// they want it (see pkg/tmux/settings.go). Gated on -w for the
 				// same reason every other mutation is: a read-only server
@@ -359,7 +381,11 @@ func (server *Server) processWSConn(ctx context.Context, conn *websocket.Conn, h
 			// since the initial layout was read, and tmux notifies it of the rest.
 			connCtx, cancelConn := context.WithCancel(ctx)
 			defer cancelConn()
-			tty.SetAfterInit(func() { go server.handleTmuxEvents(connCtx, tty, ctrl) })
+			tty.SetAfterInit(func() {
+				clock.Mark("send")
+				log.Printf("connect: first layout after %s", clock)
+				go server.handleTmuxEvents(connCtx, tty, ctrl)
+			})
 		}
 	}
 
