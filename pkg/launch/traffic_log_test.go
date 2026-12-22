@@ -1,6 +1,8 @@
 package launch
 
 import (
+	"bytes"
+	"compress/flate"
 	"context"
 	"encoding/binary"
 	"fmt"
@@ -397,5 +399,116 @@ func TestPipeFrontNamesRequests(t *testing.T) {
 	}
 	if want := "[http:ws-open/ ws:input/push:output push:layout/]"; fmt.Sprint(got) != want {
 		t.Errorf("got %v, want %s", got, want)
+	}
+}
+
+// deflateMessage is a message as permessage-deflate sends it (RFC 7692 7.2.1):
+// raw DEFLATE, flushed, with the 00 00 ff ff tail dropped, cut into frames of at
+// most frameSize payload bytes; RSV1 on the first frame only.
+func deflateMessage(t *testing.T, payload []byte, frameSize int, masked bool) [][]byte {
+	t.Helper()
+	var z bytes.Buffer
+	fw, err := flate.NewWriter(&z, flate.BestSpeed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fw.Write(payload)
+	fw.Flush()
+	body := bytes.TrimSuffix(z.Bytes(), []byte{0, 0, 0xff, 0xff})
+	var frames [][]byte
+	for i := 0; i == 0 || len(body) > 0; i++ {
+		n := min(frameSize, len(body))
+		op := byte(0)
+		if i == 0 {
+			op = 1
+		}
+		f := wsFrame(op, body[:n], masked)
+		body = body[n:]
+		if len(body) > 0 {
+			f[0] &^= 0x80 // not the last frame
+		}
+		if i == 0 {
+			f[0] |= 0x40 // RSV1: compressed
+		}
+		frames = append(frames, f)
+	}
+	return frames
+}
+
+// With permessage-deflate on (server/server.go), a message's type byte is inside
+// its DEFLATE stream. The parser still names every message, compressed or not,
+// across frames, with a ping between two frames of one message, in any read size.
+func TestParsersNameCompressedMessages(t *testing.T) {
+	layout := []byte("7")
+	for i := 0; i < 3000; i++ {
+		layout = fmt.Appendf(layout, `{"id":"@%d","name":"w%x","act":%d},`, i, i*7919, i*i%9973)
+	}
+	down := []byte("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n")
+	lf := deflateMessage(t, layout, 1000, false)
+	if len(lf) < 2 {
+		t.Fatalf("the layout must take several frames, took %d", len(lf))
+	}
+	down = append(down, lf[0]...)
+	down = append(down, wsFrame(0xA, nil, false)...) // a pong between two frames of one message
+	for _, f := range lf[1:] {
+		down = append(down, f...)
+	}
+	down = append(down, wsFrame(1, []byte("1x"), false)...) // uncompressed: small
+	for _, f := range deflateMessage(t, []byte("A"+strings.Repeat("capture ", 400)), 1<<20, false) {
+		down = append(down, f...)
+	}
+	wantDown := []reqReason{"push:layout", reasonWSPong, "push:layout", "push:output", "push:capture-data"}
+
+	up := get("/tmux/s@h/ws", "Upgrade: websocket\r\nConnection: Upgrade\r\n")
+	for _, f := range deflateMessage(t, []byte(`P{"state":"`+strings.Repeat("x", 2000)+`"}`), 64, true) {
+		up = append(up, f...)
+	}
+	up = append(up, wsFrame(1, []byte("1ls\r"), true)...)
+	wantUp := []reqReason{reasonWSOpen, "ws:set-state", "ws:input"}
+
+	for _, size := range []int{1, 3, 64, 1000, len(down)} {
+		var d downParser
+		var got []reqReason
+		for p := down; len(p) > 0; {
+			n := min(size, len(p))
+			for _, r := range d.feed(p[:n], true) {
+				if len(got) == 0 || got[len(got)-1] != r {
+					got = append(got, r)
+				}
+			}
+			p = p[n:]
+		}
+		if fmt.Sprint(got) != fmt.Sprint(wantDown) {
+			t.Errorf("down, %d-byte reads: %v, want %v", size, got, wantDown)
+		}
+		var u upParser
+		got = nil
+		for p := up; len(p) > 0; {
+			n := min(size, len(p))
+			what, _ := u.feed(p[:n])
+			for _, r := range what {
+				if len(got) == 0 || got[len(got)-1] != r {
+					got = append(got, r)
+				}
+			}
+			p = p[n:]
+		}
+		if fmt.Sprint(got) != fmt.Sprint(wantUp) {
+			t.Errorf("up, %d-byte reads: %v, want %v", size, got, wantUp)
+		}
+	}
+}
+
+// A compressed message whose stream is not DEFLATE is named unknown, not held
+// open: the next message is still named.
+func TestParserGivesUpOnABadCompressedMessage(t *testing.T) {
+	down := []byte("HTTP/1.1 101 Switching Protocols\r\n\r\n")
+	bad := wsFrame(1, []byte{0xff, 0xff, 0xff, 0xff, 0xff}, false)
+	bad[0] |= 0x40
+	down = append(down, bad...)
+	down = append(down, wsFrame(1, []byte("1x"), false)...)
+	var d downParser
+	if got := fmt.Sprint(d.feed(down, true)); got != "[push:unknown push:output]" {
+		t.Errorf("got %v", got)
 	}
 }

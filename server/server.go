@@ -116,12 +116,7 @@ func New(factory Factory, options *Options) (*Server, error) {
 		factory: factory,
 		options: options,
 
-		upgrader: &websocket.Upgrader{
-			ReadBufferSize:  1024,
-			WriteBufferSize: 1024,
-			Subprotocols:    webtty.Protocols,
-			CheckOrigin:     originChekcer,
-		},
+		upgrader:         newUpgrader(originChekcer),
 		indexTemplate:    indexTemplate,
 		titleTemplate:    titleTemplate,
 		manifestTemplate: manifestTemplate,
@@ -471,4 +466,21 @@ func (server *Server) listen() (net.Listener, error) {
 		return nil, fmt.Errorf("failed to restrict `%s`: %w", sock, err)
 	}
 	return l, nil
+}
+
+// newUpgrader is the terminal socket's upgrader.
+func newUpgrader(checkOrigin func(*http.Request) bool) *websocket.Upgrader {
+	return &websocket.Upgrader{
+		ReadBufferSize:  1024,
+		WriteBufferSize: 1024,
+		Subprotocols:    webtty.Protocols,
+		CheckOrigin:     checkOrigin,
+		// permessage-deflate (RFC 7692), when the browser offers it (every
+		// current one does, WKWebView included). A layout is tens of KB of
+		// JSON that deflates about 14 times; on a phone's cellular link it
+		// was the first layout's whole wait. Only large messages are
+		// compressed (wsWrapper.Write); gorilla negotiates no context
+		// takeover, so each message is a stream of its own.
+		EnableCompression: true,
+	}
 }

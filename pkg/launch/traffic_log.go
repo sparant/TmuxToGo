@@ -23,6 +23,7 @@ package launch
 
 import (
 	"bytes"
+	"compress/flate"
 	"context"
 	"fmt"
 	"io"
@@ -277,6 +278,13 @@ func (d *downParser) feed(p []byte, ws bool) []reqReason {
 
 // wsFrames follows WebSocket frames (RFC 6455), reading only the first
 // payload byte of each message: tmuxtogo's message type.
+//
+// A message sent with permessage-deflate (RFC 7692: RSV1 set on its first
+// frame) carries its type byte compressed. tmuxtogo negotiates it without
+// context takeover, so every compressed message is a raw DEFLATE stream of its
+// own: the parser keeps the message's first payload bytes (at most
+// maxDeflateHead) and inflates them until the first byte comes out. The bytes
+// still pass through untouched; only this copy is read.
 type wsFrames struct {
 	head    []byte // a frame header being collected
 	left    int64  // payload bytes of the current frame still to come
@@ -284,8 +292,31 @@ type wsFrames struct {
 	mask    [4]byte
 	off     int64 // payload bytes of the current frame already seen
 	control bool  // the current frame is a control frame
+	fin     bool  // the current frame ends its message
 	wantTyp bool  // the next payload byte is a message's type
+	deflate bool  // the current message is compressed (its type is inside zhead)
+	zhead   []byte
 	msg     reqReason
+}
+
+// maxDeflateHead bounds what the parser keeps of a compressed message while
+// it looks for the type byte. A DEFLATE block's code tables come first and are
+// a few hundred bytes at most; a stream that yields nothing by then is named
+// unknown.
+const maxDeflateHead = 4096
+
+// inflateFirst is the first byte the DEFLATE stream z begins decodes to, and
+// whether z was long enough to tell (more is false once it is clear more bytes
+// cannot help).
+func inflateFirst(z []byte) (b byte, ok, more bool) {
+	r := flate.NewReader(bytes.NewReader(z))
+	defer r.Close()
+	var one [1]byte
+	n, err := r.Read(one[:])
+	if n == 1 {
+		return one[0], true, false
+	}
+	return 0, false, err == io.ErrUnexpectedEOF || err == nil
 }
 
 // feed returns what each message p starts or continues is for, at most one
@@ -297,27 +328,49 @@ func (w *wsFrames) feed(p []byte, names map[byte]reqReason, prefix string) []req
 			what = append(what, r)
 		}
 	}
+	named := func(b byte) {
+		w.msg = names[b]
+		if w.msg == "" {
+			w.msg = reqReason(prefix + "unknown")
+		}
+		w.wantTyp, w.zhead = false, nil
+		note(w.msg)
+	}
 	if w.left > 0 && w.msg != "" && !w.wantTyp && !w.control {
 		note(w.msg) // a message already under way
 	}
 	for len(p) > 0 {
 		if w.left > 0 {
-			if w.wantTyp {
-				b := p[0]
-				if w.masked {
-					b ^= w.mask[w.off%4]
-				}
-				w.msg = names[b]
-				if w.msg == "" {
-					w.msg = reqReason(prefix + "unknown")
-				}
-				w.wantTyp = false
-				note(w.msg)
-			}
 			n := min(w.left, int64(len(p)))
+			if w.wantTyp && !w.control {
+				if !w.deflate {
+					b := p[0]
+					if w.masked {
+						b ^= w.mask[w.off%4]
+					}
+					named(b)
+				} else {
+					take := min(n, int64(maxDeflateHead-len(w.zhead)))
+					for i := int64(0); i < take; i++ {
+						b := p[i]
+						if w.masked {
+							b ^= w.mask[(w.off+i)%4]
+						}
+						w.zhead = append(w.zhead, b)
+					}
+					if b, ok, more := inflateFirst(w.zhead); ok {
+						named(b)
+					} else if !more || len(w.zhead) >= maxDeflateHead {
+						named(0) // not a stream we can read: unknown
+					}
+				}
+			}
 			w.left -= n
 			w.off += n
 			p = p[n:]
+			if w.left == 0 && w.wantTyp && w.deflate && w.fin && !w.control {
+				named(0) // the message ended before its type came out
+			}
 			continue
 		}
 		w.head = append(w.head, p[0])
@@ -336,9 +389,8 @@ func (w *wsFrames) feed(p []byte, names map[byte]reqReason, prefix string) []req
 			default:
 				note(reasonWSPong)
 			}
-		} else if w.left == 0 && w.wantTyp {
-			w.wantTyp = false
-			note(reqReason(prefix + "unknown")) // an empty message
+		} else if w.left == 0 && w.wantTyp && (!w.deflate || w.fin) {
+			named(0) // an empty message
 		} else if !w.wantTyp && w.msg != "" {
 			note(w.msg) // a continuation frame
 		}
@@ -387,8 +439,12 @@ func (w *wsFrames) startFrame(n int) {
 	}
 	w.left, w.off = length, 0
 	w.control = op&0x8 != 0
+	if !w.control {
+		w.fin = h[0]&0x80 != 0
+	}
 	if !w.control && op != 0 { // a text or binary frame starts a message
 		w.wantTyp, w.msg = true, ""
+		w.deflate, w.zhead = h[0]&0x40 != 0, nil
 	}
 }
 

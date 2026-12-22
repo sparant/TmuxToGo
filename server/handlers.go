@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -165,12 +166,22 @@ func (server *Server) processWSConn(ctx context.Context, conn *websocket.Conn, h
 	// (see wsWrapper, which re-arms the same value for the session proper).
 	conn.SetReadLimit(webtty.DefaultBufferSize)
 
-	typ, initLine, err := conn.ReadMessage()
+	// The read limit counts the bytes on the wire, so with permessage-deflate a
+	// small compressed frame could inflate to any size: the message itself is
+	// read through the same bound.
+	typ, initReader, err := conn.NextReader()
 	if err != nil {
 		return fmt.Errorf("failed to authenticate websocket connection: %w", err)
 	}
 	if typ != websocket.TextMessage {
 		return errors.New("failed to authenticate websocket connection: invalid message type")
+	}
+	initLine, err := io.ReadAll(io.LimitReader(initReader, webtty.DefaultBufferSize+1))
+	if err != nil {
+		return fmt.Errorf("failed to authenticate websocket connection: %w", err)
+	}
+	if len(initLine) > webtty.DefaultBufferSize {
+		return errors.New("failed to authenticate websocket connection: message too large")
 	}
 
 	var init InitMessage
