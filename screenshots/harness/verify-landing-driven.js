@@ -17,6 +17,9 @@
 // Before the fix the second parked layout made the base session the view to return to (the
 // primary's hop had no guard), the next connect did not move, and the screen held by the dead
 // socket was never shown: landing true and the terminal hidden for good, on the wrong session.
+// The cut-short cases strip the reconnect's landing from its init message (a server that does not
+// know it): attached straight on scratch, a reconnect no longer parks or holds at all, which each
+// cycle checks it asked for.
 // Each case asserts state.landing returns to false with no further event of any kind (the design's
 // "it always ends", by events only), that the terminal is shown, and where the view ends.
 // Run exactly like run.sh does, with DRIVER=verify-landing-driven.js.
@@ -51,6 +54,18 @@ const fakeHost = () => {
       super.onmessage = f && ((ev) => (window.__tap ? window.__tap(ws, ev, f) : f.call(ws, ev)));
     }
     get onmessage() { return super.onmessage; }
+    // `window.__stripLand`: the init message goes without its landing (LandSession, Window),
+    // as to a server that does not know them: the attach parks on the base session and the
+    // ordinary landing hops (the only way a reconnect is held since the attach lands directly).
+    // `window.__inits` records each socket's init message.
+    send(data) {
+      if (typeof data === 'string' && data.startsWith('{"AuthToken"')) {
+        const m = JSON.parse(data);
+        (window.__inits ||= []).push(m);
+        if (window.__stripLand) { delete m.LandSession; delete m.Window; delete m.WindowSession; data = JSON.stringify(m); }
+      }
+      return super.send(data);
+    }
   };
   const rafReal = window.requestAnimationFrame.bind(window);
   const cafReal = window.cancelAnimationFrame.bind(window);
@@ -126,8 +141,13 @@ const host = (page, cmd, arg) => page.evaluate(([c, a]) => window.tmuxToGoHost.c
     if (hiddenReconnect) { await page.evaluate(() => window.__setHidden(true)); await host(page, 'setAway', true); }
     run += 1;
     const id = `r${run}`;
+    const inits = await page.evaluate(() => (window.__inits || []).length);
     await page.evaluate((r) => window.tmuxToGoHost.reconnect(r, 10000), id);
     await page.waitForFunction((r) => window.__hostMsgs.some((x) => x.m.type === 'reconnectResult' && x.m.runId === r), id, { timeout: 12000 }).catch(() => {});
+    // The reconnect asked to be attached on its session (the primary: the session only, never
+    // a window), so nothing parks on the base session on the way.
+    const init = await page.evaluate((n) => (window.__inits || [])[n] || null, inits);
+    check(`${name}: the reconnect asks to attach on scratch, no window`, init?.LandSession === 'scratch' && !init.Window, JSON.stringify(init));
     // Let the reconnect's hop land while (maybe) hidden, then show the page.
     await sleep(2500);
     if (hiddenReconnect) { await page.evaluate(() => window.__setHidden(false)); await host(page, 'setAway', false); }
@@ -148,6 +168,7 @@ const host = (page, cmd, arg) => page.evaluate(([c, a]) => window.tmuxToGoHost.c
   // must end, with the terminal shown, on `expect` (session, window).
   async function cutShort(name, { twice = true, between = null, expect = { s: 'scratch', w: target.id } } = {}) {
     await page.evaluate((twice) => {
+      window.__stripLand = true;
       window.__cut = { seen: 0, twice };
       window.__tap = (ws, ev, f) => {
         const c = window.__cut;
@@ -170,7 +191,7 @@ const host = (page, cmd, arg) => page.evaluate(([c, a]) => window.tmuxToGoHost.c
     await sleep(500);
     const held = await page.evaluate(() => window.splitManager.units[0]._land.hidden);
     check(`${name}: the socket died with the screen held`, held === true, String(held));
-    await page.evaluate(() => { window.__tap = null; });
+    await page.evaluate(() => { window.__tap = null; window.__stripLand = false; });
     if (between) await between();
     run += 1;
     const id = `r${run}`;

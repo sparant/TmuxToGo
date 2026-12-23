@@ -236,3 +236,61 @@ export function planRestoreLanding({ view = null, bootId = null, session = '', b
 export function bootIsVisit({ hosted = false } = {}) {
   return !!hosted;
 }
+
+// planAttachLanding — where should a socket ask to be ATTACHED, before it opens?
+//
+// tmux 3.4 (window-size latest) rewraps a window's whole history whenever a client of
+// another width starts showing it, and every later command waits: on the host a 190k-line
+// window took a second. A connect used to attach on the session's current window and only
+// then move to the view's window (planReconnectLanding, planRestoreLanding), so the parked
+// window was resized for nothing and the move cost a round trip. Instead the init message
+// names the landing the first layout would plan, from what the unit already knows, and the
+// server's attach script puts the client there before it attaches (server/init_message.go).
+//
+// It is a guess, verified exactly as before: the first layout still decides (landing-hold.js,
+// planReconnectLanding / _applyRestoreTarget). Attached where it asked, nothing moves; a window
+// or session that has gone, a refused target or a server that does not know the fields parks
+// it elsewhere, and the ordinary landing runs.
+//
+// The rules are planReconnectLanding's:
+//   • a terminal on a SHARED session (the primary view's main terminal) may hop sessions but
+//     never picks its own window: it asks for the session only (LandSession), never a window;
+//   • every other terminal has its own grouped session and asks for the window, through the
+//     session it is in (Window / WindowSession), the way a new split names its start window.
+//
+// input:
+//   shared          bool          the terminal is on a shared session (TerminalUnit.sharedSession)
+//   start           {id, session} | null   a new split's or view's start window (first connect)
+//   reconnecting    bool          a reconnect (restorePending): the view in memory is the landing
+//   desiredSession  string|null   the view before the drop
+//   desiredWindowId string|null
+//   restore         {id, session} | null   a reload's restore target (_restoreWindowId/_restoreSession)
+// -> the init message's landing fields: {} | { LandSession[, LandWindow] } | { Window, WindowSession }
+export function planAttachLanding({
+  shared = false,
+  start = null,
+  reconnecting = false,
+  desiredSession = null,
+  desiredWindowId = null,
+  restore = null,
+} = {}) {
+  const isWindow = (id) => typeof id === 'string' && /^@[0-9]+$/.test(id);
+  let view = null;
+  if (start && start.id) {
+    // A start window is a split's or a named view's (never the shared primary's).
+    if (shared) return {};
+    return { Window: start.id, WindowSession: start.session || '' };
+  }
+  if (reconnecting && (desiredSession || desiredWindowId)) view = { id: desiredWindowId, session: desiredSession };
+  else if (restore && (restore.id || restore.session)) view = { id: restore.id || null, session: restore.session || null };
+  if (!view) return {};
+  // The shared primary: the session only. A reload's restore holds only while its window is
+  // still placed in that session (resolveRestoreView), so it goes along as the server's
+  // condition (LandWindow), never as a window to select.
+  if (shared) {
+    if (!view.session) return {};
+    return !reconnecting && isWindow(view.id) ? { LandSession: view.session, LandWindow: view.id } : { LandSession: view.session };
+  }
+  if (!isWindow(view.id)) return {};
+  return { Window: view.id, WindowSession: view.session || '' };
+}

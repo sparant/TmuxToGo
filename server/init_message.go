@@ -17,8 +17,25 @@ type InitMessage struct {
 	// creates the grouped session, so no other window is ever that session's
 	// current one (and nothing else can be counted as a visit). Empty => the
 	// group's current window, as before.
+	// A reconnecting or reloading split region (or a named view's terminal) sends
+	// the window its landing would select the same way, so its client attaches
+	// there and no other window is resized on the way (pkg/tmux/landing.go).
 	Window        string `json:"Window,omitempty"`
 	WindowSession string `json:"WindowSession,omitempty"`
+	// LandSession is the session the PRIMARY (on the shared base) is landing on:
+	// a reconnect's or reload's hop back to the session it showed. The server has
+	// attach-web.sh attach the client to that session directly instead of the
+	// base, when it exists. Never a window: the primary's session is shared (with
+	// the ssh console), and it follows tmux's current window there. Ignored for a
+	// split, and when it names the base. An attach script that does not know it
+	// attaches the base as before; the page's first layout then says "moving" and
+	// the ordinary landing hops.
+	LandSession string `json:"LandSession,omitempty"`
+	// LandWindow, with LandSession, is a CONDITION, not a window to select: a
+	// reload restores the primary's saved view only while that window is still
+	// placed in that session (restore-view.js resolveRestoreView), so the server
+	// attaches LandSession only then. Never selected.
+	LandWindow string `json:"LandWindow,omitempty"`
 	// Profile is the page's view-profile key ("iphone-default"): the connection
 	// reads and writes its UI state in the tmux option @ttg_state_<Profile>.
 	// ProfileSeed is the key a not-yet-used Profile copies from. Both are checked

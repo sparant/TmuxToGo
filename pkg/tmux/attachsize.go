@@ -22,12 +22,19 @@ import (
 // changes nothing, and the page's own size, once it sends one, is the only
 // resize.
 
-// AttachTargets is where a connection's client will look first, in order: a
-// split's start window (attach-web.sh selects it before attaching), the
-// connection's own session (a split reconnecting to the grouped session it
-// still holds), then the session the split is grouped with, or the shared base.
-func AttachTargets(session, base, startWindow, groupSession string) []string {
+// AttachTargets is where a connection's client will look first, in order: the
+// session the primary lands on instead of the base (a reconnect's or reload's
+// hop, attach-web.sh attaches it directly), a split's start window
+// (attach-web.sh selects it before attaching; a reconnecting view's landing
+// window too), the connection's own session (a split reconnecting to the
+// grouped session it still holds), then the session the split is grouped
+// with, or the shared base. So the pty starts at the size of the window the
+// view lands on: nothing it passes through is resized.
+func AttachTargets(session, base, startWindow, groupSession, landSession string) []string {
 	var t []string
+	if landSession != "" {
+		t = append(t, exactSession(landSession)+":")
+	}
 	if strings.HasPrefix(startWindow, "@") {
 		t = append(t, startWindow)
 	}

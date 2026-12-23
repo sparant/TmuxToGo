@@ -113,9 +113,21 @@ fi
 #    attach-or-create, so there is no check-then-create race with the launcher's
 #    own session creation. Trailing arguments (tmuxtogo-launch <target> -- cmd…)
 #    become the command of a session that does not exist yet.
+#    A reconnecting or reloading primary names the session it is landing on
+#    (HTTP_TMUXTOGO_LAND_SESSION): attach that session directly, when it exists,
+#    so the base's window is never resized for a view that would only pass it.
+#    Never a window: that session is shared, and the view follows its window.
 ensure_base
+LAND="${HTTP_TMUXTOGO_LAND_SESSION:-}"
+if [ -n "$LAND" ] && [ "$LAND" != "$BASE" ] && tmux ${SOCKARGS[@]+"${SOCKARGS[@]}"} has-session -t "=$LAND" 2>/dev/null; then
+  exec tmux -u ${SOCKARGS[@]+"${SOCKARGS[@]}"} attach-session -t "=$LAND"
+fi
 if [ "$#" -gt 0 ]; then
   exec tmux -u ${SOCKARGS[@]+"${SOCKARGS[@]}"} new-session -A -s "$BASE" "$@"
 fi
 exec tmux -u ${SOCKARGS[@]+"${SOCKARGS[@]}"} new-session -A -s "$BASE"
 `
+
+// AttachScript is the attach script as shipped, for tests elsewhere that attach
+// connections the way a launcher install does (server's live landing test).
+func AttachScript() string { return attachScript }

@@ -40,4 +40,10 @@ if [ -n "$NAME" ] && [ "$NAME" != "$BASE" ]; then
   exec tmux -u -S "$SOCK" attach-session -t "=$NAME" \; \
     set-option -t "$NAME" destroy-unattached on
 fi
+# A reconnecting or reloading primary names the session it lands on
+# (HTTP_TMUXTOGO_LAND_SESSION): attached directly when it exists, never a window.
+LAND="${HTTP_TMUXTOGO_LAND_SESSION:-}"
+if [ -n "$LAND" ] && [ "$LAND" != "$BASE" ] && tmux -S "$SOCK" has-session -t "=$LAND" 2>/dev/null; then
+  exec tmux -u -S "$SOCK" attach-session -t "=$LAND"
+fi
 exec tmux -u -S "$SOCK" new-session -A -s "$BASE"

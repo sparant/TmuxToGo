@@ -289,6 +289,9 @@ type identState struct {
 	// interleaved new-session+switch-client pairs leave an orphaned group behind
 	// (and can land the client on the loser).
 	regrouping bool
+	// awaitClient: the first layout waits for this pane's client to attach
+	// (AwaitClient, landing.go).
+	awaitClient bool
 }
 
 // Controller manages tmux interactions for a session
@@ -505,7 +508,7 @@ func (c *Controller) listClients() ([]clientRow, error) {
 // while the layout claimed otherwise). ReservePtys makes collisions
 // ~impossible; this guard turns any residual one into a safe, loud no-op
 // instead of a wrong-client move. Verifies the landing by pid and logs a miss.
-func (c *Controller) switchOurClient(target string) error {
+func (c *Controller) switchOurClient(what, target string) error {
 	id := c.ident()
 	if id.clientTTY == "" {
 		return fmt.Errorf("client tty unknown; cannot switch-client safely")
@@ -517,7 +520,11 @@ func (c *Controller) switchOurClient(target string) error {
 	if n := countTTY(rows, id.clientTTY); n > 1 {
 		return fmt.Errorf("client tty %s is ambiguous (%d clients share it) — refusing switch-client; raise TMUXTOGO_PTS_FLOOR", id.clientTTY, n)
 	}
-	if _, err := c.runTmux("switch-client", "-c", id.clientTTY, "-t", exactSession(target)); err != nil {
+	sw := func() error {
+		_, err := c.runTmux("switch-client", "-c", id.clientTTY, "-t", exactSession(target))
+		return err
+	}
+	if err := c.timedLanding(what, exactSession(target)+":", exactSession(target)+":", sw); err != nil {
 		return err
 	}
 	if id.clientPID > 0 {
@@ -617,7 +624,7 @@ func (c *Controller) regroupOnto(base string) error {
 	if newTarget == "" {
 		newTarget = newName
 	}
-	if err := c.switchOurClient(newName); err != nil {
+	if err := c.switchOurClient("regroup", newName); err != nil {
 		c.runTmux("kill-session", "-t", newTarget) // couldn't move the client — clean up
 		return err
 	}
@@ -763,6 +770,8 @@ func (c *Controller) StartWith(prepare func()) error {
 	}
 
 	c.mark("session")
+	c.waitForClient()
+	c.mark("client")
 	if prepare != nil {
 		prepare()
 	}
@@ -1150,7 +1159,12 @@ func (c *Controller) SelectWindow(windowID string) error {
 			"or it lives in another session)", ErrRefused, windowID)
 	}
 
-	if _, err := c.runTmux("select-window", "-t", exactWindow(c.session(), idx)); err != nil {
+	target := exactWindow(c.session(), idx)
+	sel := func() error {
+		_, err := c.runTmux("select-window", "-t", target)
+		return err
+	}
+	if err := c.timedLanding("select-window", target, target, sel); err != nil {
 		return err
 	}
 	c.RefreshLayout()
@@ -1435,7 +1449,7 @@ func (c *Controller) SwitchSession(sessionName string) error {
 		return fmt.Errorf("%w: can't identify this pane's tmux client, so switching to %q "+
 			"would move an arbitrary client (possibly the console)", ErrRefused, sessionName)
 	}
-	if err := c.switchOurClient(sessionName); err != nil {
+	if err := c.switchOurClient("switch-client", sessionName); err != nil {
 		return err
 	}
 	c.setIdent(func(id *identState) { id.sessionName = sessionName })

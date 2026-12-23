@@ -22,6 +22,7 @@
 //     (the server answers every tmux command with a layout, in order, before that Pong).
 // Events only, no timers. Output before any layout means a server without tmux: nothing is
 // ever held. A later navigation by the person is never held: only a socket's first landing.
+// The terminal's size waits for the same decision (sizeMayGo).
 //
 // A HOLD OUTLIVES ITS SOCKET. A socket can die while its terminal is held (the hop sent, its
 // layout never came: a phone suspended mid-landing, a cellular drop). The screen stays hidden,
@@ -50,6 +51,14 @@ export class LandingHold {
 
   // The terminal's screen is hidden.
   get hidden() { return this.held; }
+
+  // May tmux hear this terminal's size now? Not while a socket's first layout is still to
+  // decide, nor while its landing is held: under window-size latest a size resizes (and
+  // rewraps the whole history of) the window the client shows, and until then that is the
+  // parked window, one the person never sees and is about to leave. The size goes once the
+  // first layout says the terminal is not moving, at the release, or on output with no
+  // layout (a server without tmux).
+  get sizeMayGo() { return this.phase !== 'await' && !this.held; }
 
   // A socket opened: its first layout decides (a screen still held from the last socket stays
   // hidden until then).
