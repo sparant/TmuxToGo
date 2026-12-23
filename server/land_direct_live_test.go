@@ -133,16 +133,19 @@ func newLandLabOf(t *testing.T, lines, aLines, width int) *landLab {
 		}
 		return fmt.Sprintf("seq 1 %d; exec cat", n)
 	}
-	mainArgs := []string{"-f", "/dev/null", "new-session", "-d", "-s", "main", "-x", "80", "-y", "24"}
+	// The options go in before the first pane (a pane's history limit is the one
+	// in force when it is made). The status line is off, as tmuxtogo sets it
+	// (ApplyStatusDefault): turned off by the connection instead, it would resize
+	// every shown window by a row.
+	mainArgs := []string{"-f", "/dev/null", "start-server", ";",
+		"set-option", "-g", "history-limit", strconv.Itoa(max(lines, aLines)*(1+width/80)+1000), ";",
+		"set-option", "-g", "window-size", "latest", ";",
+		"set-option", "-g", "status", "off", ";",
+		"new-session", "-d", "-s", "main", "-x", "80", "-y", "24"}
 	if aLines > 0 {
 		mainArgs = append(mainArgs, fill(aLines))
 	}
 	l.tm(mainArgs...)
-	l.tm("set-option", "-g", "window-size", "latest")
-	// The status line off, as tmuxtogo sets it (ApplyStatusDefault): turned off by
-	// the connection instead, it would resize every shown window by a row.
-	l.tm("set-option", "-g", "status", "off")
-	l.tm("set-option", "-g", "history-limit", strconv.Itoa(max(lines, aLines)*(1+width/80)+1000))
 	l.a = l.tm("display-message", "-p", "-t", "=main:", "#{window_id}")
 	l.tm("new-session", "-d", "-s", "wide", "-x", "150", "-y", "40", fill(lines))
 	l.b = l.tm("display-message", "-p", "-t", "=wide:", "#{window_id}")
