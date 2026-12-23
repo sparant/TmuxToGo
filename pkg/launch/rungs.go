@@ -217,6 +217,9 @@ func (s *supervisor) checkRemote(ctx context.Context) error {
 	if a == nil {
 		return errors.New("no connection")
 	}
+	if e := s.verify.refutation(); e != nil {
+		return fmt.Errorf("the remembered tmuxtogo: %s", e.why)
+	}
 	if err := answerErr(ctx, a.client, s.url); err != nil {
 		return err
 	}
@@ -241,9 +244,13 @@ func (s *supervisor) rebuildSSH(ctx context.Context, g Grant, run ladder.RunID) 
 			}
 		}
 		if s.ssh.Local() {
+			s.verify.connected()
 			return nil
 		}
 		err = s.awaitForward(ctx, a)
+		if err == nil {
+			s.verify.connected() // the fast start's discovery runs on this connection
+		}
 		if !errors.Is(err, errRetryAttempt) || try >= maxAttemptRetries {
 			return err
 		}
@@ -254,6 +261,11 @@ func (s *supervisor) rebuildSSH(ctx context.Context, g Grant, run ladder.RunID) 
 // The attempt this run's rung 2 started, or one still coming up and young
 // enough, is waited for; any other is replaced first.
 func (s *supervisor) rebuildRemote(ctx context.Context, g Grant, run ladder.RunID) error {
+	// The fast start's remembered server, refuted by discovery: this rebuild
+	// is full discovery, which Run makes as a new ladder (fastadopt.go).
+	if e := s.verify.refutation(); e != nil {
+		return s.handOver(ctx, e)
+	}
 	for try := 0; ; try++ {
 		a, err := s.ended()
 		if err != nil {
@@ -531,6 +543,13 @@ func (s *supervisor) awaitAnswer(ctx context.Context, a *attemptRec) error {
 			return context.Cause(ctx)
 		case <-a.done:
 			return s.postMortem(a)
+		case <-s.verify.refuted():
+			// No answer from the remembered server yet, and discovery says it
+			// is not the one running: full discovery, not this rebuild's
+			// deadline. (A confirmation only stops this case firing.)
+			if e := s.verify.refutation(); e != nil {
+				return s.handOver(ctx, e)
+			}
 		case <-time.After(150 * time.Millisecond):
 		}
 		if err := answerErr(ctx, a.client, s.url); err == nil {
@@ -541,6 +560,16 @@ func (s *supervisor) awaitAnswer(ctx context.Context, a *attemptRec) error {
 			return nil
 		}
 	}
+}
+
+// handOver ends the supervisor with e, for Run to start full discovery. The
+// rebuild does not answer the ladder: a failure would back off (and show it)
+// before the supervisor stops; it returns when the stop cancels its run.
+func (s *supervisor) handOver(ctx context.Context, e *rediscoverError) error {
+	s.handover.Store(true)
+	s.fail(e)
+	<-ctx.Done()
+	return context.Cause(ctx)
 }
 
 // noAnswer handles an attempt whose ssh stayed up but whose tmuxtogo never

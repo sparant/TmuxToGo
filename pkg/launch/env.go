@@ -36,6 +36,9 @@ type Env struct {
 	pageSockets bool
 	// adoptToken is Deps.AdoptToken, carried to adopt (Run sets it).
 	adoptToken string
+	// runsAfter numbers the supervisor's ladder runs after a ladder that
+	// handed the session over (ladder.Config.RunsAfter; Run sets it).
+	runsAfter uint64
 }
 
 // getenv is e.Getenv, reading empty when there is none.

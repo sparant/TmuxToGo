@@ -60,6 +60,11 @@ type fakeTarget struct {
 	// gone makes the installed-binary check answer "missing" (the target was reset) until
 	// the next binary push.
 	gone atomic.Bool
+	// probeHold, if set, holds each probe until it is closed; probes counts them.
+	probeHold chan struct{}
+	probes    int
+	// probeFails fails that many probes first.
+	probeFails int
 
 	mu        sync.Mutex
 	runs      []string
@@ -90,10 +95,27 @@ func newFakeTarget(t *testing.T, probe string) *fakeTarget {
 }
 
 func (f *fakeTarget) Run(ctx context.Context, remote string) (string, string, error) {
+	if remote == probeScript {
+		f.mu.Lock()
+		hold := f.probeHold
+		f.mu.Unlock()
+		if hold != nil {
+			select {
+			case <-hold:
+			case <-ctx.Done():
+				return "", "", ctx.Err()
+			}
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.runs = append(f.runs, remote)
 	if remote == probeScript {
+		f.probes++
+		if f.probeFails > 0 {
+			f.probeFails--
+			return "", "connection reset", errors.New("exit status 255")
+		}
 		return f.probe, "", nil
 	}
 	if strings.HasPrefix(remote, "if [ -x ") {

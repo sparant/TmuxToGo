@@ -406,3 +406,25 @@ func TestBuiltinRungs(t *testing.T) {
 		t.Errorf("ssh/remote check deadlines %s/%s, want 2s/3s (plan)", b[1].CheckDeadline, b[2].CheckDeadline)
 	}
 }
+
+// A ladder that takes over a session from another (the fast start's handover
+// to discovery) numbers its runs after the old one's, so an answer the host
+// still owes the old ladder's run 3 can never pass for the new ladder's run 3.
+func TestRunsAfterKeepsRunIdsIncreasing(t *testing.T) {
+	l := New(Config{Rungs: specsFor(five), RunsAfter: 7})
+	if st := l.State(); st.Run != 7 || st.Phase != PhaseIdle {
+		t.Fatalf("before its first event: %+v", st)
+	}
+	acts := l.Step(Event{Kind: EventStart})
+	if c, ok := acts[len(acts)-1].(Check); !ok || c.Run != 8 || c.Rung != 1 {
+		t.Fatalf("the first run is 8, from rung 1: %v", acts)
+	}
+	// The old ladder's run 7 answering late is stale here.
+	if got := l.Step(CheckResult{Run: 7, Rung: 1, OK: true}); len(got) != 0 {
+		t.Errorf("an answer for run 7 must be dropped, got %v", opsOf(got))
+	}
+	drive(l, acts, none)
+	if st := l.State(); st.Phase != PhaseRunning || st.Run != 8 {
+		t.Errorf("run 8 reaches running: %+v", st)
+	}
+}

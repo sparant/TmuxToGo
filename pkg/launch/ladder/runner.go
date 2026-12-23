@@ -42,6 +42,7 @@ type RunnerConfig struct {
 	Clock      Clock         // nil: RealClock
 	OnState    func(State)   // optional; called in order, never concurrently
 	OnLog      func(string)  // optional; the `ladder:` lines
+	RunsAfter  RunID         // the first run is RunsAfter+1 (Config.RunsAfter)
 
 	breakRule Rule // tests only
 }
@@ -94,7 +95,7 @@ func NewRunner(cfg RunnerConfig) *Runner {
 	return &Runner{
 		cfg:     cfg,
 		clock:   clock,
-		m:       New(Config{Rungs: specs, Backoff: cfg.Backoff, CoverDelay: cfg.CoverDelay, breakRule: cfg.breakRule}),
+		m:       New(Config{Rungs: specs, Backoff: cfg.Backoff, CoverDelay: cfg.CoverDelay, RunsAfter: cfg.RunsAfter, breakRule: cfg.breakRule}),
 		runs:    map[RunID]runCtx{},
 		timers:  map[opKey]Timer{},
 		ops:     map[opKey]context.CancelCauseFunc{},

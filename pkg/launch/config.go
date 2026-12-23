@@ -63,6 +63,11 @@ type targetConfig struct {
 	// LastSession is the tmux session the last start attached tmuxtogo to: the
 	// next start takes it again while it exists (no --session given).
 	LastSession string `json:"last_session,omitempty"`
+	// Adopted is the tmuxtogo the last start adopted, as discovery found it:
+	// the next start opens its tunnel straight to it and verifies it with
+	// discovery alongside (fastadopt.go). Only evidence removes it: a
+	// discovery that finds another server, or none.
+	Adopted *adoptedServer `json:"adopted,omitempty"`
 
 	path  string // where this was loaded from; not serialised
 	host  string // the machine's name for the URL; not serialised

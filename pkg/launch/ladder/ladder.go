@@ -91,6 +91,12 @@ type Config struct {
 	Rungs      []Spec        // rung 1 first; at least one
 	Backoff    Backoff       // zero: DefaultBackoff
 	CoverDelay time.Duration // how long a rebuild runs before the cover shows; zero: 300 ms
+	// RunsAfter numbers this ladder's runs after it (the first run is
+	// RunsAfter+1): a launcher that hands its session over to a new ladder
+	// (the fast start's discovery, pkg/launch fastadopt.go) keeps run ids
+	// increasing, so a host's late answer for an old run is never taken for
+	// the new ladder's run of the same number.
+	RunsAfter RunID
 
 	// breakRule deliberately breaks one rule (tests only: the replays must
 	// fail under the rule they guard). See rules.go.
@@ -259,7 +265,7 @@ func New(cfg Config) *Ladder {
 		cfg.CoverDelay = 300 * time.Millisecond
 	}
 	l := &Ladder{cfg: cfg, guard: map[int]bool{}}
-	l.st = State{Phase: PhaseIdle, Rungs: len(cfg.Rungs), Cover: Cover{Up: true, Text: "Connecting…"}}
+	l.st = State{Run: cfg.RunsAfter, Phase: PhaseIdle, Rungs: len(cfg.Rungs), Cover: Cover{Up: true, Text: "Connecting…"}}
 	return l
 }
 

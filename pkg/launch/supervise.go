@@ -139,6 +139,16 @@ type supervisor struct {
 	// start begins each attempt; nil means s.ssh.Start. Tests replace it.
 	start func(ctx context.Context, spec AttemptSpec) (Attempt, error)
 
+	// verify is the fast start's discovery verdict on the remembered server
+	// (fastadopt.go): rung 3 fails once it refutes it, and its rebuild then
+	// hands the session to full discovery. nil: no fast start.
+	verify *adoptVerify
+	// handover: rung 3 handed the session over (the ladder's stop is no
+	// news to the front-end, whose next states come from the new ladder).
+	handover atomic.Bool
+	// runsAfter numbers this ladder's runs after the one that handed over.
+	runsAfter uint64
+
 	// Set by run: its context, the ladder, and the fatal error a rung hands
 	// it (an attempt that can never work).
 	ctx    context.Context
@@ -291,7 +301,13 @@ func (s *supervisor) run(ctx context.Context) error {
 		rungs = append(rungs, h.Rungs...)
 		hostEvents = h.Events
 		if h.State != nil {
-			onState = func(st ladder.State) { s.onState(st); h.State(st) }
+			onState = func(st ladder.State) {
+				s.onState(st)
+				if st.Phase == ladder.PhaseStopped && s.handover.Load() {
+					return
+				}
+				h.State(st)
+			}
 		}
 		if h.Log != nil {
 			onLog = func(line string) { fmt.Fprintf(s.out, "\r%s\n", line); h.Log(line) }
@@ -309,7 +325,15 @@ func (s *supervisor) run(ctx context.Context) error {
 		hostEvents = p.events
 		onState = func(st ladder.State) { s.onState(st); p.state(st) }
 	}
-	s.runner = ladder.NewRunner(ladder.RunnerConfig{Rungs: rungs, OnState: onState, OnLog: onLog})
+	s.runner = ladder.NewRunner(ladder.RunnerConfig{Rungs: rungs, OnState: onState, OnLog: onLog, RunsAfter: ladder.RunID(s.runsAfter)})
+	if v := s.verify; v != nil {
+		// A refutation that comes later is a loss of rung 3: a run from rung 1.
+		v.watch(func() {
+			if e := v.verdict(); e != nil {
+				s.runner.Event(ladder.Event{Kind: ladder.EventDropped, Rung: 3, Detail: "discovery: " + e.why})
+			}
+		})
+	}
 	defer s.stopHealth()
 	s.runner.Event(ladder.Event{Kind: ladder.EventStart})
 	knockPending := false
@@ -323,6 +347,10 @@ func (s *supervisor) run(ctx context.Context) error {
 		case err := <-s.fatal:
 			s.runner.Stop()
 			s.retire(nil)
+			var re *rediscoverError
+			if errors.As(err, &re) {
+				re.runsAfter = uint64(s.runner.State().Run)
+			}
 			return err
 		case ev := <-hostEvents:
 			if s.absorbPageEvent(ev) {
