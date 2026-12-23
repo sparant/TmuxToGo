@@ -123,7 +123,15 @@ async function load(ctx, kind, out) {
   page.on('websocket', onWs);
   const at0 = logLines().length;
   await page.goto(URL, { waitUntil: 'commit' });
-  await page.waitForFunction(() => window.__ttgLoader && window.__ttgLoader.done, null, { timeout: 60000 });
+  try {
+    await page.waitForFunction(() => window.__ttgLoader && window.__ttgLoader.done, null, { timeout: 60000 });
+  } catch (e) {
+    const s = await steps(page).catch(() => []);
+    console.log(`${kind.padEnd(6)} NOT DRAWN in 60 s: ${line(s)} | websockets ${sockets}`);
+    page.off('websocket', onWs);
+    (out.notDrawn ||= []).push(kind);
+    return;
+  }
   await sleep(800);
   page.off('websocket', onWs);
   const s = await steps(page);
@@ -152,10 +160,11 @@ const median = (xs) => { const a = xs.filter((x) => x != null).sort((p, q) => p 
     await load(ctx, 'cold', out);
     await ctx.close();
   }
+  if (out.notDrawn) console.log(`not drawn within 60 s: ${out.notDrawn.join(', ')}`);
   console.log('\nmedians (ms since the page load began):');
   for (const kind of ['first', 'reload', 'cold']) {
     const names = ['index', 'page code', 'socket opening', 'socket open', 'first layout', 'landed', 'drawn'];
-    console.log(`${kind.padEnd(6)} ` + names.map((n) => `${n} ${median(out[kind].map((r) => r[n]))}`).join(' · '));
+    console.log(`${kind.padEnd(6)} ` + names.map((n) => `${n} ${median((out[kind] || []).map((r) => r[n]))}`).join(' · '));
   }
   proxy.close();
   process.exit(0);
