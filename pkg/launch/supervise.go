@@ -294,11 +294,25 @@ func (s *supervisor) run(ctx context.Context) error {
 		})
 	}
 
-	rungs := []ladder.Rung{listenerRung{s}, sshRung{s}, remoteRung{s}}
+	remote := remoteRung{s: s}
+	rungs := []ladder.Rung{listenerRung{s}, sshRung{s}, remote}
 	var hostEvents <-chan ladder.Event
 	onState, onLog := s.onState, func(line string) { fmt.Fprintf(s.out, "\r%s\n", line) }
 	if h := s.host; h != nil {
 		rungs = append(rungs, h.Rungs...)
+		// An adopted tmuxtogo is up already, so its rung 3 rebuild overlaps the
+		// front-end's page rebuilds: the page sockets reach it through the same
+		// listener and tunnel, so their success proves rung 3 as its own answer
+		// does, whichever comes first (the ladder records which). Not for a
+		// tmuxtogo this launcher starts: the page would only fail until it is up.
+		if s.remoteCmd == nil {
+			for i, r := range h.Rungs {
+				if r.Spec().Name == "sockets" {
+					remote.provedBy = 4 + i
+					rungs[2] = remote
+				}
+			}
+		}
 		hostEvents = h.Events
 		if h.State != nil {
 			onState = func(st ladder.State) {

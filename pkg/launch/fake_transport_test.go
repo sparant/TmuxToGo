@@ -60,6 +60,9 @@ type fakeTarget struct {
 	// gone makes the installed-binary check answer "missing" (the target was reset) until
 	// the next binary push.
 	gone atomic.Bool
+	// healthHold, if set (before the first request), holds the launcher's
+	// health checks until it is closed.
+	healthHold chan struct{}
 	// probeHold, if set, holds each probe until it is closed; probes counts them.
 	probeHold chan struct{}
 	probes    int
@@ -82,6 +85,13 @@ func newFakeTarget(t *testing.T, probe string) *fakeTarget {
 			select {
 			case f.hosts <- r.Host:
 			default:
+			}
+		}
+		if h := f.healthHold; h != nil && r.Header.Get(probeHeader) == "health" {
+			select {
+			case <-h:
+			case <-r.Context().Done():
+				return
 			}
 		}
 		if f.down.Load() {

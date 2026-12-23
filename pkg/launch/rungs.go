@@ -534,6 +534,15 @@ func (s *supervisor) awaitForward(ctx context.Context, a *attemptRec) error {
 // expires is asked about (onNoAnswer: a changed setup may be worth a retry)
 // and retired either way, so the next run starts afresh.
 func (s *supervisor) awaitAnswer(ctx context.Context, a *attemptRec) error {
+	// Every 150 ms; an adopted tmuxtogo (no remote command) is asked at once:
+	// it is up already, and waiting first cost every adopt 150 ms
+	// (20261222-230957: the tunnel's first channel at +3.906 s, ready at
+	// +4.409 s). One this launcher starts gets the first 150 ms to start, or
+	// to fail (a port collision) before it is asked.
+	wait := 150 * time.Millisecond
+	if s.remoteCmd == nil {
+		wait = 0
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -550,8 +559,9 @@ func (s *supervisor) awaitAnswer(ctx context.Context, a *attemptRec) error {
 			if e := s.verify.refutation(); e != nil {
 				return s.handOver(ctx, e)
 			}
-		case <-time.After(150 * time.Millisecond):
+		case <-time.After(wait):
 		}
+		wait = 150 * time.Millisecond
 		if err := answerErr(ctx, a.client, s.url); err == nil {
 			if ctx.Err() != nil || s.current() != a {
 				return context.Cause(ctx)
@@ -641,11 +651,22 @@ func shortErr(err error) string {
 
 type listenerRung struct{ s *supervisor }
 type sshRung struct{ s *supervisor }
-type remoteRung struct{ s *supervisor }
+
+// remoteRung's provedBy is the rung whose success proves it (an adopted
+// tmuxtogo's rung 3 overlaps the app's page rebuilds; ladder.Spec.ProvedBy);
+// zero none.
+type remoteRung struct {
+	s        *supervisor
+	provedBy int
+}
 
 func (r listenerRung) Spec() ladder.Spec { return ladder.Builtin()[0] }
 func (r sshRung) Spec() ladder.Spec      { return ladder.Builtin()[1] }
-func (r remoteRung) Spec() ladder.Spec   { return ladder.Builtin()[2] }
+func (r remoteRung) Spec() ladder.Spec {
+	sp := ladder.Builtin()[2]
+	sp.ProvedBy = r.provedBy
+	return sp
+}
 
 func (r listenerRung) Check(ctx context.Context, _ ladder.RunID) error { return r.s.checkListener(ctx) }
 func (r sshRung) Check(ctx context.Context, _ ladder.RunID) error      { return r.s.checkSSH(ctx) }

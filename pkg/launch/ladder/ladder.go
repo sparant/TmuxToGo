@@ -46,6 +46,16 @@ type Spec struct {
 	CheckDeadline   time.Duration // a check with no answer by then failed
 	RebuildDeadline time.Duration // a rebuild with no answer by then failed
 	Cover           string        // the cover text while this rung is rebuilt
+	// ProvedBy, when above this rung, lets this rung's rebuild overlap the
+	// rebuilds above it: the ladder asks for them at once, without waiting
+	// for this one's answer, and this rung's verdict is its own rebuild's
+	// result or the success of rung ProvedBy, whichever comes first (a rung
+	// whose success needs this one working: the app's page sockets reach
+	// tmuxtogo through the tunnel, so they prove rung 3). The rung is
+	// verified only by one of the two; its own failure fails the run there,
+	// and a failure above it waits for its verdict. Rebuilds only: checks
+	// stay in order. Zero: no overlap.
+	ProvedBy int
 }
 
 // Builtin returns rungs 1–3, the launcher's own: listener, SSH, remote tmuxtogo.
@@ -248,9 +258,23 @@ type Ladder struct {
 	start int    // the rung this run started at (always 1 unless broken)
 	live  bool   // the current run's context is open (no Cancel sent yet)
 
+	// An overlapped rebuild (Spec.ProvedBy): proving is the rung whose
+	// verdict is outstanding (0 none), chainTop the highest rung rebuilt
+	// above it so far, and held a failure above it waiting for its verdict.
+	proving  int
+	chainTop int
+	held     *heldFailure
+
 	lastStart int // event-rung break only
 
 	guard map[int]bool // restart-guard break only
+}
+
+// heldFailure is a failed rebuild above an overlapped rung, applied once that
+// rung's verdict is in.
+type heldFailure struct {
+	rung   int
+	detail string
 }
 
 // New returns a ladder in PhaseIdle with the cover up.
@@ -309,7 +333,13 @@ func (l *Ladder) inFlight() bool {
 }
 
 func (l *Ladder) pending(run RunID, rung int, op Op) bool {
-	return l.inFlight() && run == l.st.Run && rung == l.st.Rung && op == l.op
+	if !l.inFlight() || run != l.st.Run {
+		return false
+	}
+	if l.proving != 0 && rung == l.proving && op == OpRebuild {
+		return true
+	}
+	return l.held == nil && rung == l.st.Rung && op == l.op
 }
 
 func (l *Ladder) deadline(rung int, op Op) time.Duration {
@@ -378,6 +408,7 @@ func (l *Ladder) begin(ev Event, out []Action) []Action {
 	l.st.Verified = l.start - 1
 	l.segs = l.segs[:0]
 	l.live = true
+	l.proving, l.chainTop, l.held = 0, 0, nil
 	return l.issue(PhaseChecking, OpCheck, l.start, out)
 }
 
@@ -392,9 +423,52 @@ func (l *Ladder) issue(ph Phase, op Op, rung int, out []Action) []Action {
 	return out
 }
 
+// rebuild asks for rung's rebuild; for a rung proved by one above it
+// (Spec.ProvedBy), the rebuild above it is asked for at once as well, and the
+// run goes on up without waiting for this one's answer.
+func (l *Ladder) rebuild(rung int, out []Action) []Action {
+	q := l.cfg.Rungs[rung-1].ProvedBy
+	if l.proving != 0 || q <= rung || q > len(l.cfg.Rungs) {
+		return l.issue(PhaseRebuilding, OpRebuild, rung, out)
+	}
+	l.proving, l.chainTop = rung, rung
+	out = append(out, Rebuild{Run: l.st.Run, Rung: rung, Deadline: l.deadline(rung, OpRebuild)})
+	if l.st.Cover.Up {
+		l.st.Cover.Text = l.cfg.Rungs[rung].Cover
+	}
+	return l.issue(PhaseRebuilding, OpRebuild, rung+1, out)
+}
+
+// provingResult is the overlapped rung's own answer.
+func (l *Ladder) provingResult(rung int, ok bool, detail string, took time.Duration, out []Action) []Action {
+	name := l.cfg.Rungs[rung-1].Name
+	l.proving = 0
+	if !ok {
+		l.segs = append(l.segs, fmt.Sprintf("%d %s FAIL %s", rung, name, strings.TrimSpace(detail)))
+		l.held = nil
+		return l.rebuildFailed(rung, out)
+	}
+	l.segs = append(l.segs, fmt.Sprintf("%d %s ok %s", rung, name, fmtDur(took)))
+	l.st.Verified = l.chainTop
+	if h := l.held; h != nil {
+		l.held = nil
+		return l.rebuildFailed(h.rung, out)
+	}
+	if l.chainTop == len(l.cfg.Rungs) {
+		return l.running(out)
+	}
+	return append(out, SetState{l.st})
+}
+
 func (l *Ladder) result(run RunID, rung int, op Op, ok bool, detail string, took time.Duration, out []Action) []Action {
 	if !l.inFlight() {
 		return out
+	}
+	if l.proving != 0 && run == l.st.Run && rung == l.proving && op == OpRebuild {
+		return l.provingResult(rung, ok, detail, took, out)
+	}
+	if l.held != nil && run == l.st.Run {
+		return out // nothing else is pending while a failure waits for the verdict
 	}
 	if run != l.st.Run || rung != l.st.Rung || op != l.op {
 		if l.cfg.breakRule != BreakStaleResults || rung != l.st.Rung {
@@ -434,23 +508,56 @@ func (l *Ladder) result(run RunID, rung int, op Op, ok bool, detail string, took
 		l.flushLog(fmt.Sprintf(" → rebuild %d–%d", rung, n), &out)
 		l.from = rung
 		l.raiseCover(rung)
-		return l.issue(PhaseRebuilding, OpRebuild, rung, out)
+		return l.rebuild(rung, out)
 	}
 
 	// Rebuild.
 	if !ok {
-		l.st.Failures++
-		d := l.cfg.Backoff.Delay(l.st.Failures)
-		if l.cfg.breakRule == BreakPageRebuildNoBackoff && rung > 3 {
-			d = 0 // broken: the page retries at once, on its own
+		if l.proving != 0 {
+			// Above an overlapped rung: its verdict decides where the run failed.
+			l.held = &heldFailure{rung: rung, detail: detail}
+			return out
 		}
-		l.flushLog(fmt.Sprintf(" → back-off %s", fmtDur(d)), &out)
-		out = l.endRun(out)
-		l.bseq++
-		l.st.Phase, l.st.Rung, l.st.Backoff = PhaseBackoff, 0, d
-		l.raiseCover(rung)
-		return append(out, SetState{l.st}, ScheduleBackoff{Seq: l.bseq, D: d})
+		return l.rebuildFailed(rung, out)
 	}
+	if p := l.proving; p != 0 {
+		l.chainTop = rung
+		if rung == l.cfg.Rungs[p-1].ProvedBy {
+			// Proved: this rung works only through the overlapped one.
+			l.proving = 0
+			l.segs = append(l.segs, fmt.Sprintf("%d %s ok (proved by %d %s)", p, l.cfg.Rungs[p-1].Name, rung, name))
+		} else {
+			if rung == n {
+				return out // running waits for the overlapped rung's verdict
+			}
+			if l.st.Cover.Up {
+				l.st.Cover.Text = l.cfg.Rungs[rung].Cover
+			}
+			return l.issue(PhaseRebuilding, OpRebuild, rung+1, out)
+		}
+	}
+	return l.rebuilt(rung, out)
+}
+
+// rebuildFailed fails the run at rung: back-off.
+func (l *Ladder) rebuildFailed(rung int, out []Action) []Action {
+	l.proving, l.held = 0, nil
+	l.st.Failures++
+	d := l.cfg.Backoff.Delay(l.st.Failures)
+	if l.cfg.breakRule == BreakPageRebuildNoBackoff && rung > 3 {
+		d = 0 // broken: the page retries at once, on its own
+	}
+	l.flushLog(fmt.Sprintf(" → back-off %s", fmtDur(d)), &out)
+	out = l.endRun(out)
+	l.bseq++
+	l.st.Phase, l.st.Rung, l.st.Backoff = PhaseBackoff, 0, d
+	l.raiseCover(rung)
+	return append(out, SetState{l.st}, ScheduleBackoff{Seq: l.bseq, D: d})
+}
+
+// rebuilt goes on from a verified rebuild of rung.
+func (l *Ladder) rebuilt(rung int, out []Action) []Action {
+	n := len(l.cfg.Rungs)
 	l.st.Verified = rung
 	if l.cfg.breakRule == BreakCoverEarly && rung >= 3 && l.st.Cover.Up {
 		l.st.Cover = Cover{}
@@ -466,7 +573,7 @@ func (l *Ladder) result(run RunID, rung int, op Op, ok bool, detail string, took
 	if l.st.Cover.Up {
 		l.st.Cover.Text = l.cfg.Rungs[rung].Cover
 	}
-	return l.issue(PhaseRebuilding, OpRebuild, rung+1, out)
+	return l.rebuild(rung+1, out)
 }
 
 // raiseCover puts the cover up for a rebuild of rung; a raise from hidden
@@ -486,6 +593,7 @@ func (l *Ladder) raiseCover(rung int) {
 func (l *Ladder) running(out []Action) []Action {
 	l.flushLog(" → running", &out)
 	out = l.endRun(out)
+	l.proving, l.held = 0, nil
 	l.st.Phase, l.st.Rung, l.st.Failures = PhaseRunning, 0, 0
 	l.st.Verified = len(l.cfg.Rungs)
 	l.st.Cover = Cover{}
