@@ -217,6 +217,9 @@ func (s *supervisor) checkRemote(ctx context.Context) error {
 	if a == nil {
 		return errors.New("no connection")
 	}
+	if e := s.verify.refutation(); e != nil {
+		return fmt.Errorf("the remembered tmuxtogo: %s", e.why)
+	}
 	if err := answerErr(ctx, a.client, s.url); err != nil {
 		return err
 	}
@@ -230,6 +233,9 @@ func (s *supervisor) checkRemote(ctx context.Context) error {
 // still coming up and young enough to adopt; over SSH it is done once the
 // forward opens.
 func (s *supervisor) rebuildSSH(ctx context.Context, g Grant, run ladder.RunID) error {
+	if e := s.verify.refutation(); e != nil {
+		return s.handOver(ctx, e) // full discovery picks the forward's far end
+	}
 	for try := 0; ; try++ {
 		a, err := s.ended()
 		if err != nil {
@@ -241,6 +247,7 @@ func (s *supervisor) rebuildSSH(ctx context.Context, g Grant, run ladder.RunID) 
 			}
 		}
 		if s.ssh.Local() {
+			s.verify.connected()
 			return nil
 		}
 		err = s.awaitForward(ctx, a)
@@ -254,6 +261,11 @@ func (s *supervisor) rebuildSSH(ctx context.Context, g Grant, run ladder.RunID) 
 // The attempt this run's rung 2 started, or one still coming up and young
 // enough, is waited for; any other is replaced first.
 func (s *supervisor) rebuildRemote(ctx context.Context, g Grant, run ladder.RunID) error {
+	// The fast start's remembered server, refuted by discovery: this rebuild
+	// is full discovery, which Run makes as a new ladder (fastadopt.go).
+	if e := s.verify.refutation(); e != nil {
+		return s.handOver(ctx, e)
+	}
 	for try := 0; ; try++ {
 		a, err := s.ended()
 		if err != nil {
@@ -503,6 +515,9 @@ func (s *supervisor) awaitForward(ctx context.Context, a *attemptRec) error {
 			return s.postMortem(a)
 		}
 		c, err := a.att.Dial(ctx)
+		// The fast start's discovery runs on this connection: a forward that
+		// opened, or was refused by the far end, has one up.
+		s.verify.connected()
 		if err == nil {
 			c.Close()
 			return nil
@@ -511,6 +526,11 @@ func (s *supervisor) awaitForward(ctx context.Context, a *attemptRec) error {
 		case <-ctx.Done():
 			return context.Cause(ctx)
 		case <-a.done:
+		case <-s.verify.refuted():
+			// The far end is the remembered server, and discovery refuted it.
+			if e := s.verify.refutation(); e != nil {
+				return s.handOver(ctx, e)
+			}
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
@@ -522,6 +542,15 @@ func (s *supervisor) awaitForward(ctx context.Context, a *attemptRec) error {
 // expires is asked about (onNoAnswer: a changed setup may be worth a retry)
 // and retired either way, so the next run starts afresh.
 func (s *supervisor) awaitAnswer(ctx context.Context, a *attemptRec) error {
+	// Every 150 ms; an adopted tmuxtogo (no remote command) is asked at once:
+	// it is up already, and waiting first cost every adopt 150 ms
+	// (20261222-230957: the tunnel's first channel at +3.906 s, ready at
+	// +4.409 s). One this launcher starts gets the first 150 ms to start, or
+	// to fail (a port collision) before it is asked.
+	wait := 150 * time.Millisecond
+	if s.remoteCmd == nil {
+		wait = 0
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -531,8 +560,16 @@ func (s *supervisor) awaitAnswer(ctx context.Context, a *attemptRec) error {
 			return context.Cause(ctx)
 		case <-a.done:
 			return s.postMortem(a)
-		case <-time.After(150 * time.Millisecond):
+		case <-s.verify.refuted():
+			// No answer from the remembered server yet, and discovery says it
+			// is not the one running: full discovery, not this rebuild's
+			// deadline. (A confirmation only stops this case firing.)
+			if e := s.verify.refutation(); e != nil {
+				return s.handOver(ctx, e)
+			}
+		case <-time.After(wait):
 		}
+		wait = 150 * time.Millisecond
 		if err := answerErr(ctx, a.client, s.url); err == nil {
 			if ctx.Err() != nil || s.current() != a {
 				return context.Cause(ctx)
@@ -541,6 +578,16 @@ func (s *supervisor) awaitAnswer(ctx context.Context, a *attemptRec) error {
 			return nil
 		}
 	}
+}
+
+// handOver ends the supervisor with e, for Run to start full discovery. The
+// rebuild does not answer the ladder: a failure would back off (and show it)
+// before the supervisor stops; it returns when the stop cancels its run.
+func (s *supervisor) handOver(ctx context.Context, e *rediscoverError) error {
+	s.handover.Store(true)
+	s.fail(e)
+	<-ctx.Done()
+	return context.Cause(ctx)
 }
 
 // noAnswer handles an attempt whose ssh stayed up but whose tmuxtogo never
@@ -557,7 +604,9 @@ func (s *supervisor) noAnswer(a *attemptRec) {
 // ready marks a as up and says so: the first time ever with the browser or
 // the sign-in, afterwards as a reconnect.
 func (s *supervisor) ready(a *attemptRec) {
-	a.up.Store(true)
+	if !a.up.CompareAndSwap(false, true) {
+		return // said already (rung 3's answer and a proof by the sockets may race)
+	}
 	if s.opened.CompareAndSwap(false, true) {
 		fmt.Fprintf(s.out, "ready: %s\n", s.url)
 		s.emit(StateReady, s.url)
@@ -612,11 +661,22 @@ func shortErr(err error) string {
 
 type listenerRung struct{ s *supervisor }
 type sshRung struct{ s *supervisor }
-type remoteRung struct{ s *supervisor }
+
+// remoteRung's provedBy is the rung whose success proves it (an adopted
+// tmuxtogo's rung 3 overlaps the app's page rebuilds; ladder.Spec.ProvedBy);
+// zero none.
+type remoteRung struct {
+	s        *supervisor
+	provedBy int
+}
 
 func (r listenerRung) Spec() ladder.Spec { return ladder.Builtin()[0] }
 func (r sshRung) Spec() ladder.Spec      { return ladder.Builtin()[1] }
-func (r remoteRung) Spec() ladder.Spec   { return ladder.Builtin()[2] }
+func (r remoteRung) Spec() ladder.Spec {
+	sp := ladder.Builtin()[2]
+	sp.ProvedBy = r.provedBy
+	return sp
+}
 
 func (r listenerRung) Check(ctx context.Context, _ ladder.RunID) error { return r.s.checkListener(ctx) }
 func (r sshRung) Check(ctx context.Context, _ ladder.RunID) error      { return r.s.checkSSH(ctx) }

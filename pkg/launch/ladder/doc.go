@@ -13,6 +13,12 @@
 //   - A missing answer is a failure: every check and rebuild has a deadline.
 //   - Back-off (1, 2, 4 … 30 s) happens only after a failed rebuild, and any
 //     event cancels the wait.
+//   - A rung may be proved by one above it (Spec.ProvedBy: the app's page
+//     sockets reach an adopted tmuxtogo through the tunnel, so they prove rung
+//     3). Its rebuild then overlaps the rebuilds above it; it is verified by
+//     its own answer or that rung's success, whichever comes first, its own
+//     failure fails the run there, and a failure above it waits for its
+//     verdict. Running needs every rung verified, this one included.
 //   - The cover is up until a run reaches Running; it is raised (after a
 //     short delay) by a rebuild or a back-off, never by alive checks.
 //

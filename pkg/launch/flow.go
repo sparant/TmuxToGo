@@ -12,9 +12,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"tmuxtogo/pkg/launch/ladder"
@@ -161,15 +163,48 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 	setup := ConnectOnce(ssh, "setup before the ladder: probe, deploy, session")
 
 	state.emit(StateProbing, ssh.Target())
-	p, err := runProbe(ctx, setup, o.arch, o.tmuxPath, adv)
-	var noTmux *NoTmuxError
-	if errors.As(err, &noTmux) {
-		if ti, ok := ui.(TmuxInstaller); ok && ti.OfferTmuxInstall(ctx, setup) {
-			p, err = runProbe(ctx, setup, o.arch, o.tmuxPath, adv)
-		}
+	updates = sync.OnceValue(updates) // printed once, by whichever path probes first
+	localOverride := o.localPort
+	if ssh.Local() && localOverride == 0 {
+		localOverride = o.remotePort
 	}
-	if err != nil {
-		return err
+
+	// The fast start (fastadopt.go): the tmuxtogo adopted last time, at once,
+	// with discovery as rung 3's verification. A refutation hands over here,
+	// to the full discovery below, with discovery's probe when it has one.
+	var p *probe
+	if rec := fastAdoptFor(o, &d, cfg); rec != nil {
+		if _, err := cfg.ensure(localOverride); err != nil {
+			return err
+		}
+		err := fastAdopt(ctx, o, ssh, ui, env, state, adv, cfg, rec, updates)
+		var re *rediscoverError
+		if !errors.As(err, &re) {
+			return err
+		}
+		fmt.Fprintf(out, "full discovery: %s\n", re.why)
+		if re.evidence {
+			cfg.Adopted = nil
+			if err := cfg.save(); err != nil {
+				fmt.Fprintf(ui.Err(), "warning: could not forget the remembered tmuxtogo for %s: %v\n", o.target, err)
+			}
+		}
+		p = re.p
+		env.runsAfter = re.runsAfter
+		state.emit(StateProbing, ssh.Target())
+	}
+	if p == nil {
+		var err error
+		p, err = runProbe(ctx, setup, o.arch, o.tmuxPath, adv)
+		var noTmux *NoTmuxError
+		if errors.As(err, &noTmux) {
+			if ti, ok := ui.(TmuxInstaller); ok && ti.OfferTmuxInstall(ctx, setup) {
+				p, err = runProbe(ctx, setup, o.arch, o.tmuxPath, adv)
+			}
+		}
+		if err != nil {
+			return err
+		}
 	}
 	o.platformHint = p.Platform
 	if d.AfterProbe != nil {
@@ -181,10 +216,6 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 	if o.verbose {
 		fmt.Fprintf(out, "target: %s %s (%s), tmux %s, home %s\n", p.OS, p.Arch, p.Platform,
 			strings.TrimPrefix(p.TmuxVer, "tmux "), p.Home)
-	}
-	localOverride := o.localPort
-	if ssh.Local() && localOverride == 0 {
-		localOverride = o.remotePort
 	}
 	portNote, err := cfg.ensure(localOverride)
 	if err != nil {
@@ -213,8 +244,14 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 			return err
 		}
 		if adopted != nil {
-			return adopt(ctx, o, ssh, ui, env, state, adv, p, cfg, adopted)
+			cfg.Adopted = rememberAdopted(adopted) // saved by adopt
+			return adopt(ctx, o, ssh, ui, env, state, adv, p, cfg, adopted, nil)
 		}
+	}
+	if cfg.Adopted != nil && !o.fresh {
+		// Evidence: discovery found nothing to adopt.
+		cfg.Adopted = nil
+		_ = cfg.save()
 	}
 	if o.adoptOnly {
 		return fmt.Errorf("no tmuxtogo is running on %s and --adopt-only was given", o.target)
@@ -561,6 +598,7 @@ func launch(ctx context.Context, o *Options, ssh, setup Transport, ui UI, env En
 		launchauth.LoginTTL, int(launchauth.SessionTTL.Hours()/24)),
 		"         ", adv.say(AdviceSignInAgain, loginTargetArg(o)), "\n"))
 	sup.host = env.ladder
+	sup.runsAfter = env.runsAfter
 	if k, err := launchauth.ParseKey(cfg.AuthKey); err == nil {
 		// The /_launcher/ endpoints need the page socket token on the desktop
 		// and on the phone (item 106 security): tmuxtogo serves it in config.js
@@ -743,13 +781,26 @@ func tieToConnection(cmd, logPath, run string) string {
 // session creation and launch entirely — the launcher's whole job becomes the
 // tunnel plus the browser, and teardown removes only our own tunnel. Getting
 // that backwards would destroy the very persistence the user set up.
-func adopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state stateFunc, adv advisor, p *probe, cfg *targetConfig, inst *instance) error {
+//
+// p is nil for the fast start (fastadopt.go), which verifies inst with
+// discovery alongside (v) and makes the build note there.
+func adopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state stateFunc, adv advisor, p *probe, cfg *targetConfig, inst *instance, v *adoptVerify) error {
 	out := ui.Out()
 	for _, line := range inst.report(ssh.Local(), adv) {
 		fmt.Fprintln(out, line)
 	}
-	for _, line := range compareRunningBuild(ctx, o, env, adv, p, inst, ssh.Where()) {
-		fmt.Fprintln(out, line)
+	// The build note is informational, and it can need the network: the
+	// release's checksums and its date come from GitHub when they are not
+	// cached yet (1.2 s on a phone's first connect after an install, between
+	// the "login:" line and "run:", 2026-12-22). It runs alongside the
+	// connection, never in front of it, and says how long it took.
+	if p != nil {
+		bctx, stopCheck := context.WithCancel(ctx)
+		noted := goBuildCheck(bctx, out, func(took func(string, time.Duration)) []string {
+			return compareRunningBuild(bctx, o, env, adv, p, inst, ssh.Where(), took)
+		})
+		defer noted()
+		defer stopCheck() // first: a fetch still running ends with the run
 	}
 
 	if inst.Port == 0 {
@@ -798,6 +849,8 @@ func adopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state
 		fmt.Fprintln(out, "not opening a browser: that instance wants a password we cannot recover, and the URL would just 401")
 	}
 	sup.host = env.ladder
+	sup.verify = v
+	sup.runsAfter = env.runsAfter
 	// No launch key here, so /_launcher/ (presence, services) has a token of
 	// its own per launch (adoptLaunchToken): the front-end's, or one minted here.
 	sup.launchToken, sup.openFragment = adoptLaunchToken(env.adoptToken)
@@ -805,6 +858,34 @@ func adopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state
 	sup.setTrafficLog(o.trafficLog)
 	state.emit(StateStarting, sup.url)
 	return sup.run(ctx)
+}
+
+// goBuildCheck runs check (compareRunningBuild) on its own goroutine and
+// prints its lines, then one timing line, when it is done: "build check: 1243ms
+// alongside the connection (checksums 1240ms)". The returned func waits for it
+// (it ends promptly once ctx does), so nothing is printed after the caller
+// returns.
+func goBuildCheck(ctx context.Context, out io.Writer, check func(took func(string, time.Duration)) []string) (wait func()) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		began := time.Now()
+		var steps []string
+		lines := check(func(step string, d time.Duration) {
+			steps = append(steps, fmt.Sprintf("%s %dms", step, d.Milliseconds()))
+		})
+		for _, line := range lines {
+			fmt.Fprintln(out, line)
+		}
+		line := fmt.Sprintf("build check: %dms alongside the connection", time.Since(began).Milliseconds())
+		if len(steps) > 0 {
+			line += " (" + strings.Join(steps, ", ") + ")"
+		}
+		if ctx.Err() == nil {
+			fmt.Fprintln(out, line)
+		}
+	}()
+	return func() { <-done }
 }
 
 // LaunchTokenFragmentKey names the URL-fragment parameter that carries an
@@ -840,11 +921,19 @@ func adoptLaunchToken(given string) (token, fragment string) {
 // The same binary (by sha, against the configured source) is a match outright;
 // that is the only test a local build directory allows. For a release, the
 // version stamps decide (sameBuild), which needs no network at all.
-func compareRunningBuild(ctx context.Context, o *Options, env Env, adv advisor, p *probe, inst *instance, where string) []string {
+//
+// took, when not nil, hears how long each step that may reach the network
+// took ("checksums", "release date").
+func compareRunningBuild(ctx context.Context, o *Options, env Env, adv advisor, p *probe, inst *instance, where string, took func(step string, d time.Duration)) []string {
+	if took == nil {
+		took = func(string, time.Duration) {}
+	}
 	src, _, srcErr := resolveSourceIn(o, env, adv)
 	digest := ""
 	if srcErr == nil {
+		began := time.Now()
 		digest, _ = src.Digest(ctx, p.Platform)
+		took("checksums", time.Since(began))
 	}
 	if digest != "" && inst.ExeSHA == digest {
 		return nil
@@ -877,7 +966,9 @@ func compareRunningBuild(ctx context.Context, o *Options, env Env, adv advisor, 
 	}
 	var released time.Time
 	if inst.Build.Built.IsZero() && isTag(inst.Build.Version) {
+		began := time.Now()
 		released = releaseDate(ctx, env, inst.Build.Version)
+		took("release date", time.Since(began))
 	}
 	return versionMismatchNote(wanted, runningLine(inst.Build, sameTag, released, inst.ExeMTime), inst, where, adv)
 }

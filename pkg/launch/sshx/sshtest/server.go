@@ -36,6 +36,7 @@ type Server struct {
 	mu      sync.Mutex
 	conns   map[*ssh.ServerConn]struct{}
 	execs   []string
+	auths   []string
 	closed  bool
 	refuse  bool
 	silent  bool
@@ -70,6 +71,15 @@ func Start(t testing.TB, authorized ssh.PublicKey) *Server {
 			return nil, os.ErrPermission
 		},
 	}
+	s.config.AuthLogCallback = func(_ ssh.ConnMetadata, method string, err error) {
+		a := method
+		if err != nil {
+			a += " refused"
+		}
+		s.mu.Lock()
+		s.auths = append(s.auths, a)
+		s.mu.Unlock()
+	}
 	s.config.AddHostKey(s.HostKey)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -93,6 +103,15 @@ func (s *Server) Execs() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string(nil), s.execs...)
+}
+
+// Auths lists every authentication request the server answered, in order:
+// "none refused", "publickey refused" (a key query, or a key it does not take),
+// "publickey" (accepted). One request is one round trip.
+func (s *Server) Auths() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.auths...)
 }
 
 // Drop closes every open connection, as a server going away would.

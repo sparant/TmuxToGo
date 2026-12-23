@@ -60,6 +60,17 @@ type fakeTarget struct {
 	// gone makes the installed-binary check answer "missing" (the target was reset) until
 	// the next binary push.
 	gone atomic.Bool
+	// refuseForward: a forward-only attempt's far end refuses every
+	// connection (the adopted tmuxtogo is gone; its port is closed).
+	refuseForward atomic.Bool
+	// healthHold, if set (before the first request), holds the launcher's
+	// health checks until it is closed.
+	healthHold chan struct{}
+	// probeHold, if set, holds each probe until it is closed; probes counts them.
+	probeHold chan struct{}
+	probes    int
+	// probeFails fails that many probes first.
+	probeFails int
 
 	mu        sync.Mutex
 	runs      []string
@@ -79,6 +90,13 @@ func newFakeTarget(t *testing.T, probe string) *fakeTarget {
 			default:
 			}
 		}
+		if h := f.healthHold; h != nil && r.Header.Get(probeHeader) == "health" {
+			select {
+			case <-h:
+			case <-r.Context().Done():
+				return
+			}
+		}
 		if f.down.Load() {
 			w.WriteHeader(http.StatusBadGateway)
 			return
@@ -90,10 +108,27 @@ func newFakeTarget(t *testing.T, probe string) *fakeTarget {
 }
 
 func (f *fakeTarget) Run(ctx context.Context, remote string) (string, string, error) {
+	if remote == probeScript {
+		f.mu.Lock()
+		hold := f.probeHold
+		f.mu.Unlock()
+		if hold != nil {
+			select {
+			case <-hold:
+			case <-ctx.Done():
+				return "", "", ctx.Err()
+			}
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.runs = append(f.runs, remote)
 	if remote == probeScript {
+		f.probes++
+		if f.probeFails > 0 {
+			f.probeFails--
+			return "", "connection reset", errors.New("exit status 255")
+		}
 		return f.probe, "", nil
 	}
 	if strings.HasPrefix(remote, "if [ -x ") {
@@ -135,7 +170,7 @@ func (f *fakeTarget) Start(ctx context.Context, spec AttemptSpec) (Attempt, erro
 	f.specs = append(f.specs, spec)
 	n := len(f.specs)
 	f.mu.Unlock()
-	a := &fakeAttempt{addr: f.tmuxtogo.Listener.Addr().String(), done: make(chan struct{})}
+	a := &fakeAttempt{addr: f.tmuxtogo.Listener.Addr().String(), done: make(chan struct{}), refuse: spec.Remote == "" && f.refuseForward.Load()}
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -173,9 +208,14 @@ type fakeAttempt struct {
 	done chan struct{}
 	once sync.Once
 	err  error
+	// refuse: the forward's far end refuses (an adopted server that is gone).
+	refuse bool
 }
 
 func (a *fakeAttempt) Dial(ctx context.Context) (net.Conn, error) {
+	if a.refuse {
+		return nil, errors.New("ssh: rejected: connect failed (connection refused)")
+	}
 	var d net.Dialer
 	return d.DialContext(ctx, "tcp", a.addr)
 }

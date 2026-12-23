@@ -262,7 +262,7 @@ func TestCompareRunningBuild(t *testing.T) {
 			"but a build whose version could not be read, file dated 2026-10-01 is running"},
 	}
 	for _, c := range cases {
-		got := strings.Join(compareRunningBuild(context.Background(), o, env, nil, p, &c.inst, "box"), "\n")
+		got := strings.Join(compareRunningBuild(context.Background(), o, env, nil, p, &c.inst, "box", nil), "\n")
 		switch {
 		case c.want == "" && got != "":
 			t.Errorf("%s: want no message, got:\n%s", c.name, got)
@@ -277,12 +277,12 @@ func TestCompareRunningBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	local := &Options{tmuxToGoSource: dir, platformHint: "linux-amd64"}
-	got := strings.Join(compareRunningBuild(context.Background(), local, env, nil, p, &instance{Build: buildID{Version: "v0.3.0"}}, "box"), "\n")
+	got := strings.Join(compareRunningBuild(context.Background(), local, env, nil, p, &instance{Build: buildID{Version: "v0.3.0"}}, "box", nil), "\n")
 	if !strings.Contains(got, "wanted the tmuxtogo at "+filepath.Join(dir, "tmuxtogo-linux-amd64")+" (sha ") {
 		t.Errorf("local source note:\n%s", got)
 	}
 	same, _ := sha256File(filepath.Join(dir, "tmuxtogo-linux-amd64"))
-	if got := compareRunningBuild(context.Background(), local, env, nil, p, &instance{ExeSHA: same}, "box"); got != nil {
+	if got := compareRunningBuild(context.Background(), local, env, nil, p, &instance{ExeSHA: same}, "box", nil); got != nil {
 		t.Errorf("the deployed local build itself should say nothing, got %q", got)
 	}
 }

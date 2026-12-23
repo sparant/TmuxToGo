@@ -139,6 +139,16 @@ type supervisor struct {
 	// start begins each attempt; nil means s.ssh.Start. Tests replace it.
 	start func(ctx context.Context, spec AttemptSpec) (Attempt, error)
 
+	// verify is the fast start's discovery verdict on the remembered server
+	// (fastadopt.go): rung 3 fails once it refutes it, and its rebuild then
+	// hands the session to full discovery. nil: no fast start.
+	verify *adoptVerify
+	// handover: rung 3 handed the session over (the ladder's stop is no
+	// news to the front-end, whose next states come from the new ladder).
+	handover atomic.Bool
+	// runsAfter numbers this ladder's runs after the one that handed over.
+	runsAfter uint64
+
 	// Set by run: its context, the ladder, and the fatal error a rung hands
 	// it (an attempt that can never work).
 	ctx    context.Context
@@ -284,14 +294,34 @@ func (s *supervisor) run(ctx context.Context) error {
 		})
 	}
 
-	rungs := []ladder.Rung{listenerRung{s}, sshRung{s}, remoteRung{s}}
+	remote := remoteRung{s: s}
+	rungs := []ladder.Rung{listenerRung{s}, sshRung{s}, remote}
 	var hostEvents <-chan ladder.Event
 	onState, onLog := s.onState, func(line string) { fmt.Fprintf(s.out, "\r%s\n", line) }
 	if h := s.host; h != nil {
 		rungs = append(rungs, h.Rungs...)
+		// An adopted tmuxtogo is up already, so its rung 3 rebuild overlaps the
+		// front-end's page rebuilds: the page sockets reach it through the same
+		// listener and tunnel, so their success proves rung 3 as its own answer
+		// does, whichever comes first (the ladder records which). Not for a
+		// tmuxtogo this launcher starts: the page would only fail until it is up.
+		if s.remoteCmd == nil {
+			for i, r := range h.Rungs {
+				if r.Spec().Name == "sockets" {
+					remote.provedBy = 4 + i
+					rungs[2] = remote
+				}
+			}
+		}
 		hostEvents = h.Events
 		if h.State != nil {
-			onState = func(st ladder.State) { s.onState(st); h.State(st) }
+			onState = func(st ladder.State) {
+				s.onState(st)
+				if st.Phase == ladder.PhaseStopped && s.handover.Load() {
+					return
+				}
+				h.State(st)
+			}
 		}
 		if h.Log != nil {
 			onLog = func(line string) { fmt.Fprintf(s.out, "\r%s\n", line); h.Log(line) }
@@ -309,7 +339,15 @@ func (s *supervisor) run(ctx context.Context) error {
 		hostEvents = p.events
 		onState = func(st ladder.State) { s.onState(st); p.state(st) }
 	}
-	s.runner = ladder.NewRunner(ladder.RunnerConfig{Rungs: rungs, OnState: onState, OnLog: onLog})
+	s.runner = ladder.NewRunner(ladder.RunnerConfig{Rungs: rungs, OnState: onState, OnLog: onLog, RunsAfter: ladder.RunID(s.runsAfter)})
+	if v := s.verify; v != nil {
+		// A refutation that comes later is a loss of rung 3: a run from rung 1.
+		v.watch(func() {
+			if e := v.verdict(); e != nil {
+				s.runner.Event(ladder.Event{Kind: ladder.EventDropped, Rung: 3, Detail: "discovery: " + e.why})
+			}
+		})
+	}
 	defer s.stopHealth()
 	s.runner.Event(ladder.Event{Kind: ladder.EventStart})
 	knockPending := false
@@ -323,6 +361,10 @@ func (s *supervisor) run(ctx context.Context) error {
 		case err := <-s.fatal:
 			s.runner.Stop()
 			s.retire(nil)
+			var re *rediscoverError
+			if errors.As(err, &re) {
+				re.runsAfter = uint64(s.runner.State().Run)
+			}
 			return err
 		case ev := <-hostEvents:
 			if s.absorbPageEvent(ev) {
@@ -439,6 +481,11 @@ func (s *supervisor) lastRunStart() time.Time {
 // runs the health check while the ladder is running, and words what a run
 // does for the console and the front-end's state.
 func (s *supervisor) onState(st ladder.State) {
+	if st.Phase == ladder.PhaseRunning && s.verify.refutation() != nil && !s.handover.Load() {
+		// The fast start's refutation came while its Dropped(3) was absorbed
+		// (rung 3 was being rebuilt and answered): it is still a loss of rung 3.
+		go s.runner.Event(ladder.Event{Kind: ladder.EventDropped, Rung: 3, Detail: "discovery: " + s.verify.refutation().why})
+	}
 	if st.Phase == ladder.PhaseRunning {
 		s.startHealth()
 	} else {
@@ -464,6 +511,14 @@ func (s *supervisor) onState(st ladder.State) {
 		s.emit(StateReconnecting, fmt.Sprintf("attempt %d, next in %ds", st.Failures, secs))
 	}
 	if st.Phase == ladder.PhaseRunning {
+		// Rung 3 proved by the page sockets (an overlapped rebuild) before its
+		// own answer: the attempt is up, and ready is said now, not when that
+		// answer comes.
+		if a := s.current(); a != nil && !a.up.Load() && a.alive() {
+			s.ready(a)
+			s.lastPhase = st.Phase
+			return
+		}
 		// A run that rebuilt only the page's rungs (4-6) never passes rung 3's
 		// ready; whatever it reported before (reconnecting, ended), the
 		// connection is up now.
