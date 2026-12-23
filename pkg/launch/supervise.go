@@ -467,6 +467,11 @@ func (s *supervisor) lastRunStart() time.Time {
 // runs the health check while the ladder is running, and words what a run
 // does for the console and the front-end's state.
 func (s *supervisor) onState(st ladder.State) {
+	if st.Phase == ladder.PhaseRunning && s.verify.refutation() != nil && !s.handover.Load() {
+		// The fast start's refutation came while its Dropped(3) was absorbed
+		// (rung 3 was being rebuilt and answered): it is still a loss of rung 3.
+		go s.runner.Event(ladder.Event{Kind: ladder.EventDropped, Rung: 3, Detail: "discovery: " + s.verify.refutation().why})
+	}
 	if st.Phase == ladder.PhaseRunning {
 		s.startHealth()
 	} else {
