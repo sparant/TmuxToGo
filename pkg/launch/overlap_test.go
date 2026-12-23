@@ -61,6 +61,8 @@ func TestAdoptedRemoteRungOverlapsThePageRebuild(t *testing.T) {
 	if !strings.Contains(lines.String(), "3 remote ok (proved by 5 sockets)") {
 		t.Errorf("the ladder records rung 3 proved by the sockets:\n%s", lines.String())
 	}
+	// Ready (the app's live phase) comes with running, not with the held answer.
+	r.waitFor(t, "ready", func() bool { return r.states.count(StateReady) == 1 && r.ui.shown() == 1 })
 	close(hold)
 	if err := r.stop(t); err != nil {
 		t.Fatalf("Run: %v", err)

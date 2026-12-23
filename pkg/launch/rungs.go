@@ -596,7 +596,9 @@ func (s *supervisor) noAnswer(a *attemptRec) {
 // ready marks a as up and says so: the first time ever with the browser or
 // the sign-in, afterwards as a reconnect.
 func (s *supervisor) ready(a *attemptRec) {
-	a.up.Store(true)
+	if !a.up.CompareAndSwap(false, true) {
+		return // said already (rung 3's answer and a proof by the sockets may race)
+	}
 	if s.opened.CompareAndSwap(false, true) {
 		fmt.Fprintf(s.out, "ready: %s\n", s.url)
 		s.emit(StateReady, s.url)

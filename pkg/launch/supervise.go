@@ -511,6 +511,14 @@ func (s *supervisor) onState(st ladder.State) {
 		s.emit(StateReconnecting, fmt.Sprintf("attempt %d, next in %ds", st.Failures, secs))
 	}
 	if st.Phase == ladder.PhaseRunning {
+		// Rung 3 proved by the page sockets (an overlapped rebuild) before its
+		// own answer: the attempt is up, and ready is said now, not when that
+		// answer comes.
+		if a := s.current(); a != nil && !a.up.Load() && a.alive() {
+			s.ready(a)
+			s.lastPhase = st.Phase
+			return
+		}
 		// A run that rebuilt only the page's rungs (4-6) never passes rung 3's
 		// ready; whatever it reported before (reconnecting, ended), the
 		// connection is up now.
