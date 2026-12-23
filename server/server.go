@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
-	"io/fs"
+	iofs "io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -61,6 +61,10 @@ type Server struct {
 	basicSession string
 	// cookiePath is the URL prefix the sign-in cookie is scoped to (setupHandlers).
 	cookiePath string
+
+	// static is the page's file tree (index, scripts, styles, fonts); nil is the
+	// embedded one (bindata/static). Tests give two builds their own trees.
+	static iofs.FS
 }
 
 // New creates a new instance of Server.
@@ -306,9 +310,13 @@ func (server *Server) Run(ctx context.Context, options ...RunOption) error {
 
 func (server *Server) setupHandlers(ctx context.Context, cancel context.CancelFunc, pathPrefix string, counter *counter) http.Handler {
 	server.cookiePath = pathPrefix
-	fs, err := fs.Sub(bindata.Fs, "static")
-	if err != nil {
-		log.Fatalf("failed to open static/ subdirectory of embedded filesystem: %v", err)
+	fs := server.static
+	if fs == nil {
+		sub, err := iofs.Sub(bindata.Fs, "static")
+		if err != nil {
+			log.Fatalf("failed to open static/ subdirectory of embedded filesystem: %v", err)
+		}
+		fs = sub
 	}
 	// The embedded assets change on every rebuild but embed.FS has zero modtimes,
 	// so http.FileServer sends no Last-Modified/ETag/Cache-Control — browsers then
@@ -336,6 +344,9 @@ func (server *Server) setupHandlers(ctx context.Context, cancel context.CancelFu
 	if server.assets != "" {
 		siteMux.Handle(pathPrefix+server.assets, http.StripPrefix(pathPrefix+server.assets, immutableAssets(http.FileServer(http.FS(fs)))))
 	}
+	// Another build's path (a page from before an upgrade, or a cached link) is not
+	// found: never this build's files under an old name, nor the index in their place.
+	siteMux.Handle(pathPrefix+assetsRoute, http.NotFoundHandler())
 	// The bundled terminal face (resources/fonts). Unlike the JS these may be
 	// cached: a stale copy of a font is harmless, and re-fetching it on every page
 	// load would hold up the first paint (the page waits for it — tmuxtogo.js).

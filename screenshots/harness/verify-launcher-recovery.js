@@ -21,6 +21,7 @@
 //   7. the launcher socket closing: owner `page`, the page's own attempts start at once
 //   8. a hello that never arrives (deadline) or a bad hello: owner stays `page`
 const { chromium } = require('playwright');
+const { CONFIG_ROUTE } = require('./launch-config-route.js');
 
 const URL = 'http://localhost:8090/';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -77,7 +78,7 @@ function installGate() {
   const open = async (token) => {
     const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 }, httpCredentials: { username: 'wt', password: 'wt' } });
     const page = await ctx.newPage();
-    await page.route('**/config.js', async (route) => {
+    await page.route(CONFIG_ROUTE, async (route) => {
       const res = await route.fetch();
       const body = (await res.text()).replace(/var tmuxtogo_launch_token = '[^']*';/, `var tmuxtogo_launch_token = '${token}';`);
       await route.fulfill({ response: res, body });

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
 	"io"
 	"log"
 	"net/http"
@@ -480,14 +481,48 @@ func (server *Server) indexVariables(r *http.Request) (map[string]interface{}, e
 	indexVars := map[string]interface{}{
 		"title":  titleBuf.String(),
 		"assets": assets,
+		// config.js and auth_token.js, inline (configScript). template.JS: the text is
+		// JS already, every value in it quoted by jsQuote.
+		"config": template.JS(server.authTokenScript() + "\n" + server.configScript()),
 	}
 	return indexVars, err
 }
 
 func (server *Server) handleAuthToken(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/javascript")
-	// @TODO hashing?
-	w.Write([]byte("var gotty_auth_token = '" + server.options.Credential + "';"))
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write([]byte(server.authTokenScript()))
+}
+
+// authTokenScript is auth_token.js: the socket's sign-in, behind the page's own auth.
+func (server *Server) authTokenScript() string {
+	return "var gotty_auth_token = " + jsQuote(server.options.Credential) + ";"
+}
+
+// jsQuote writes s as a single-quoted JS string that is also safe inside an HTML
+// <script> element (the index inlines config.js): quotes, backslashes, line ends and
+// < > & are escaped, so no value can end the string or the element. A plain value (a
+// base64url token, a commit hash, digits) comes out as it went in, between quotes.
+func jsQuote(s string) string {
+	var b strings.Builder
+	b.WriteByte('\'')
+	for _, c := range s {
+		switch c {
+		case '\\', '\'', '"':
+			b.WriteByte('\\')
+			b.WriteRune(c)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		case '<', '>', '&', '\u2028', '\u2029':
+			fmt.Fprintf(&b, `\u%04x`, c)
+		default:
+			b.WriteRune(c)
+		}
+	}
+	b.WriteByte('\'')
+	return b.String()
 }
 
 // Build identity, stamped at build time via -ldflags (Makefile BUILD_OPTIONS, fed
@@ -508,6 +543,15 @@ func (server *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/javascript")
 	// no-store so a rebuild's new build id is never served from cache.
 	w.Header().Set("Cache-Control", "no-store")
+	w.Write([]byte(server.configScript()))
+}
+
+// configScript is config.js. The index carries the same text inline, with
+// auth_token.js (indexVariables "config"): two blocking scripts the page waited on
+// before its code could run were two more round trips on every load, ~2 x 250 ms
+// through the phone's tunnel on cellular. The two files are still served for a
+// custom index (--index) that names them.
+func (server *Server) configScript() string {
 	// tmuxtogo_webgl seeds the renderer preference for a client that has never
 	// expressed one. It is a default, not an override: a stored preference in
 	// the shared tmux UI state wins. Before this the --enable-webgl flag was
@@ -518,22 +562,21 @@ func (server *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	lines := []string{
 		"var gotty_term = 'xterm';",
-		"var gotty_ws_query_args = '" + server.options.WSQueryArgs + "';",
-		"var tmuxtogo_build = '" + BuildCommit + "';",
-		"var tmuxtogo_built = '" + BuildTime + "';",
+		"var gotty_ws_query_args = " + jsQuote(server.options.WSQueryArgs) + ";",
+		"var tmuxtogo_build = " + jsQuote(BuildCommit) + ";",
+		"var tmuxtogo_built = " + jsQuote(BuildTime) + ";",
 		"var tmuxtogo_webgl = " + webgl + ";",
 		// tmuxtogo_instance names THIS tmuxtogo server among the several that can front
 		// one tmux server (tmuxtogo-launch runs one per port). The shared @ttg_state blob
 		// keys per-instance UI settings by it — today the preview bar's thickness.
-		"var tmuxtogo_instance = '" + instanceID(server.options.Port) + "';",
+		"var tmuxtogo_instance = " + jsQuote(instanceID(server.options.Port)) + ";",
 		// tmuxtogo_launch_token is the launcher socket's sign-in (tmuxtogo-launch's
 		// <prefix>__launch, README § Launcher socket), derived from the launch key;
 		// '' without --launcher-auth. config.js is behind the session cookie then,
 		// so only a signed-in page reads it. base64url: nothing to escape.
-		"var tmuxtogo_launch_token = '" + server.launchToken() + "';",
+		"var tmuxtogo_launch_token = " + jsQuote(server.launchToken()) + ";",
 	}
-
-	w.Write([]byte(strings.Join(lines, "\n")))
+	return strings.Join(lines, "\n")
 }
 
 // launchToken is the launch key's page socket token, or "" without one.

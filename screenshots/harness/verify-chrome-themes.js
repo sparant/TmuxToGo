@@ -12,6 +12,7 @@
 //
 // Run exactly like run.sh does, with DRIVER=verify-chrome-themes.js.
 const { chromium } = require('playwright');
+const { CONFIG_ROUTE } = require('./launch-config-route.js');
 const { execSync } = require('child_process');
 const fs = require('fs');
 
@@ -60,7 +61,7 @@ const STATES = {
 // (and the launch token is set). Two services on fixed ports; nothing listens on them.
 const SERVICES = [{ name: 'dashboard', port: 3000 }, { name: 'notebook', port: 8888 }];
 async function fakeLauncher(p) {
-  await p.route('**/config.js', async (route) => {
+  await p.route(CONFIG_ROUTE, async (route) => {
     const res = await route.fetch();
     const body = (await res.text()).replace(/var tmuxtogo_launch_token = '[^']*';/, "var tmuxtogo_launch_token = 'themes-tok';");
     await route.fulfill({ response: res, body });
