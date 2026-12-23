@@ -58,6 +58,10 @@ const proxy = net.createServer((c) => {
 // names, from the same calls).
 const INIT = (driven) => {
   window.__steps = [];
+  // The app's own launcher token for an adopted tmuxtogo (LauncherToken.swift): defined before the
+  // config, read-only, so the page asks no launcher for one (its handoff request is the desktop
+  // launcher's, answered on loopback; through this proxy it would be a round trip the phone never makes).
+  try { Object.defineProperty(window, 'tmuxtogo_launch_token', { get: () => 'm'.repeat(43), set: () => {}, enumerable: true, configurable: false }); } catch (e) { /* none */ }
   // DRIVEN=1: a fake app host whose ladder answers the page's hello as run 1 of a connect does
   // (rung 4 rebuilt it, so rungs 5 and 6 are rebuilt: hello(runId), then reconnect(runId)).
   if (driven) {
