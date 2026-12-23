@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"strings"
@@ -748,9 +749,17 @@ func adopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state
 	for _, line := range inst.report(ssh.Local(), adv) {
 		fmt.Fprintln(out, line)
 	}
-	for _, line := range compareRunningBuild(ctx, o, env, adv, p, inst, ssh.Where()) {
-		fmt.Fprintln(out, line)
-	}
+	// The build note is informational, and it can need the network: the
+	// release's checksums and its date come from GitHub when they are not
+	// cached yet (1.2 s on a phone's first connect after an install, between
+	// the "login:" line and "run:", 2026-12-22). It runs alongside the
+	// connection, never in front of it, and says how long it took.
+	bctx, stopCheck := context.WithCancel(ctx)
+	noted := goBuildCheck(bctx, out, func(took func(string, time.Duration)) []string {
+		return compareRunningBuild(bctx, o, env, adv, p, inst, ssh.Where(), took)
+	})
+	defer noted()
+	defer stopCheck() // first: a fetch still running ends with the run
 
 	if inst.Port == 0 {
 		return errors.New(withAdvice(fmt.Sprintf("could not read the running tmuxtogo's port from /proc/%d/cmdline", inst.PID),
@@ -807,6 +816,34 @@ func adopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state
 	return sup.run(ctx)
 }
 
+// goBuildCheck runs check (compareRunningBuild) on its own goroutine and
+// prints its lines, then one timing line, when it is done: "build check: 1243ms
+// alongside the connection (checksums 1240ms)". The returned func waits for it
+// (it ends promptly once ctx does), so nothing is printed after the caller
+// returns.
+func goBuildCheck(ctx context.Context, out io.Writer, check func(took func(string, time.Duration)) []string) (wait func()) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		began := time.Now()
+		var steps []string
+		lines := check(func(step string, d time.Duration) {
+			steps = append(steps, fmt.Sprintf("%s %dms", step, d.Milliseconds()))
+		})
+		for _, line := range lines {
+			fmt.Fprintln(out, line)
+		}
+		line := fmt.Sprintf("build check: %dms alongside the connection", time.Since(began).Milliseconds())
+		if len(steps) > 0 {
+			line += " (" + strings.Join(steps, ", ") + ")"
+		}
+		if ctx.Err() == nil {
+			fmt.Fprintln(out, line)
+		}
+	}()
+	return func() { <-done }
+}
+
 // LaunchTokenFragmentKey names the URL-fragment parameter that carries an
 // adopted launcher's token to the page it opens (read by
 // resources/js/launch-fragment.js). A fragment is never sent to a server,
@@ -840,11 +877,19 @@ func adoptLaunchToken(given string) (token, fragment string) {
 // The same binary (by sha, against the configured source) is a match outright;
 // that is the only test a local build directory allows. For a release, the
 // version stamps decide (sameBuild), which needs no network at all.
-func compareRunningBuild(ctx context.Context, o *Options, env Env, adv advisor, p *probe, inst *instance, where string) []string {
+//
+// took, when not nil, hears how long each step that may reach the network
+// took ("checksums", "release date").
+func compareRunningBuild(ctx context.Context, o *Options, env Env, adv advisor, p *probe, inst *instance, where string, took func(step string, d time.Duration)) []string {
+	if took == nil {
+		took = func(string, time.Duration) {}
+	}
 	src, _, srcErr := resolveSourceIn(o, env, adv)
 	digest := ""
 	if srcErr == nil {
+		began := time.Now()
 		digest, _ = src.Digest(ctx, p.Platform)
+		took("checksums", time.Since(began))
 	}
 	if digest != "" && inst.ExeSHA == digest {
 		return nil
@@ -877,7 +922,9 @@ func compareRunningBuild(ctx context.Context, o *Options, env Env, adv advisor, 
 	}
 	var released time.Time
 	if inst.Build.Built.IsZero() && isTag(inst.Build.Version) {
+		began := time.Now()
 		released = releaseDate(ctx, env, inst.Build.Version)
+		took("release date", time.Since(began))
 	}
 	return versionMismatchNote(wanted, runningLine(inst.Build, sameTag, released, inst.ExeMTime), inst, where, adv)
 }
