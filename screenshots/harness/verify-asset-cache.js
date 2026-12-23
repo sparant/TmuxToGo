@@ -10,7 +10,8 @@
 // What is checked, in Chromium and in WebKit (the phone's engine), from the server's own
 // request log (/tmp/tmuxtogo.log, run.sh): the first load fetches the build's files (the
 // check is not blind); a second load in the same browser fetches none of them, nothing from
-// the old uncached paths, and is answered without a single 401.
+// the old uncached paths, nor config.js / auth_token.js (inline in the index), and is answered
+// without a single 401; the terminal draws, signed in (the desktop browser's login still works).
 const { chromium, webkit } = require('playwright');
 const { readFileSync } = require('fs');
 
@@ -67,13 +68,38 @@ async function run(name, engine) {
   check(`${name}: a second load fetches none of the build's files again`, again.length === 0,
     again.length ? again.slice(0, 3).join(' | ') : 'none');
   check(`${name}: ...and nothing from the old uncached paths`, old.length === 0, old.slice(0, 3).join(' | ') || 'none');
+  // perf/page-fast: the config comes inline in the index, so nothing is fetched before the code runs.
+  const blocking = gets(second, / GET \/(config|auth_token)\.js/);
+  check(`${name}: ...and no config.js or auth_token.js (the index carries them)`, blocking.length === 0, blocking.slice(0, 2).join(' | ') || 'none');
+  check(`${name}: ...and the terminal drew, signed in`, await page.evaluate(() => !!window.splitManager?.units?.[0]?.layout && (window.gotty_auth_token || '') === 'wt:wt'));
   check(`${name}: ...and is never asked for the password again`, challenged.length === 0,
     challenged.length ? `${challenged.length} challenges: ${challenged.slice(0, 2).join(' | ')}` : 'none');
   check(`${name}: no page errors`, errors.length === 0, errors.slice(0, 2).join(' | '));
   await browser.close();
 }
 
+// A desktop browser signs in as before: without the password the index is a Basic challenge (the
+// browser's own prompt), and with it the page loads and draws (Chromium answers the challenge).
+async function desktopLogin() {
+  const browser = await chromium.launch();
+  const bare = await browser.newContext();
+  const p0 = await bare.newPage();
+  const res = await p0.goto(URL);
+  check('desktop: no password, the index is a Basic challenge (the browser asks)', res.status() === 401
+    && /Basic realm="TmuxToGo"/.test(res.headers()['www-authenticate'] || ''), `${res.status()} ${res.headers()['www-authenticate']}`);
+  await bare.close();
+  const ctx = await browser.newContext({ httpCredentials: { username: 'wt', password: 'wt' } });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await loadOnce(page);
+  check('desktop: answering the challenge signs in and the terminal draws', await page.evaluate(() => !!window.splitManager?.units?.[0]?.layout));
+  check('desktop: no page errors', errors.length === 0, errors.slice(0, 2).join(' | '));
+  await browser.close();
+}
+
 (async () => {
+  await desktopLogin();
   await run('chromium', chromium);
   await run('webkit', webkit);
   const failed = results.filter((r) => !r.ok);
