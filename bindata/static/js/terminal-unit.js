@@ -34,7 +34,7 @@ import { fontStack, loadFontFamily } from './font-family.js';
 import { ResizeSettle, saneSize } from './resize-settle.js';
 import { sizeHold } from './size-hold.js';
 import { renameSessionPayload, sessionCmdsPayload, newWindowPayload } from './tmux-payloads.js';
-import { planReconnectLanding, reconnectReturnPending } from './restore-view.js';
+import { planReconnectLanding, reconnectReturnPending, planAttachLanding } from './restore-view.js';
 import {
   normalizeMouseMode, resolvePress, needsForcedSelection, forceSelectionModifier,
   movedEnough, leaveCopyModeFirst, PressArbiter,
@@ -2516,17 +2516,28 @@ export class TerminalUnit {
       // or '' for the shared base). The server threads Session into the pty env
       // and its per-connection layout controller.
       const authToken = window.gotty_auth_token || '';
-      // A new split's start window goes with the first connect only: a reconnect
-      // makes a new grouped session for a view that has since moved on.
+      // Where to attach (restore-view.js planAttachLanding): a new split's start window
+      // (the first connect only: a reconnect's view has moved on since), else the landing
+      // this socket's first layout would plan — a reconnect's view in memory, a reload's
+      // restore target. The first layout verifies it as ever.
       const start = this._startWindow;
       this._startWindow = null;
+      const land = planAttachLanding({
+        shared: this.sharedSession,
+        start,
+        reconnecting: this.restorePending,
+        desiredSession: this.desiredSession,
+        desiredWindowId: this.desiredWindowId,
+        restore: this._restoreWindowId || this._restoreSession
+          ? { id: this._restoreWindowId || null, session: this._restoreSession || null } : null,
+      });
       this.ws.send(JSON.stringify({
         AuthToken: authToken, Arguments: '', Session: this.sessionName || '',
         // The view profile (view-profile.js): the server reads and writes this
         // connection's UI state in @ttg_state_<Profile>. Every unit sends it, so a split
         // region's layout carries the same profile's blob as the primary's.
         Profile: viewProfile.key, ProfileSeed: viewProfile.seed,
-        ...(start ? { Window: start.id, WindowSession: start.session || '' } : {}),
+        ...land,
       }));
 
       // Tell server to expect base64 encoded input
@@ -2537,13 +2548,12 @@ export class TerminalUnit {
       // Keys typed while the socket was down go now, each once (link-driven.js).
       this._flushOutbox();
 
-      // Send initial size and focus terminal — if this is the focused view. Every
-      // view reconnects after a drop; the others must not take the keyboard from it.
+      // The initial size and the keyboard wait for this socket's first layout (or its
+      // landing's release, or output with no layout): _sizeOnLanding. A size sent now would
+      // resize the window the attach parked on, which the view may be about to leave.
       this._resizeSettle?.reset();
-      setTimeout(() => {
-        this.sendResize();
-        this._takeKeyboard();
-      }, 100);
+      this._openSized = false;
+      this._keyOnShow = false;
       // (Window restore after a reconnect happens when the first layout arrives —
       // see _rememberOrRestore, gated by this.restorePending.)
       //
@@ -2754,6 +2764,7 @@ export class TerminalUnit {
         // until the landing ends (_landingChanged).
         paintStep(this, 'first output');
         this._landingChanged(this._land.output());
+        this._sizeOnLanding();
         this._ls.output();
         const landing = this._land.hidden;
         // The real screen arriving long after a picture was painted ends it (the layout
@@ -2769,6 +2780,7 @@ export class TerminalUnit {
         this._lastPongAt = Date.now();
         this._pongsSeen += 1;
         this._landingChanged(this._land.pong(this._pongsSeen));
+        this._sizeOnLanding();
         this._ls.pong(this._pongsSeen);
         this._pokeLanding();
         this._settlePings({ ok: true });
@@ -2826,6 +2838,7 @@ export class TerminalUnit {
         // owner's restore / split / view landing in dispatchLayoutUpdate): held until the
         // terminal shows where it is going (landing-hold.js).
         this._landingChanged(this._land.layout({ pending: this._landingPending() }));
+        this._sizeOnLanding();
         this._ls.layout({
           active: this.layout.activeWindowId,
           session: this.layout.sessionBase || this.layout.sessionName || '',
@@ -3142,6 +3155,10 @@ export class TerminalUnit {
     // Not before the host's first view (size-hold.js): the layout is still a guess. The view's
     // release sends it (ensureSize).
     if (sizeHold.held) return;
+    // Not before this socket's first layout has said the terminal is not moving, nor while its
+    // landing is held (landing-hold.js sizeMayGo): tmux would resize the parked window, which the
+    // person never sees. _sizeOnLanding sends it once it may.
+    if (!this._land.sizeMayGo) return;
     // Not while a hover preview borrows this terminal: its cols x rows are the previewed
     // capture's (hover-preview.js _fit), no size of this region. The release refits and ensures.
     if (this._previewHold) return;
@@ -3272,6 +3289,19 @@ export class TerminalUnit {
     // Access recency is recorded centrally by SplitManager (focus + layout
     // transition, with arrow-browse suppression) — the single write path shared
     // by the toolbar strip and the Exposé sort. Nothing to mark here.
+  }
+
+  // This socket's size goes once its landing has decided (landing-hold.js sizeMayGo): the first
+  // layout not moving, the landing's release, or output with no layout (a server without tmux).
+  // Once per socket, with the keyboard (the focused view only), as the socket's open used to.
+  _sizeOnLanding() {
+    if (this._openSized || !this._land.sizeMayGo || !this.isConnected()) return;
+    this._openSized = true;
+    this.ensureSize();
+    // A released screen is shown a frame later (_landingChanged): a hidden terminal cannot take
+    // the keyboard, so the show does.
+    if (this.terminalEl?.dataset?.landing) this._keyOnShow = true;
+    else this._takeKeyboard();
   }
 
   // Focus this view's terminal when it opens or reconnects, but only if it is the
@@ -3743,6 +3773,7 @@ export class TerminalUnit {
     const show = () => {
       if (this.destroyed || this._land.hidden) return;
       if (el) { el.style.visibility = ''; delete el.dataset.landing; }
+      if (this._keyOnShow) { this._keyOnShow = false; this._takeKeyboard(); }
       // The landing ended: tmux has the size of the terminal now shown (a layout that moved while
       // held reached tmux through the observer, or here).
       this.ensureSize();
