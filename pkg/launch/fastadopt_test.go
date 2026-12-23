@@ -165,6 +165,40 @@ func TestFastStartRecoversFromAStaleRecord(t *testing.T) {
 	}
 }
 
+// The remembered server is gone and nothing runs, its port closed: rung 2's
+// forward is refused, so rung 2's rebuild waits for discovery (which runs on
+// the connection that is up) rather than its deadline, and hands over; full
+// discovery then starts (and installs) the launcher's own tmuxtogo. The record
+// goes, on that evidence. (The app's go/mobile test does this over real SSH.)
+func TestFastStartFallsBackWhenTheServersPortIsClosed(t *testing.T) {
+	env := firstStart(t, newFakeTarget(t, probeRunning(4242, 8099, "v0.3.0")))
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "tmuxtogo-linux-amd64"), []byte("a tmuxtogo for linux-amd64"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f := newFakeTarget(t, probeNothingRunning)
+	f.refuseForward.Store(true)
+	r := startFakeRun(t, f, env, "--tmuxtogo-source", src)
+	r.waitFor(t, "the sign-in to the launcher's own tmuxtogo", func() bool { return r.ui.shown() == 1 })
+	if err := r.stop(t); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	out := r.ui.out.String()
+	lines := ladderLines(out)
+	if !strings.Contains(out, "full discovery: no tmuxtogo is running there any more") || hasLine(lines, "run 1 ", "2 ssh ok") {
+		t.Errorf("rung 2 never verified the refused forward; it handed over:\n%s", out)
+	}
+	if hasLine(lines, "timeout") || hasLine(lines, "back-off") {
+		t.Errorf("no deadline or back-off on the way: %q", lines)
+	}
+	if !hasLine(lines, "run 2 (start)", "→ running") || len(r.ui.signIns) != 1 {
+		t.Errorf("full discovery's ladder runs: %q", lines)
+	}
+	if a := savedConfig(t, r.env).Adopted; a != nil {
+		t.Errorf("the record goes: %+v", a)
+	}
+}
+
 // The remembered server is gone and nothing runs: rung 3's rebuild gets no
 // answer, waits for discovery rather than its deadline, and hands over; full
 // discovery then starts (and installs) the launcher's own tmuxtogo. The record

@@ -144,20 +144,24 @@ type adoptVerify struct {
 	decided  bool
 	refutedE *rediscoverError
 	done     chan struct{} // closed once decided
-	sshUp    chan struct{} // closed when the ladder's connection is first up
-	sshOnce  sync.Once
-	onRefute func() // the supervisor's: a Dropped(3) event
+	sshUp    chan struct{} // a pulse: the ladder's connection may be up (rung 2)
+	onRefute func()        // the supervisor's: a Dropped(3) event
 }
 
 func newAdoptVerify() *adoptVerify {
-	return &adoptVerify{done: make(chan struct{}), sshUp: make(chan struct{})}
+	return &adoptVerify{done: make(chan struct{}), sshUp: make(chan struct{}, 1)}
 }
 
-// connected says the ladder's SSH connection is up (rung 2): the probe may
-// run on it.
+// connected says the ladder's SSH connection may be up (rung 2 tried its
+// forward, whatever the answer: a refused forward is the remembered server
+// gone, over a connection that is up): the probe tries it.
 func (v *adoptVerify) connected() {
-	if v != nil {
-		v.sshOnce.Do(func() { close(v.sshUp) })
+	if v == nil {
+		return
+	}
+	select {
+	case v.sshUp <- struct{}{}:
+	default:
 	}
 }
 
@@ -241,13 +245,22 @@ func fastAdopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, s
 // the connection) and the choice Run would make from it.
 func verifyAdopted(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, adv advisor, cfg *targetConfig, rec *adoptedServer, v *adoptVerify, updates func() []string) {
 	out := ui.Out()
-	select {
-	case <-v.sshUp:
-	case <-ctx.Done():
-		return
+	var p *probe
+	var err error
+	var began time.Time
+	for {
+		select {
+		case <-v.sshUp:
+		case <-ctx.Done():
+			return
+		}
+		began = time.Now()
+		p, err = runProbe(ctx, ssh, o.arch, o.tmuxPath, adv)
+		if !errors.Is(err, ErrNoConnection) {
+			break
+		}
+		// The ladder's connection is not up yet: try again at the next pulse.
 	}
-	began := time.Now()
-	p, err := runProbe(ctx, ssh, o.arch, o.tmuxPath, adv)
 	took := time.Since(began).Milliseconds()
 	if ctx.Err() != nil {
 		return

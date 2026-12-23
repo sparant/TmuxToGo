@@ -60,6 +60,9 @@ type fakeTarget struct {
 	// gone makes the installed-binary check answer "missing" (the target was reset) until
 	// the next binary push.
 	gone atomic.Bool
+	// refuseForward: a forward-only attempt's far end refuses every
+	// connection (the adopted tmuxtogo is gone; its port is closed).
+	refuseForward atomic.Bool
 	// healthHold, if set (before the first request), holds the launcher's
 	// health checks until it is closed.
 	healthHold chan struct{}
@@ -167,7 +170,7 @@ func (f *fakeTarget) Start(ctx context.Context, spec AttemptSpec) (Attempt, erro
 	f.specs = append(f.specs, spec)
 	n := len(f.specs)
 	f.mu.Unlock()
-	a := &fakeAttempt{addr: f.tmuxtogo.Listener.Addr().String(), done: make(chan struct{})}
+	a := &fakeAttempt{addr: f.tmuxtogo.Listener.Addr().String(), done: make(chan struct{}), refuse: spec.Remote == "" && f.refuseForward.Load()}
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -205,9 +208,14 @@ type fakeAttempt struct {
 	done chan struct{}
 	once sync.Once
 	err  error
+	// refuse: the forward's far end refuses (an adopted server that is gone).
+	refuse bool
 }
 
 func (a *fakeAttempt) Dial(ctx context.Context) (net.Conn, error) {
+	if a.refuse {
+		return nil, errors.New("ssh: rejected: connect failed (connection refused)")
+	}
 	var d net.Dialer
 	return d.DialContext(ctx, "tcp", a.addr)
 }

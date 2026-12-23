@@ -233,6 +233,9 @@ func (s *supervisor) checkRemote(ctx context.Context) error {
 // still coming up and young enough to adopt; over SSH it is done once the
 // forward opens.
 func (s *supervisor) rebuildSSH(ctx context.Context, g Grant, run ladder.RunID) error {
+	if e := s.verify.refutation(); e != nil {
+		return s.handOver(ctx, e) // full discovery picks the forward's far end
+	}
 	for try := 0; ; try++ {
 		a, err := s.ended()
 		if err != nil {
@@ -248,9 +251,6 @@ func (s *supervisor) rebuildSSH(ctx context.Context, g Grant, run ladder.RunID) 
 			return nil
 		}
 		err = s.awaitForward(ctx, a)
-		if err == nil {
-			s.verify.connected() // the fast start's discovery runs on this connection
-		}
 		if !errors.Is(err, errRetryAttempt) || try >= maxAttemptRetries {
 			return err
 		}
@@ -515,6 +515,9 @@ func (s *supervisor) awaitForward(ctx context.Context, a *attemptRec) error {
 			return s.postMortem(a)
 		}
 		c, err := a.att.Dial(ctx)
+		// The fast start's discovery runs on this connection: a forward that
+		// opened, or was refused by the far end, has one up.
+		s.verify.connected()
 		if err == nil {
 			c.Close()
 			return nil
@@ -523,6 +526,11 @@ func (s *supervisor) awaitForward(ctx context.Context, a *attemptRec) error {
 		case <-ctx.Done():
 			return context.Cause(ctx)
 		case <-a.done:
+		case <-s.verify.refuted():
+			// The far end is the remembered server, and discovery refuted it.
+			if e := s.verify.refutation(); e != nil {
+				return s.handOver(ctx, e)
+			}
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
