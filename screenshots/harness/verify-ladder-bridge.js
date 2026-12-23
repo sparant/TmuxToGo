@@ -11,6 +11,7 @@
 //   • keys typed while it is down are kept; reconnect(runId) reopens it (reconnectResult ok), the
 //     keys arrive once (tmux shows exactly one result line), and a check is ok again;
 //   • the legacy `reconnect` command is refused while driven.
+// A connect's first rebuild keeps the socket the page is opening (connectRun, socket-rebuild.js).
 // And not driven (a hosted page without the flag) and with no host at all: a closed socket is
 // reopened by the page's own recovery (page-recovery.js, attempt 1 at once), and neither says driven.
 //
@@ -122,6 +123,51 @@ async function driven(browser) {
   await ctx.close();
 }
 
+// A connect as the app's ladder makes it (run 1: rung 4 loaded the page, so rungs 5 and 6 are
+// rebuilt): the host answers the page's hello with hello(runId) and reconnect(runId) at once. The
+// rebuild keeps the socket the page is already opening, verified by its open (or a ping), instead of
+// closing it while it connects and opening another (socket-rebuild.js; 2026-12-22 logs: the server
+// logged a failed websocket authentication on every connect). A later rebuild reopens as before.
+const LOG = '/tmp/tmuxtogo.log';
+const logLines = () => require('fs').readFileSync(LOG, 'utf8').split('\n');
+async function connectRun(browser) {
+  const ctx = await browser.newContext({ httpCredentials: { username: 'wt', password: 'wt' }, viewport: { width: 1000, height: 700 } });
+  await ctx.addInitScript(() => {
+    window.__hostMsgs = [];
+    window.webkit = { messageHandlers: { tmuxToGoHost: { postMessage: (m) => {
+      window.__hostMsgs.push(JSON.parse(JSON.stringify(m)));
+      if (m && m.type === 'hello' && !window.__ran) {
+        window.__ran = true;
+        window.__socketAtHello = window.splitManager?.units?.[0]?.ws?.readyState;
+        setTimeout(() => { window.tmuxToGoHost.hello('k1'); window.tmuxToGoHost.reconnect('k1', 10000); }, 0);
+      }
+    } } } };
+    window.__tmuxToGoHostInit = { v: 1, driven: true, profile: { toolbar: 'full' } };
+  });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  let sockets = 0;
+  page.on('websocket', (w) => { if (/\/ws(\?|$)/.test(w.url())) sockets++; });
+  const at0 = logLines().length;
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  const k1 = await answer(page, 'reconnectResult', 'k1', 15000);
+  const atHello = await page.evaluate(() => window.__socketAtHello);
+  check('connect: the first rebuild answers ok, keeping the socket the page opened', k1?.ok === true && k1.sockets[0]?.kept === true,
+    `${JSON.stringify(k1)}; socket at the hello: ${atHello}`);
+  check('connect: ...so the page opened one socket, not two', sockets === 1, `sockets=${sockets}`);
+  await page.evaluate(() => window.tmuxToGoHost.check('k1c', 3000));
+  const kc = await answer(page, 'checkResult', 'k1c', 5000);
+  check('connect: a check after it is ok (the kept socket is live)', kc?.ok === true, JSON.stringify(kc));
+  const unauth = logLines().slice(at0).filter((l) => /failed to authenticate websocket/.test(l));
+  check('connect: the server saw no socket closed before it signed in', unauth.length === 0, unauth.slice(0, 2).join(' | '));
+  await page.evaluate(() => window.tmuxToGoHost.reconnect('k2', 10000));
+  const k2 = await answer(page, 'reconnectResult', 'k2', 12000);
+  check('connect: a later rebuild reopens the socket, as before', k2?.ok === true && !k2.sockets[0]?.kept && sockets === 2, `${JSON.stringify(k2)} sockets=${sockets}`);
+  check('connect: no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
 async function notDriven(browser, label, arg) {
   const { ctx, page, errors } = await open(browser, arg);
   const hello = (await msgs(page)).find((m) => m.type === 'hello');
@@ -141,6 +187,7 @@ async function notDriven(browser, label, arg) {
 (async () => {
   const browser = await chromium.launch();
   await driven(browser);
+  await connectRun(browser);
   await notDriven(browser, 'hosted, not driven', { handler: true, driven: false });
   await notDriven(browser, 'no host (desktop)', { handler: false });
   await browser.close();

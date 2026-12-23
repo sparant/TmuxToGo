@@ -197,3 +197,19 @@ test('a driven page announces the ladder feature and driven: true', async () => 
     assert.ok(hello.features.includes('ladder'));
   } finally { setDriven(false); }
 });
+
+test('only the document\'s first reconnect may keep a unit\'s first socket (socket-rebuild.js)', async () => {
+  const r = rec();
+  const u = unit();
+  const asked = [];
+  u.reopenNow = (o) => { asked.push(o); return Promise.resolve({ ok: true }); };
+  const b = createLadderBridge({ post: r.post, units: () => [u] });
+  b.reconnect('x1', 1000);
+  b.reconnect('x2', 1000);
+  b.reconnect('x3', 1000);
+  await tick();
+  assert.deepEqual(asked, [{ firstRebuild: true }, { firstRebuild: false }, { firstRebuild: false }]);
+  const other = createLadderBridge({ post: r.post, units: () => [u] });
+  other.reconnect('y1', 1000);
+  assert.deepEqual(asked.at(-1), { firstRebuild: true }, 'a new document starts again');
+});
