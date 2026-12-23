@@ -217,6 +217,8 @@ func (server *Server) processWSConn(ctx context.Context, conn *websocket.Conn, h
 	// unchanged. sessionName is "" when tmux mode is off.
 	sessionName := ""
 	groupSession := "" // the session a new split region is grouped with (InitMessage)
+	landSession := ""  // the session the primary attaches on instead of the base (InitMessage)
+	landWindow := ""   // the window a split asked to attach on (InitMessage.Window)
 	if server.tmuxSession != "" {
 		sessionName = sanitizeSessionName(init.Session)
 		if sessionName == "" {
@@ -235,11 +237,25 @@ func (server *Server) processWSConn(ctx context.Context, conn *websocket.Conn, h
 			// …and, for a new split, the window it starts on (attach-web.sh).
 			if w := sanitizeStartWindow(init.Window); w != "" {
 				headers["TmuxToGo-Window"] = []string{w}
-				if g := sanitizeGroupSession(init.WindowSession); g != "" {
+				if w != "new" {
+					landWindow = w
+				}
+				// A group session that has gone is the attach script's to replace
+				// with the base; the controller and the pty's size follow suit.
+				if g := sanitizeGroupSession(init.WindowSession); g != "" && tmux.SessionExists(server.tmuxSocket, g) {
 					headers["TmuxToGo-Window-Session"] = []string{g}
 					groupSession = g
 				}
 			}
+		} else if l := sanitizeGroupSession(init.LandSession); l != "" && l != server.tmuxSession && tmux.SessionExists(server.tmuxSocket, l) {
+			// The primary's landing session (InitMessage.LandSession): attached
+			// directly, so the base's window, which it would only pass through, is
+			// never shown at another size.
+			if headers == nil {
+				headers = map[string][]string{}
+			}
+			headers["TmuxToGo-Land-Session"] = []string{l}
+			landSession = l
 		}
 	}
 
@@ -252,7 +268,7 @@ func (server *Server) processWSConn(ctx context.Context, conn *websocket.Conn, h
 		if sessionName != server.tmuxSession {
 			start = sanitizeStartWindow(init.Window)
 		}
-		if c, r, ok := tmux.AttachSize(server.tmuxSocket, tmux.AttachTargets(sessionName, server.tmuxSession, start, groupSession)); ok {
+		if c, r, ok := tmux.AttachSize(server.tmuxSocket, tmux.AttachTargets(sessionName, server.tmuxSession, start, groupSession, landSession)); ok {
 			size = TermSize{Cols: c, Rows: r}
 		}
 	}
@@ -341,6 +357,11 @@ func (server *Server) processWSConn(ctx context.Context, conn *websocket.Conn, h
 				pid = p.Pid()
 			}
 			ctrl.SetClient(ttyName, pid)
+			// A connection asked to land somewhere: its first layout says where its
+			// client really is, so the page can tell a direct landing from a miss.
+			if landSession != "" || landWindow != "" {
+				ctrl.AwaitClient()
+			}
 			ctrl.SetStateProfile(sanitizeProfileKey(init.Profile), sanitizeProfileKey(init.ProfileSeed))
 			// The defaults go in before the initial layout is read (StartWith),
 			// so it already has the status line's effect on pane heights and
@@ -384,7 +405,15 @@ func (server *Server) processWSConn(ctx context.Context, conn *websocket.Conn, h
 			defer cancelConn()
 			tty.SetAfterInit(func() {
 				clock.Mark("send")
-				log.Printf("connect: first layout after %s", clock)
+				askSession := landSession
+				if landWindow != "" {
+					askSession = groupSession
+				}
+				if note := tmux.LandNote(askSession, landWindow, ctrl.GetLayout()); note != "" {
+					log.Printf("connect: first layout after %s; %s", clock, note)
+				} else {
+					log.Printf("connect: first layout after %s", clock)
+				}
 				go server.handleTmuxEvents(connCtx, tty, ctrl)
 			})
 		}

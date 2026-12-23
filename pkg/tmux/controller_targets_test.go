@@ -147,7 +147,7 @@ func TestSwitchOurClientTargetsExactly(t *testing.T) {
 	f := twoSessionServer()
 	c := newControllerWithRunner("dev", false, "", f.run)
 	c.SetClient("/dev/pts/1", 4242)
-	if err := c.switchOurClient("dev-2"); err != nil {
+	if err := c.switchOurClient("switch-client", "dev-2"); err != nil {
 		t.Fatalf("switchOurClient: %v", err)
 	}
 	wantArgv(t, lastCall(t, f, "switch-client"),

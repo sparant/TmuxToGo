@@ -8,16 +8,18 @@ import (
 // Where a connection's client will look, in the order attach-web.sh decides it.
 func TestAttachTargets(t *testing.T) {
 	for _, c := range []struct {
-		session, base, start, group string
-		want                        []string
+		session, base, start, group, land string
+		want                              []string
 	}{
-		{"services", "services", "", "", []string{"=services:"}},
-		{"web-a", "services", "", "", []string{"=web-a:", "=services:"}},
-		{"web-a", "services", "@7", "editors", []string{"@7", "=web-a:", "=editors:", "=services:"}},
-		{"web-a", "services", "new", "services", []string{"=web-a:", "=services:"}},
+		{"services", "services", "", "", "", []string{"=services:"}},
+		{"web-a", "services", "", "", "", []string{"=web-a:", "=services:"}},
+		{"web-a", "services", "@7", "editors", "", []string{"@7", "=web-a:", "=editors:", "=services:"}},
+		{"web-a", "services", "new", "services", "", []string{"=web-a:", "=services:"}},
+		// The primary landing on another session: that session's window first.
+		{"services", "services", "", "", "editors", []string{"=editors:", "=services:"}},
 	} {
-		if got := AttachTargets(c.session, c.base, c.start, c.group); !reflect.DeepEqual(got, c.want) {
-			t.Errorf("AttachTargets(%q, %q, %q, %q) = %q, want %q", c.session, c.base, c.start, c.group, got, c.want)
+		if got := AttachTargets(c.session, c.base, c.start, c.group, c.land); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("AttachTargets(%q, %q, %q, %q, %q) = %q, want %q", c.session, c.base, c.start, c.group, c.land, got, c.want)
 		}
 	}
 }
