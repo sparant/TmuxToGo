@@ -38,7 +38,9 @@ test('a new split keeps its start window; it outranks anything remembered', () =
 
 test('a reload asks for its restore target (the shared primary: the session only)', () => {
   assert.deepEqual(planAttachLanding({ shared: false, restore: { id: '@5', session: 'ops' } }), { Window: '@5', WindowSession: 'ops' });
-  assert.deepEqual(planAttachLanding({ shared: true, restore: { id: '@5', session: 'ops' } }), { LandSession: 'ops' });
+  // The primary's reload: the session, on the condition that its window is still placed there
+  // (resolveRestoreView's rule; the server checks it and selects nothing).
+  assert.deepEqual(planAttachLanding({ shared: true, restore: { id: '@5', session: 'ops' } }), { LandSession: 'ops', LandWindow: '@5' });
   // Blobs from before the session was saved: the primary asks nothing.
   assert.deepEqual(planAttachLanding({ shared: true, restore: { id: '@5', session: null } }), {});
 });

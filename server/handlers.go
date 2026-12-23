@@ -247,7 +247,8 @@ func (server *Server) processWSConn(ctx context.Context, conn *websocket.Conn, h
 					groupSession = g
 				}
 			}
-		} else if l := sanitizeGroupSession(init.LandSession); l != "" && l != server.tmuxSession && tmux.SessionExists(server.tmuxSocket, l) {
+		} else if l := sanitizeGroupSession(init.LandSession); l != "" && l != server.tmuxSession && tmux.SessionExists(server.tmuxSocket, l) &&
+			(init.LandWindow == "" || (windowIDPattern.MatchString(init.LandWindow) && tmux.WindowIn(server.tmuxSocket, l, init.LandWindow))) {
 			// The primary's landing session (InitMessage.LandSession): attached
 			// directly, so the base's window, which it would only pass through, is
 			// never shown at another size.

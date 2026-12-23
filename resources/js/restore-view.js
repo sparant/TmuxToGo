@@ -265,7 +265,7 @@ export function bootIsVisit({ hosted = false } = {}) {
 //   desiredSession  string|null   the view before the drop
 //   desiredWindowId string|null
 //   restore         {id, session} | null   a reload's restore target (_restoreWindowId/_restoreSession)
-// -> the init message's landing fields: {} | { LandSession } | { Window, WindowSession }
+// -> the init message's landing fields: {} | { LandSession[, LandWindow] } | { Window, WindowSession }
 export function planAttachLanding({
   shared = false,
   start = null,
@@ -284,7 +284,13 @@ export function planAttachLanding({
   if (reconnecting && (desiredSession || desiredWindowId)) view = { id: desiredWindowId, session: desiredSession };
   else if (restore && (restore.id || restore.session)) view = { id: restore.id || null, session: restore.session || null };
   if (!view) return {};
-  if (shared) return view.session ? { LandSession: view.session } : {};
+  // The shared primary: the session only. A reload's restore holds only while its window is
+  // still placed in that session (resolveRestoreView), so it goes along as the server's
+  // condition (LandWindow), never as a window to select.
+  if (shared) {
+    if (!view.session) return {};
+    return !reconnecting && isWindow(view.id) ? { LandSession: view.session, LandWindow: view.id } : { LandSession: view.session };
+  }
   if (!isWindow(view.id)) return {};
   return { Window: view.id, WindowSession: view.session || '' };
 }

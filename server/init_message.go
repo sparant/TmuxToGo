@@ -31,6 +31,11 @@ type InitMessage struct {
 	// attaches the base as before; the page's first layout then says "moving" and
 	// the ordinary landing hops.
 	LandSession string `json:"LandSession,omitempty"`
+	// LandWindow, with LandSession, is a CONDITION, not a window to select: a
+	// reload restores the primary's saved view only while that window is still
+	// placed in that session (restore-view.js resolveRestoreView), so the server
+	// attaches LandSession only then. Never selected.
+	LandWindow string `json:"LandWindow,omitempty"`
 	// Profile is the page's view-profile key ("iphone-default"): the connection
 	// reads and writes its UI state in the tmux option @ttg_state_<Profile>.
 	// ProfileSeed is the key a not-yet-used Profile copies from. Both are checked

@@ -138,7 +138,7 @@ func newLandLabOf(t *testing.T, lines, aLines, width int) *landLab {
 	// (ApplyStatusDefault): turned off by the connection instead, it would resize
 	// every shown window by a row.
 	mainArgs := []string{"-f", "/dev/null", "start-server", ";",
-		"set-option", "-g", "history-limit", strconv.Itoa(max(lines, aLines)*(1+width/80)+1000), ";",
+		"set-option", "-g", "history-limit", strconv.Itoa(max(lines, aLines)*(1+width/80) + 1000), ";",
 		"set-option", "-g", "window-size", "latest", ";",
 		"set-option", "-g", "status", "off", ";",
 		"new-session", "-d", "-s", "main", "-x", "80", "-y", "24"}
@@ -352,6 +352,8 @@ func TestReconnectAttachesStraightOnItsLanding(t *testing.T) {
 	}{
 		{"split view lands on its window", `{"AuthToken":"u:p","Session":"web-v-lab","Window":"%B","WindowSession":"wide"}`, true, "wide"},
 		{"primary hops straight to its session", `{"AuthToken":"u:p","LandSession":"wide"}`, true, "wide"},
+		{"primary reload: its saved window still in the session", `{"AuthToken":"u:p","LandSession":"wide","LandWindow":"%B"}`, true, "wide"},
+		{"primary reload: its saved window gone from the session", `{"AuthToken":"u:p","LandSession":"wide","LandWindow":"@9999"}`, false, "main"},
 		{"control: a split asking for nothing", `{"AuthToken":"u:p","Session":"web-v-lab"}`, false, "main"},
 		{"control: the primary asking for nothing", `{"AuthToken":"u:p"}`, false, "main"},
 		{"a window that has gone", `{"AuthToken":"u:p","Session":"web-v-lab","Window":"@9999","WindowSession":"main"}`, false, "main"},

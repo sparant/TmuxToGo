@@ -141,3 +141,13 @@ func SessionExists(socket, name string) bool {
 	_, err := runTmuxOn(socket, "has-session", "-t", exactSession(name))
 	return err == nil
 }
+
+// WindowIn reports whether window (an @id) is placed in session (exact name).
+// display-message exits 0 for a window that is not there, so the id is compared.
+func WindowIn(socket, session, window string) bool {
+	if session == "" || window == "" {
+		return false
+	}
+	out, err := runTmuxOn(socket, "display-message", "-p", "-t", exactSession(session)+":"+window, "#{window_id}")
+	return err == nil && strings.TrimSpace(out) == window
+}
