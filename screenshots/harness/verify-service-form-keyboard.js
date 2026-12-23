@@ -27,6 +27,7 @@
 //
 // Run exactly like run.sh does, with DRIVER=verify-service-form-keyboard.js.
 const { chromium } = require('playwright');
+const { CONFIG_ROUTE } = require('./launch-config-route.js');
 const { execFileSync } = require('child_process');
 
 const URL = 'http://localhost:8090/';
@@ -108,7 +109,7 @@ const inView = (m, k, kbTop) => !!m[k] && m[k].top >= m.headBottom - 1 && m[k].b
         await route.fulfill({ response: res, body: (await res.text()).replace('export function hostKeyboardSpace(profile) {', 'export function hostKeyboardSpace(profile) { return 0;') });
       });
     }
-    await ctx.route('**/config.js', async (route) => {
+    await ctx.route(CONFIG_ROUTE, async (route) => {
       const res = await route.fetch();
       await route.fulfill({ response: res, body: (await res.text()).replace(/var tmuxtogo_launch_token = '[^']*';/, `var tmuxtogo_launch_token = '${TOKEN}';`) });
     });

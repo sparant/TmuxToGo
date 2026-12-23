@@ -25,6 +25,7 @@
 //   8. the launcher going away hides it all again (a pinned service's tile too, its stored
 //      entry kept); its return brings the tile back
 const { chromium } = require('playwright');
+const { CONFIG_ROUTE } = require('./launch-config-route.js');
 const http = require('http');
 const { execFileSync } = require('child_process');
 
@@ -76,7 +77,7 @@ const ping = (port) => new Promise((resolve) => {
   const ctx = await browser.newContext({ viewport: { width: 1300, height: 820 }, httpCredentials: { username: 'wt', password: 'wt' } });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => console.log('pageerror:', e.message));
-  await page.route('**/config.js', async (route) => {
+  await page.route(CONFIG_ROUTE, async (route) => {
     const res = await route.fetch();
     const body = (await res.text()).replace(/var tmuxtogo_launch_token = '[^']*';/, `var tmuxtogo_launch_token = '${TOKEN}';`);
     await route.fulfill({ response: res, body });
@@ -727,7 +728,7 @@ const ping = (port) => new Promise((resolve) => {
     const p2 = await ctx.newPage();
     p2.on('pageerror', (e) => console.log('pageerror:', e.message));
     const seen = [];
-    await p2.route('**/config.js', async (route) => {
+    await p2.route(CONFIG_ROUTE, async (route) => {
       const res = await route.fetch();
       const body = (await res.text()).replace(/var tmuxtogo_launch_token = '[^']*';/, "var tmuxtogo_launch_token = '';");
       await route.fulfill({ response: res, body });
@@ -835,7 +836,7 @@ const ping = (port) => new Promise((resolve) => {
     const p4 = await ctx.newPage();
     p4.on('pageerror', (e) => console.log('pageerror:', e.message));
     await p4.addInitScript(() => { window.__opened = []; window.open = (u, t, f) => { window.__opened.push({ u, t, f }); return null; }; });
-    await p4.route('**/config.js', async (route) => {
+    await p4.route(CONFIG_ROUTE, async (route) => {
       const res = await route.fetch();
       await route.fulfill({ response: res, body: (await res.text()).replace(/var tmuxtogo_launch_token = '[^']*';/, `var tmuxtogo_launch_token = '${TOKEN}';`) });
     });

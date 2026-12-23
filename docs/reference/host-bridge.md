@@ -330,7 +330,11 @@ posts its answer tagged with the same run id (a newer run of the same kind super
 which never answers): `helloResult { tmuxtogo, bridge, docId, driven, sockets }`, `checkResult
 { ok, sockets: [{ unit, primary, ok, rttMs | reason }] }` (each open socket pings and must be
 answered within the deadline; one not open fails at once as `closed` or `connecting`) and
-`reconnectResult { ok, sockets }` (every socket reopened now; ok when all are open). Keys typed
+`reconnectResult { ok, sockets }` (every socket reopened now; ok when all are open). The
+document's first `reconnect` keeps a region's first socket instead of closing it while it connects
+(the rung-4 load that made the document opened it a moment before): once, and only verified, by
+its open or, when already open, by one answered ping (else it is reopened then); such a socket says
+`kept: true` (`socket-rebuild.js`). Every later `reconnect` reopens. Keys typed
 while a socket is down are kept (256 at most) and sent once it opens, each once and never
 replayed. Without `driven` (a hosted page that is not driven, and the desktop page) nothing
 changes: the page keeps its own reconnect.

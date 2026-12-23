@@ -8,7 +8,9 @@
 //                       open fails at once with its reason ('closed', 'connecting', 'none').
 //   reconnect(runId, ms) → { type: 'reconnectResult', runId, ok, sockets: [...] }
 //                       every socket is reopened now (no timers of the page's own) and the result
-//                       says when each is open; a socket that closes while opening fails it.
+//                       says when each is open; a socket that closes while opening fails it. The
+//                       document's first reconnect keeps a unit's first socket instead, verified
+//                       (it opens, or answers a ping), once (socket-rebuild.js).
 //   socketClosed      → { type: 'socketClosed', unit, primary[, mute] } for each socket that closed while driven
 //                       (or launcher-owned: the same bridge, posting over the launcher socket instead).
 //
@@ -24,6 +26,7 @@ export function createLadderBridge({
 } = {}) {
   const id = docId || `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   const current = { check: null, reconnect: null };
+  let rebuilds = 0;
   const label = (u, i) => ({ unit: i, primary: !!u.primary });
   const ms = (v, d) => (Number.isFinite(v) && v > 0 ? v : d);
 
@@ -58,8 +61,10 @@ export function createLadderBridge({
       return true;
     },
     reconnect(runId, deadlineMs) {
+      // The document's first rebuild may keep each unit's first socket, verified (socket-rebuild.js).
+      const firstRebuild = rebuilds++ === 0;
       run('reconnect', runId, ms(deadlineMs, DEFAULT_RECONNECT_MS), (u) => (typeof u.reopenNow === 'function'
-        ? u.reopenNow()
+        ? u.reopenNow({ firstRebuild })
         : Promise.resolve({ ok: false, reason: 'none' })), (ok) => { if (ok && afterReconnect) afterReconnect(); });
       return true;
     },

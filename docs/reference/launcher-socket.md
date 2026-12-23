@@ -70,10 +70,11 @@ The token is `launchauth.Key.PageSocketToken()`: HMAC-SHA256 under the key deriv
 
 - The token is fixed for each target key, so it lives exactly as long as the sign-in key and its
   session.
-- TmuxToGo serves the token in `config.js` as `tmuxtogo_launch_token`, under `--launcher-auth`; the
-  value is `''` otherwise.
-- `config.js` sits behind the session cookie, which is `SameSite=Strict`. A cross-site `<script>`
-  include therefore gets the 401 instead of the token, so only a signed-in page can read it.
+- TmuxToGo serves the token in the page's config as `tmuxtogo_launch_token`, under `--launcher-auth`;
+  the value is `''` otherwise. The config is inline in the index (no fetch before the page's code
+  runs) and also served as `config.js` for a custom index.
+- Both sit behind the session cookie, which is `SameSite=Strict`. A cross-site `<script>` include
+  or frame therefore gets the 401 instead of the token, so only a signed-in page can read it.
 - The launcher holds the same key, so it checks the token itself.
 - It isn't a cookie or a login token, because each of those is signed under a different purpose.
 

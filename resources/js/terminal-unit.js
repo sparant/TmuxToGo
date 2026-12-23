@@ -70,6 +70,7 @@ import { cursorCell, cursorTarget, inTarget, stillCursorTap, tapGoesTo } from '.
 import { acceptsInput } from './stoplight.js';
 import { LandingHold, landingPending } from './landing-hold.js';
 import { LandingState } from './landing-state.js';
+import { rebuildPlan } from './socket-rebuild.js';
 
 // Which Option key is down (option-alt.js): one tracker for the page, fed by window
 // listeners in the capture phase (so a key pressed while the sidebar or a field had focus
@@ -2495,6 +2496,8 @@ export class TerminalUnit {
     }
     const ws = new WebSocket(wsUrl, ['webtty']);
     this.ws = ws;
+    // The unit's first socket, which the document's first rebuild may keep (reopenNow).
+    if (!this._firstWs) this._firstWs = ws;
     this._connectingSince = Date.now();
     if (this.primary) { firstPaint()?.setPhase('connecting'); firstPaint()?.fail(''); }
     // Opening (or re-opening) is a state of its own on the indicator — orange, moving
@@ -2640,8 +2643,18 @@ export class TerminalUnit {
   // Driven mode (the host's reconnect(runId)): open a fresh socket now whatever this one is
   // doing, with no timer of the page's own. Resolves { ok: true } when it opens and
   // { ok: false, reason } when it closes first.
-  reopenNow() {
+  // The document's first rebuild keeps this unit's first socket once, verified (socket-rebuild.js):
+  // a connecting one resolves when it opens or closes, an open one when a ping answers (else it is
+  // reopened now). `kept` says so in the result.
+  reopenNow({ firstRebuild = false } = {}) {
     if (this.destroyed) return Promise.resolve({ ok: false, reason: 'destroyed' });
+    const ws = this.ws;
+    const plan = rebuildPlan({ firstRebuild, firstSocket: !!ws && ws === this._firstWs, kept: this._firstKept, state: ws?.readyState });
+    if (plan !== 'reopen') this._firstKept = true;
+    if (plan === 'wait-open') return new Promise((resolve) => { (this._openWaiters ||= []).push((r) => resolve(r.ok ? { ...r, kept: true } : r)); });
+    if (plan === 'ping') {
+      return this.pingOnce().then((r) => (r.ok && this.ws === ws ? { ok: true, kept: true } : this.reopenNow()));
+    }
     return new Promise((resolve) => {
       (this._openWaiters ||= []).push(resolve);
       this._reopen();

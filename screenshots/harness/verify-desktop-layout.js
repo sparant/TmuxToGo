@@ -38,6 +38,7 @@
 // REGION=0 skips the tablet region pose. Run like run.sh does, with
 // DRIVER=verify-desktop-layout.js. Required on every page change (REQUIRED-DRIVERS).
 const { chromium } = require('playwright');
+const { CONFIG_ROUTE } = require('./launch-config-route.js');
 const { execFileSync } = require('child_process');
 const { install } = require('./layout-invariants.js');
 const { SURFACES } = require('./desktop-layout-surfaces.js');
@@ -126,7 +127,7 @@ async function newPage(browser, vp, profile = null) {
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  await page.route('**/config.js', async (route) => {
+  await page.route(CONFIG_ROUTE, async (route) => {
     const res = await route.fetch();
     const body = (await res.text()).replace(/var tmuxtogo_launch_token = '[^']*';/, `var tmuxtogo_launch_token = '${TOKEN}';`);
     await route.fulfill({ response: res, body });

@@ -800,8 +800,9 @@
 
   <!-- The build's cached path (server/assets.go), for code that imports a page module by name. -->
   <script>window.TTG_ASSETS = {{ .assets }};</script>
-  <script src="./auth_token.js"></script>
-  <script src="./config.js"></script>
+  <!-- config.js and auth_token.js, inline (server/handlers.go configScript): two blocking
+       fetches fewer before the page's code runs. Both files are still served for a custom index. -->
+  <script>{{ .config }}</script>
   <script type="module" src="{{ .assets }}js/tmuxtogo.js"></script>
 </body>
 </html>
