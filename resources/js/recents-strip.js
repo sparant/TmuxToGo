@@ -432,16 +432,64 @@ export function offStripRecents(list, previewed, max = MAX_RECENTS) {
   return arr.filter((e, i) => e && !shown.has(i) && !hidden.has(e.id));
 }
 
+// ---- the order: stable or last used (toolbar.recentOrder) ------------------------
+//
+// Two ways to order the strip, one setting (the view profile's toolbar.recentOrder):
+//
+//   stable  the order is the user's, arranged by drag. A visit never moves a tab; a new
+//           one takes the slot after the last tab; a full strip demotes its least
+//           recently used tab (admitRecent below).
+//   recent  last used first. The WHOLE list (tabs and the off-strip queue) is kept in
+//           recency order, so a visit puts its entry first and everything else moves
+//           down one: the least recent tab falls off the end of the tabs onto the head
+//           of the queue, which is the demotion rule of the stable order, for free.
+//           Drag does not reorder (the next visit would undo it); a tab can still be
+//           dragged onto a view.
+//
+// Unset, the order follows the input: a strip that pans (a touch screen, the native
+// app: stripPans) is last used, because a finger does not arrange tabs by drag; a
+// fitted strip (mouse) is stable. Junk in the blob is "unset".
+export const ORDER_STABLE = 'stable';
+export const ORDER_RECENT = 'recent';
+
+export function recentsOrder(section, pans = false) {
+  const v = section && typeof section === 'object' ? section.recentOrder : undefined;
+  if (v === ORDER_STABLE || v === ORDER_RECENT) return v;
+  return pans ? ORDER_RECENT : ORDER_STABLE;
+}
+
+// The list in recency order, most recent first. Stable: entries of equal recency (never
+// visited here, or two placements of one linked window) keep their order.
+function byRecency(list, recency) {
+  return list.map((e, i) => [e, recency(e), i])
+    .sort((a, b) => (b[1] - a[1]) || (a[2] - b[2]))
+    .map((x) => x[0]);
+}
+
+// The list to keep when the order changes. Nothing is added or dropped: stable -> last
+// used sorts it by recency; last used -> stable keeps the current order as the new
+// arrangement (returned by reference).
+export function switchRecentsOrder(list, from, to, recency = () => 0) {
+  const arr = Array.isArray(list) ? list : [];
+  if (from === to || to !== ORDER_RECENT) return arr;
+  return byRecency(arr, recency);
+}
+
 // Give `entry` a tab, and return the list it should be stored as.
 //
 // Called on every access to a window that isn't already a tab — whether it has never
 // been in the strip or was pushed off it — because "the window I just moved to has no
 // tab" is the same wrong answer in both cases.
 //
-// Three outcomes:
+// In the last-used order (`order: ORDER_RECENT`) there is one outcome: the entry goes
+// first and the rest follow by recency (the list unchanged, by reference, when it is
+// already first). A previewed window's entry is placed the same way: it draws nothing
+// while the preview holds it, and its tab comes back at its place by recency.
+//
+// In the stable order, three outcomes:
 //
 //   • it is ALREADY a tab (or is suppressed and already in the list) — the list is
-//     returned unchanged, by reference. Re-accessing a window must never move its
+//     returned unchanged, by reference. In this order re-accessing a window must never move its
 //     tab: the order is the user's, arranged by drag, and re-sorting it on every
 //     visit is what makes a strip you can't aim at.
 //   • there is ROOM — it takes the slot just past the last tab.
@@ -455,11 +503,15 @@ export function offStripRecents(list, previewed, max = MAX_RECENTS) {
 //
 // `recency` maps an entry to its access sequence (higher = more recent); the caller
 // owns that store (captureCache.accessed), this module only ranks with it.
-export function admitRecent(list, entry, { previewed, max = MAX_RECENTS, recency = () => 0 } = {}) {
+export function admitRecent(list, entry, { previewed, max = MAX_RECENTS, recency = () => 0, order = ORDER_STABLE } = {}) {
   if (!entry || !entry.id) return Array.isArray(list) ? list : [];
   const hidden = suppressedSet(previewed);
   const arr = Array.isArray(list) ? list : [];
   const key = keyOf(entry);
+  if (order === ORDER_RECENT) {
+    if (arr[0] && keyOf(arr[0]) === key) return arr;
+    return [entry, ...byRecency(arr.filter((e) => e && keyOf(e) !== key), recency)];
+  }
   // A suppressed window's entry is placed the moment it exists and then left alone:
   // it draws nothing either way, and moving it would rearrange the strip the user
   // gets back when the preview closes.
@@ -508,9 +560,10 @@ export function trimRecentsHistory(list, max = RECENTS_HISTORY_MAX) {
 // Entries with no tab (suppressed, or off-strip) hold their durable slots while the
 // visible ones shuffle around them: their position is the position their tab will
 // reappear in, and a drag the user made among the tabs they can see must not silently
-// re-file the ones they can't. Returns a new list, or null when the drag is a no-op.
-export function reorderVisibleRecents(list, { previewed, entry, toIndex, max = MAX_RECENTS } = {}) {
-  if (!Number.isFinite(toIndex)) return null;
+// re-file the ones they can't. Returns a new list, or null when the drag is a no-op —
+// always in the last-used order, where the next visit would undo any arrangement.
+export function reorderVisibleRecents(list, { previewed, entry, toIndex, max = MAX_RECENTS, order = ORDER_STABLE } = {}) {
+  if (order === ORDER_RECENT || !Number.isFinite(toIndex)) return null;
   const hidden = suppressedSet(previewed);
   const arr = Array.isArray(list) ? list : [];
   const slots = visibleIndices(arr, hidden, max);

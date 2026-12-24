@@ -55,6 +55,7 @@ import { WorkAlerts, AlertsPersistence, hiddenAlerts, alertOf } from './work-ale
 import {
   clampRecentsMax, recentsPrefs, RECENTS_MIN, RECENTS_MAX, RecentsPersistence,
   visibleRecents, offStripRecents, admitRecent, stripPans, stripCap, trimRecentsHistory, reorderVisibleRecents,
+  recentsOrder, switchRecentsOrder, ORDER_RECENT,
   RECENT_DRAG_TYPE, parseRecentDrag, carriesRecentDrag, mergePageLocal,
 } from './recents-strip.js';
 import { planRegionMove } from './region-move.js';
@@ -289,6 +290,9 @@ export class SplitManager {
     const rp = recentsPrefs(stateStore.section('toolbar'), this.stripPans);
     this.recentsMax = rp.kept;
     this.recentsPerPage = rp.perPage;
+    // Stable (drag) or last used first (recents-strip.js recentsOrder); unset, last used
+    // where the strip pans.
+    this.recentsOrder = recentsOrder(stateStore.section('toolbar'), this.stripPans);
     // Must exist before addUnit() below: that path reaches _refreshToolbar (and so
     // _persistRecents) while the strip is still empty and unrestored. Bounded by the
     // history ceiling, not the tab cap: the queue is stored too, or a reload would
@@ -3921,7 +3925,21 @@ export class SplitManager {
       previewed: this._standingDown(),
       max: this.recentsCap(),
       recency: (e) => this.captureCache.accessed.get(e.id) ?? 0,
+      order: this.recentsOrder,
     };
+  }
+
+  // Change the strip's order (the settings' "Recent tabs order", or another browser of
+  // this view profile writing toolbar.recentOrder). No entry is added or dropped: to
+  // last used re-sorts the list by recency, to stable keeps the current order as the
+  // arrangement (recents-strip.js switchRecentsOrder).
+  setRecentsOrder(section) {
+    const next = recentsOrder(section, this.stripPans);
+    if (next === this.recentsOrder) return;
+    const from = this.recentsOrder;
+    this.recentsOrder = next;
+    this.recentItems = switchRecentsOrder(this.recentItems, from, next, this._recentsCapOpts().recency);
+    this._refreshToolbar();
   }
 
   // Change how many tabs the strip DRAWS (the "Recent ▾" menu, or another browser
@@ -4064,6 +4082,7 @@ export class SplitManager {
       // and this is what turns that into an actual resize. setRecentsMax is a no-op
       // when the value hasn't moved, which is every other write to the blob.
       this.setRecentsMax(stateStore.section('toolbar').recentMax, stateStore.section('toolbar').recentPerPage);
+      this.setRecentsOrder(stateStore.section('toolbar'));
       if (!fromRemote) return;
       const next = this._recents.adopt();
       if (!next) return;                // echo of our own write, or another section
@@ -5613,6 +5632,8 @@ export class SplitManager {
     this.toolbar.feedSession = fp ? fp.session : '';
     this.toolbar.recent = tabs.map(tabView);
     this.toolbar.stripPans = this.stripPans;
+    // Whether a drag along the strip rearranges it (the stable order only).
+    this.toolbar.stripReorders = this.recentsOrder !== ORDER_RECENT;
     // How many tabs are standing down for the preview. The toolbar needs the count
     // for two reasons: the "Recent ▾" menu only renders when the strip has something
     // in it (previewing every recent window would otherwise take the cap control off
@@ -6647,8 +6668,9 @@ export class SplitManager {
     this.pickItem(typeof entry === 'object' ? entry : { id, session: '' });
   }
 
-  // Move a recents tab to a new slot (drag-and-drop reorder). The strip's order is
-  // otherwise deliberately STABLE — re-accessing a window never moves its tab — so
+  // Move a recents tab to a new slot (drag-and-drop reorder). Only in the stable order
+  // (toolbar.recentOrder): last used first re-sorts on every visit, so there a drag
+  // along the strip is refused. In the stable order re-accessing a window never moves its tab, so
   // dragging is the only way to arrange it, and the arrangement survives everything
   // short of the user closing the tab.
   //
@@ -6659,7 +6681,7 @@ export class SplitManager {
   // dropping a tab in a new place must not promote or demote anything.
   reorderRecent(entry, toIndex) {
     const next = reorderVisibleRecents(this.recentItems, {
-      previewed: this._standingDown(), entry, toIndex, max: this.recentsMax,
+      previewed: this._standingDown(), entry, toIndex, max: this.recentsMax, order: this.recentsOrder,
     });
     if (!next) return;
     this.recentItems = next;

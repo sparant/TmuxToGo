@@ -460,6 +460,9 @@ class TmuxToGoToolbar extends LitElement {
     // The strip PANS rather than fits (recents-strip.js stripPans: a touch-only screen,
     // or the native app). Reflected as [pans], which the strip's scrolling CSS keys on.
     stripPans: { type: Boolean, reflect: true, attribute: 'pans' },
+    // A drag along the strip rearranges it: the stable order only (toolbar.recentOrder).
+    // In the last-used order a tab still drags onto a view, but the strip takes no drop.
+    stripReorders: { type: Boolean },
     // The split button's ▾ menu (left | right, or top / bottom).
     splitMenuOpen: { type: Boolean },
     // The clear-the-strip question asked from a host's tools list, shown as a form of
@@ -1997,6 +2000,7 @@ class TmuxToGoToolbar extends LitElement {
     this.recentHeld = 0;
     this.recentQueued = 0;
     this.recentTotal = 0;
+    this.stripReorders = true;
     this.recentNext = null;
     // "Are you sure?" for the one destructive control up here — the same popup the
     // sidebar asks kill questions with, anchored at whatever was clicked.
@@ -3780,19 +3784,21 @@ class TmuxToGoToolbar extends LitElement {
   // pretending it is out of reach.
   _tabTip(w, { touch = false } = {}) {
     if (touch) return this._tapTip(w);
+    // In the last-used order a drag along the strip does not rearrange it (stripReorders).
+    const drag = this.stripReorders ? 'drag to reorder' : 'drag onto a view to show it there';
     if (kindOf(w) !== KIND.WINDOW) {
       const noun = kindTraits(kindOf(w)).noun;
       return `${itemTitle(w)}\n\n`
         + (w.elsewhere
-          ? `A ${noun}, on screen in another view — click to go there · drag to reorder`
-          : `A ${noun} — hover to preview it in the focused view · click to show it there · drag to reorder`);
+          ? `A ${noun}, on screen in another view — click to go there · ${drag}`
+          : `A ${noun} — hover to preview it in the focused view · click to show it there · ${drag}`);
     }
     const full = windowTitle(w.session, w.index, w.name);
     // One-line name, blank line, what it does — the toolbar's tooltip layout. The
     // alert line (it starts with its own newline) gets a blank line of its own too.
     return (w.elsewhere
-      ? `${full}\n\nOn screen in another view — click to bring it into the focused view (the two views trade windows) · drag to reorder`
-      : `${full}\n\nHover to preview it in the focused view · click to switch there · drag to reorder`)
+      ? `${full}\n\nOn screen in another view — click to bring it into the focused view (the two views trade windows) · ${drag}`
+      : `${full}\n\nHover to preview it in the focused view · click to switch there · ${drag}`)
       + (w.alert ? '\n' + alertTip(w.alert) : '');
   }
 
@@ -4079,11 +4085,12 @@ class TmuxToGoToolbar extends LitElement {
     const isWindow = kindOf(w) === KIND.WINDOW;
     const full = isWindow ? windowTitle(w.session, w.index, w.name) : itemTitle(w);
     const noun = isWindow ? 'window' : kindTraits(kindOf(w)).noun;
+    const drag = this.stripReorders ? 'drag the dots to move it' : 'drag the dots onto a view to show it there';
     const what = w.active
-      ? `The ${noun} you are on.\n\nTap anywhere else to dismiss · × takes it out of Recent · drag the dots to move it`
+      ? `The ${noun} you are on.\n\nTap anywhere else to dismiss · × takes it out of Recent · ${drag}`
       : w.elsewhere
-        ? `On screen in another view — tap to bring it into the focused view (the two views trade windows), tap anywhere else to dismiss · × takes it out of Recent · drag the dots to move it`
-        : `Preview — tap to switch, tap anywhere else to dismiss · × takes it out of Recent · drag the dots to move it`;
+        ? `On screen in another view — tap to bring it into the focused view (the two views trade windows), tap anywhere else to dismiss · × takes it out of Recent · ${drag}`
+        : `Preview — tap to switch, tap anywhere else to dismiss · × takes it out of Recent · ${drag}`;
     return `${full}\n\n${what}` + (isWindow && w.alert ? '\n' + alertTip(w.alert) : '');
   }
 
@@ -4129,7 +4136,8 @@ class TmuxToGoToolbar extends LitElement {
   // Over the strip: the insertion gap is the first tab whose horizontal midpoint is
   // right of the pointer; past them all means "move to the end".
   _onStripDragOver(e) {
-    if (!this.dragKey) return;
+    // Not a drop target unless the strip is arranged by drag (the last-used order is not).
+    if (!this.dragKey || !this.stripReorders) return;
     e.preventDefault();
     try { e.dataTransfer.dropEffect = 'move'; } catch (_) {}
     // Held at either end of the panned strip: one page per entry (tile-grid-view.js).
@@ -4148,6 +4156,7 @@ class TmuxToGoToolbar extends LitElement {
     e.preventDefault();
     // Prefer live drag state; fall back to the dataTransfer payload so a stray
     // re-render that cleared dragKey can never eat the drop.
+    if (!this.stripReorders) { this._onTabDragEnd(); return; }
     const key = this.dragKey || this._dtKey(e);
     const gap = this.dropIndex >= 0 ? this.dropIndex : this._dropIndexAt(e.clientX);
     this._onTabDragEnd();
@@ -4495,7 +4504,7 @@ class TmuxToGoToolbar extends LitElement {
           >${!spare && this._tapKey === key ? html`<span
             class="ttg-grip"
             role="button"
-            aria-label="Drag to move this tab, or onto a view to show it there"
+            aria-label=${this.stripReorders ? 'Drag to move this tab, or onto a view to show it there' : 'Drag onto a view to show it there'}
           ></span>` : ''}${isWindow ? html`<span
             class="work stoplight ${workClass(w.working)}"
             role="img"

@@ -93,7 +93,9 @@ async function newPage(browser, opts, profile) {
 const look = (page, id = '') => page.evaluate((id) => {
   const m = window.splitManager, tb = m.toolbar, rr = tb.shadowRoot;
   const i = tb.recent.findIndex((w) => w.id === id);
-  const btn = i >= 0 ? rr.querySelectorAll('.rtab:not(.spare) .tab')[i] : null;
+  // By the tab's key, not its index: the panned strip's cells keep their DOM order while a
+  // reorder (the last-used order, toolbar.recentOrder) moves them.
+  const btn = i >= 0 ? tb._tabEl(tb._key(tb.recent[i]))?.querySelector('.tab') || null : null;
   const tip = rr.querySelector('.ttg-tip.show');
   const held = m.hover.activeUnit;
   return {
@@ -111,12 +113,16 @@ const look = (page, id = '') => page.evaluate((id) => {
   };
 }, id);
 
-// Bring tab `id` on screen in the strip, and return its centre.
+// Bring tab `id` on screen in the strip, and return its centre. The centre is kept out of
+// the strip's end zones (tile-grid.js EDGE_ZONE_MAX_PX, 40 px): a hold there turns the page
+// (item 222), so a tab drawn against the strip's end (as the last-used order, the touch
+// default, can leave one) is held at its part outside the zone.
 const tabAt = (page, id) => page.evaluate((id) => {
   const tb = window.splitManager.toolbar, rr = tb.shadowRoot;
   const tabs = rr.querySelector('.tabs');
+  const ZONE = 44;
   const i = tb.recent.findIndex((w) => w.id === id);
-  const el = rr.querySelectorAll('.rtab:not(.spare) .tab')[i];
+  const el = i >= 0 ? tb._tabEl(tb._key(tb.recent[i]))?.querySelector('.tab') : null;
   if (!el) return null;
   const box = tabs.getBoundingClientRect();
   let r = el.getBoundingClientRect();
@@ -124,7 +130,13 @@ const tabAt = (page, id) => page.evaluate((id) => {
     tabs.scrollLeft += (r.left - box.left) - (box.width - r.width) / 2;
     r = el.getBoundingClientRect();
   }
-  return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+  // The point: the tab's centre, moved out of the end zones of the grid's edge box when the
+  // tab reaches into one. It still lands on the tab's cell (its dot or badge when the button
+  // itself lies in the zone: the grid takes a press anywhere in the cell).
+  const er = tb._grid?._edgeRect?.() || box;
+  const cell = (tb._tabEl(tb._key(tb.recent[i])) || el).getBoundingClientRect();
+  const x = Math.max(cell.left + 4, Math.min(cell.right - 4, Math.max(er.left + ZONE, Math.min(er.right - ZONE, r.left + r.width / 2))));
+  return { x: Math.round(x), y: Math.round(r.top + r.height / 2) };
 }, id);
 
 const holdMs = 650;

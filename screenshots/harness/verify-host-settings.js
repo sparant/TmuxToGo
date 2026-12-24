@@ -1012,9 +1012,9 @@ async function toolbarDeskPart(browser, errors) {
     await until(async () => !(await lastSettings(page))?.entries?.some((e) => e.id === 'tools.pinnedBar'), 3000);
   }
   const snap = await lastSettings(page);
-  check(`${label}: the toolbar group: tabs per page and tabs kept (ranges), two label toggles, the build chip, the save directory`,
+  check(`${label}: the toolbar group: tabs per page and tabs kept (ranges), the order (a choice), two label toggles, the build chip, the save directory`,
     JSON.stringify(snap?.entries?.filter((e) => e.group === 'toolbar').map((e) => [e.id, e.kind, e.scope])) === JSON.stringify([
-      ['toolbar.recentPerPage', 'range', 'shared'], ['toolbar.recentMax', 'range', 'shared'], ['toolbar.recentShowSession', 'toggle', 'shared'], ['toolbar.recentTrimName', 'toggle', 'shared'],
+      ['toolbar.recentPerPage', 'range', 'shared'], ['toolbar.recentMax', 'range', 'shared'], ['toolbar.recentOrder', 'choice', 'shared'], ['toolbar.recentShowSession', 'toggle', 'shared'], ['toolbar.recentTrimName', 'toggle', 'shared'],
       ['toolbar.showBuild', 'toggle', 'shared'], ['toolbar.saveDir', 'text', 'shared']]), JSON.stringify(snap?.entries?.filter((e) => e.group === 'toolbar')));
   const tools = snap?.entries?.filter((e) => e.group === 'tools') || [];
   check(`${label}: the tools group: ten actions in the tray's order, each labelled; split has its options`,
@@ -1038,6 +1038,42 @@ async function toolbarDeskPart(browser, errors) {
   await cmd(page, 'setSetting', { id: 'toolbar.recentMax', value: 6 });
   await cmd(page, 'setSetting', { id: 'toolbar.recentPerPage', value: 3 });
   await sleep(500);
+
+  // The order (2026-12-23): in the app the strip pans, so unset is last used first; stable
+  // keeps a visited tab in place and takes drops; back to last used re-sorts by recency.
+  const recentIds = () => page.evaluate(() => window.splitManager.recentItems.map((e) => e.id));
+  const reorders = () => page.evaluate(() => window.splitManager.toolbar.stripReorders);
+  const goTo = (id) => page.evaluate(async (id) => {
+    const m = window.splitManager;
+    const p = (m._placements || []).find((x) => x.id === id);
+    if (!p) return;
+    m.goToWindow(p.id, p.session);
+    for (let k = 0; k < 30 && m.focusedUnit?.layout?.activeWindowId !== id; k++) await new Promise((r) => setTimeout(r, 200));
+  }, id);
+  const order0 = entryIn(snap, 'toolbar.recentOrder')?.value;
+  const r0 = await recentIds();
+  await goTo(r0[2]);
+  await sleep(400);
+  const r1 = await recentIds();
+  check(`${label}: recentOrder defaults to last used in the app; a visit puts its tab first and the strip takes no drop`,
+    order0 === 'recent' && r0.length >= 3 && r1[0] === r0[2] && r1.length === r0.length && (await reorders()) === false,
+    JSON.stringify({ order0, r0, r1 }));
+  const okStable = await cmd(page, 'setSetting', { id: 'toolbar.recentOrder', value: 'stable' });
+  const pushedStable = await pushedValue(page, 'toolbar.recentOrder', 'stable');
+  await sleep(300);
+  const r2 = await recentIds();
+  await goTo(r2[2]);
+  await sleep(400);
+  const r3 = await recentIds();
+  check(`${label}: setSetting('toolbar.recentOrder', 'stable') answers true, is pushed, keeps the order, and a visit moves nothing`,
+    okStable === true && !!pushedStable && JSON.stringify(r2) === JSON.stringify(r1) && JSON.stringify(r3) === JSON.stringify(r2) && (await reorders()) === true,
+    JSON.stringify({ r1, r2, r3 }));
+  await cmd(page, 'setSetting', { id: 'toolbar.recentOrder', value: 'recent' });
+  await pushedValue(page, 'toolbar.recentOrder', 'recent');
+  await sleep(300);
+  const r4 = await recentIds();
+  check(`${label}: back to last used re-sorts by recency (the window just visited first), nothing lost`,
+    r4[0] === r2[2] && r4.length === r3.length && [...r4].sort().join() === [...r3].sort().join(), JSON.stringify({ r3, r4 }));
 
   // The label toggles change the tabs' text.
   await cmd(page, 'setSetting', { id: 'toolbar.recentShowSession', value: false });
