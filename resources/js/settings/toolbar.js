@@ -1,11 +1,11 @@
 // The toolbar's settings (components/toolbar.js): how many recent tabs the strip
-// keeps and how their labels read (the "Recent ▾" menu), the build chip (until now
+// keeps, their order, and how their labels read (the "Recent ▾" menu), the build chip (until now
 // only the ⌃⌥B chord) and the save directory the save form asks for when tmuxtogo has
 // none of its own. All in the shared store's `toolbar` section, every browser on this
 // tmux server. The toolbar changes them only through settings.set; it re-reads them
 // in its store subscription (and the SplitManager, which holds the strip, re-sizes it
 // in its own).
-import { RECENTS_MIN, RECENTS_MAX, PER_PAGE_MIN, PER_PAGE_MAX, recentsPrefs } from '../recents-strip.js';
+import { RECENTS_MIN, RECENTS_MAX, PER_PAGE_MIN, PER_PAGE_MAX, recentsPrefs, recentsOrder, ORDER_STABLE, ORDER_RECENT } from '../recents-strip.js';
 import { labelPrefs } from '../window-label.js';
 
 const section = (deps) => deps?.stateStore?.section?.('toolbar') || {};
@@ -22,6 +22,8 @@ const pans = (deps) => deps?.manager?.stripPans === true;
 // blob; per page is 0 on a fitted strip. See recents-strip.js recentsPrefs.
 export const readRecentMax = (deps) => recentsPrefs(section(deps), pans(deps)).kept;
 export const readRecentPerPage = (deps) => recentsPrefs(section(deps), true).perPage;
+// Stable (arranged by drag) or last used first; unset, last used where the strip pans.
+export const readRecentOrder = (deps) => recentsOrder(section(deps), pans(deps));
 export const readShowSession = (deps) => labelPrefs(section(deps)).showSession;
 export const readTrimName = (deps) => labelPrefs(section(deps)).trimName;
 export const readShowBuild = (deps) => section(deps).showBuild === true;
@@ -69,6 +71,16 @@ export const toolbarGroup = Object.freeze({
       unit: 'tabs',
       read: readRecentMax,
       write: (deps, v) => patch(deps, { recentMax: v }, readRecentMax(deps) === v),
+    },
+    {
+      id: 'toolbar.recentOrder',
+      label: 'Recent tabs order',
+      help: 'Keep the order you arrange by dragging, or put the window you were last in first.',
+      kind: 'choice',
+      scope: 'shared',
+      options: [{ value: ORDER_STABLE, label: 'Stable (drag to arrange)' }, { value: ORDER_RECENT, label: 'Last used first' }],
+      read: readRecentOrder,
+      write: (deps, v) => patch(deps, { recentOrder: v }, readRecentOrder(deps) === v),
     },
     {
       id: 'toolbar.recentShowSession',

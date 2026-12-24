@@ -28,25 +28,25 @@ const make = ({ store = {}, common = {}, manager = {} } = {}) => {
   return { stateStore, commonStore, s: createSettings({ groups: [toolbarGroup], deps: { stateStore, commonStore, manager } }) };
 };
 
-test('the five entries: ids, kinds, scope, limits', () => {
+test('the six entries: ids, kinds, scope, limits', () => {
   const { s } = make();
   const e = s.snapshot().entries;
   assert.deepEqual(e.map((x) => [x.id, x.kind, x.scope]), [
-    ['toolbar.recentMax', 'range', 'shared'], ['toolbar.recentShowSession', 'toggle', 'shared'],
+    ['toolbar.recentMax', 'range', 'shared'], ['toolbar.recentOrder', 'choice', 'shared'], ['toolbar.recentShowSession', 'toggle', 'shared'],
     ['toolbar.recentTrimName', 'toggle', 'shared'], ['toolbar.showBuild', 'toggle', 'shared'], ['toolbar.saveDir', 'text', 'shared'],
   ]);
   assert.deepEqual([e[0].min, e[0].max, e[0].step], [RECENTS_MIN, RECENTS_MAX, 1]);
-  assert.equal(e[4].maxLength, SAVE_DIR_MAX);
+  assert.equal(e[5].maxLength, SAVE_DIR_MAX);
 });
 
 test('defaults read as the toolbar reads them', () => {
   const { s } = make();
   const d = labelPrefs({});
   const v = s.snapshot().entries.map((x) => x.value);
-  assert.deepEqual(v.slice(1), [d.showSession, d.trimName, false, '']);
+  assert.deepEqual(v.slice(1), ['stable', d.showSession, d.trimName, false, '']);
   assert.ok(v[0] >= RECENTS_MIN && v[0] <= RECENTS_MAX);
-  const set = make({ store: { toolbar: { recentMax: 7, recentShowSession: true, recentTrimName: false, showBuild: true, saveDir: '/ignored' } }, common: { save: { dir: '/data' } } });
-  assert.deepEqual(set.s.snapshot().entries.map((x) => x.value), [7, true, false, true, '/data']);
+  const set = make({ store: { toolbar: { recentMax: 7, recentOrder: 'recent', recentShowSession: true, recentTrimName: false, showBuild: true, saveDir: '/ignored' } }, common: { save: { dir: '/data' } } });
+  assert.deepEqual(set.s.snapshot().entries.map((x) => x.value), [7, 'recent', true, false, true, '/data']);
 });
 
 test('each entry writes its own field of the shared toolbar section, once', () => {
