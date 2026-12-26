@@ -331,7 +331,9 @@ func (r *resumeRig) readyCount() int {
 // nothing has reported: before, the launcher waited for the health check (three
 // failures, 5 s apart, ~15-24 s) or the keepalives (~45-60 s). Now the
 // foreground return checks it within quickCheck and reconnects at once: ready
-// again in about one check plus one dial, with a spare dialled meanwhile.
+// again in about one check plus one dial. The SSH connection itself answered
+// its check (it is tmuxtogo behind it that is gone), so no spare is dialled:
+// TestForegroundSpareOnlyForASlowCheck has the case that gets one.
 func TestForegroundReturnReconnectsADeadUnreportedConnectionAtOnce(t *testing.T) {
 	r := newResumeRig(t)
 	r.waitFor("ready", 10*time.Second, func() bool { return r.readyCount() == 1 })
@@ -347,8 +349,8 @@ func TestForegroundReturnReconnectsADeadUnreportedConnectionAtOnce(t *testing.T)
 	if took > ladder.Builtin()[2].CheckDeadline+1500*time.Millisecond {
 		t.Errorf("ready again %v after the foreground return; want about one check plus one start\n%s", took, r.out.String())
 	}
-	if r.tr.prewarms.Load() != 1 {
-		t.Errorf("a spare connection is asked for during the check: %d prewarms", r.tr.prewarms.Load())
+	if n := r.tr.prewarms.Load(); n != 0 {
+		t.Errorf("%d spares dialled though the SSH connection answered its check", n)
 	}
 	for _, want := range []string{"back in the foreground; checking the connection", "back in the foreground and the connection did not answer; reconnecting now"} {
 		if !strings.Contains(r.out.String(), want) {

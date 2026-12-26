@@ -477,8 +477,8 @@ func (t *Transport) connect(ctx context.Context, g launch.Grant) (*conn, error) 
 }
 
 // Prewarm dials a spare connection in the background (launch.Prewarmer): the
-// supervisor asks for one when the app comes back to the foreground, while it
-// checks the current connection, so a check that fails costs no dial of its
+// supervisor asks for one when the app comes back to the foreground and the
+// check of the current connection is slow to answer, while that check runs on, so a check that fails costs no dial of its
 // own — the next attempt takes the spare (client waits for one under way). Only
 // with the host key pinned (no question can come up), one at a time, and a
 // spare not taken within spareKeep is closed.

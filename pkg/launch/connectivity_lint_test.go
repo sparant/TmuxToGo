@@ -61,19 +61,20 @@ var allowedPrimitives = map[string]string{
 
 // allowedGrants is "<file>:<func or type>" → why (rule 2).
 var allowedGrants = map[string]string{
-	"grant.go:newGrant":               "the constructor",
-	"grant.go:ConnectOnce":            "the one-shot transport's own grant, which it never hands out",
-	"grant.go:connectOnce":            "holds that grant",
-	"grant.go:TestingGrant":           "tests of a Transport",
-	"transport.go:AttemptSpec":        "carries the rung's grant to Transport.Start",
-	"rungs.go:listenerRung.Rebuild":   "rung 1's rebuild",
-	"rungs.go:sshRung.Rebuild":        "rung 2's rebuild",
-	"rungs.go:remoteRung.Rebuild":     "rung 3's rebuild (it may start a new attempt)",
-	"supervise.go:supervisor.run":     "rung 1 setup (the browser's port at start) and the ladder's spare on a foreground event",
-	"services.go:ServiceManager.Sync": "configuration: a service added, moved or flipped gets its listener",
-	"flow.go:Run":                     "setup before the ladder starts: probe, deploy and session commands connect once",
-	"install.go:InstallTmux":          "one-shot: a front-end installs tmux with no session",
-	"adopt.go:verifyListener":         "setup before the ladder: adopt discovery's one forward",
+	"grant.go:newGrant":                   "the constructor",
+	"grant.go:ConnectOnce":                "the one-shot transport's own grant, which it never hands out",
+	"grant.go:connectOnce":                "holds that grant",
+	"grant.go:TestingGrant":               "tests of a Transport",
+	"transport.go:AttemptSpec":            "carries the rung's grant to Transport.Start",
+	"rungs.go:listenerRung.Rebuild":       "rung 1's rebuild",
+	"rungs.go:sshRung.Rebuild":            "rung 2's rebuild",
+	"rungs.go:remoteRung.Rebuild":         "rung 3's rebuild (it may start a new attempt)",
+	"supervise.go:supervisor.run":         "rung 1 setup (the browser's port at start)",
+	"supervise.go:supervisor.spareIfSlow": "the ladder's spare for a foreground event whose rung 2 check is slow",
+	"services.go:ServiceManager.Sync":     "configuration: a service added, moved or flipped gets its listener",
+	"flow.go:Run":                         "setup before the ladder starts: probe, deploy and session commands connect once",
+	"install.go:InstallTmux":              "one-shot: a front-end installs tmux with no session",
+	"adopt.go:verifyListener":             "setup before the ladder: adopt discovery's one forward",
 }
 
 // allowedLauncherGrants is rule 2 over tmuxtogo-launch (rule 1 is the library's:
