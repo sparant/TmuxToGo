@@ -217,6 +217,33 @@ test('redraw is declared and asks the page to repair its views (false without re
   assert.ok(COMMANDS.includes('redraw'));
 });
 
+test('networkPath: declared only with a manager that adapts, takes { expensive: boolean } only', async () => {
+  const h = recorder();
+  const { manager } = fakePage();
+  const seen = [];
+  manager.setNetworkPath = (p) => { seen.push(p); return true; };
+  const b = createHostBridge({ handler: h, schedule: frames().schedule });
+  assert.equal(b.command('networkPath', { expensive: true }), false, 'before attach');
+  b.attach(manager);
+  await tick();
+  assert.ok(h.msgs[0].features.includes(NETWORK_PATH_FEATURE));
+  assert.ok(h.msgs[0].commands.includes('networkPath'));
+  for (const bad of [undefined, true, 'cellular', { expensive: 1 }, { cellular: true }, [true]]) {
+    assert.equal(b.command('networkPath', bad), false, JSON.stringify(bad));
+  }
+  assert.equal(b.command('networkPath', { expensive: true }), true);
+  assert.equal(b.command('networkPath', { expensive: false }), true);
+  assert.deepEqual(seen, [{ expensive: true }, { expensive: false }]);
+  // A page without the method advertises neither.
+  const h2 = recorder();
+  const { manager: m2 } = fakePage();
+  const b2 = createHostBridge({ handler: h2, schedule: frames().schedule });
+  b2.attach(m2);
+  await tick();
+  assert.ok(!h2.msgs[0].features.includes(NETWORK_PATH_FEATURE));
+  assert.equal(b2.command('networkPath', { expensive: true }), false);
+});
+
 test('reconnect is declared, asks the page to revive its sockets, and state.reconnecting follows the toolbar', async () => {
   const h = recorder();
   const f = frames();
@@ -659,7 +686,7 @@ test('the profile reaches the sidebar too, on attach and on every setProfile, an
 
 import { createSettings } from '../resources/js/settings-registry.js';
 import { exposeGroup } from '../resources/js/settings/expose.js';
-import { SETTINGS_COMMANDS, OPEN_SETTINGS_FEATURE } from '../resources/js/host-bridge.js';
+import { SETTINGS_COMMANDS, OPEN_SETTINGS_FEATURE, NETWORK_PATH_FEATURE } from '../resources/js/host-bridge.js';
 
 function settingsStore(init = {}) {
   const state = JSON.parse(JSON.stringify(init));

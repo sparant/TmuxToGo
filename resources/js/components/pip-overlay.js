@@ -79,6 +79,7 @@ import { xtermTheme, loadTheme } from '../term-theme.js';
 import { FALLBACK_STACK } from '../font-family.js';
 import { bindDoubleTap } from '../double-tap.js';
 import { emptyTapAction, PressKind } from '../empty-tap.js';
+import { CaptureFeed, onScreen, QUIET_POLL_MS } from '../capture-refresh.js';
 import {
   terminalContentBox, cropBox, fitTransform, CropTracker, sameBox,
 } from '../content-bounds.js';
@@ -88,8 +89,10 @@ const XTERM_CSS = new URL('../../vendor/xterm.css', import.meta.url).href;
 // bar's persisted thickness — see "the bar's THICKNESS" in preview-slots.js.
 const INSTANCE = (typeof window !== 'undefined' && window.tmuxtogo_instance) || '';
 // The paged grid's drag page turn: how close to the left/right edge, and how long held.
-const POLL_MS = 1500;      // keep previews live (server coalesces to 500ms)
-const STALE_MS = 5000;     // no fresh capture for this long => the window is gone
+// A tile asked for a capture that has not come for this long is tagged stale. Tiles are
+// asked for only while on screen and printing (capture-refresh.js), so a quiet tile is
+// never stale for being quiet: only for an ask left unanswered.
+const STALE_MS = 5000;
 
 export class TmuxToGoPip extends LitElement {
   static properties = {
@@ -800,8 +803,7 @@ export class TmuxToGoPip extends LitElement {
     this._view?.destroy();
     this._view = null;
     this._tilePreviewEnd();
-    if (this._pollTimer) { clearInterval(this._pollTimer); this._pollTimer = null; }
-    this.cache?.removeEventListener('update', this._onCacheUpdate);
+    this._stopPolling();
     this.mode = 'off';    // so _applySpace releases any reserved edge padding
     this._on = false;
     this._applySpace();
@@ -1216,8 +1218,9 @@ export class TmuxToGoPip extends LitElement {
     tile.dataset.at = String(item.at);
   }
 
-  // A page change (the Last used panel keeps only the live pages' tiles).
-  _gridPage() {}
+  // A page change (the Last used panel keeps only the live pages' tiles): the tiles now
+  // on screen are asked for.
+  _gridPage() { if (this._feedOn) this._feed.poke(); }
 
   // The keyboard cursor takes keys on the window only while this grid is what is looked
   // at: not under Exposé, nor beside a Last used panel or overlay that is up.
@@ -1257,8 +1260,10 @@ export class TmuxToGoPip extends LitElement {
     if (sig !== this._visibleSig) { this._visibleSig = sig; this.manager?._refreshToolbar?.(); }
     // A new surface rebuilds every tile (see _syncTiles): prime fresh captures.
     if (changed?.has('placement') && changed.get('placement') !== undefined && this._on) {
-      this.cache?.request(this._wins.map((w) => w.windowId), true);
+      this._feed?.reset();
     }
+    // Which tiles are on screen may have changed with any render: ask for what is due.
+    if (this._feedOn) this._feed.poke();
     // Into or out of the region a hidden preview starts or stops being drawn.
     if (changed?.has('placement')) this._syncPolling();
     // The docked bar came or went, or moved: the registry's tools.pinnedBar (present
@@ -2226,6 +2231,7 @@ export class TmuxToGoPip extends LitElement {
     tile.classList.toggle('elsewhere', !!this.manager?.inOtherView?.(id));
     this._paintWork(id);
     // A capture just arrived => alive; clear any stale flag.
+    (this._gotAt ||= new Map()).set(id, Date.now());
     if (this._stale.has(id)) { this._stale.delete(id); this._setStaleUI(id, false); }
   }
 
@@ -2317,10 +2323,12 @@ export class TmuxToGoPip extends LitElement {
   // ---- staleness --------------------------------------------------------------
 
   _checkStale() {
+    const now = Date.now();
     for (const w of this._wins) {
-      const entry = this.cache?.get(w.windowId);
-      if (!entry) continue;
-      const stale = Date.now() - entry.capturedAt * 1000 > STALE_MS;
+      const asked = this._feed?.asked.get(w.windowId) || 0;
+      if (!this.cache?.get(w.windowId)) continue;
+      // Asked, and nothing has come since, for STALE_MS.
+      const stale = asked > 0 && (this._gotAt?.get(w.windowId) || 0) < asked && now - asked > STALE_MS;
       if (stale !== this._stale.has(w.windowId)) {
         if (stale) this._stale.add(w.windowId); else this._stale.delete(w.windowId);
         this._setStaleUI(w.windowId, stale);
@@ -2481,15 +2489,41 @@ export class TmuxToGoPip extends LitElement {
       glows({ id, previewId: g.windowId, source: g.source, own: SOURCE.TILE }));
   }
 
+  // Captures for the tiles on screen only, asked when a tile comes into view, when its
+  // window printed (the activity clock), every LIVE_POLL_MS while it keeps printing, and
+  // every QUIET_POLL_MS while it does not (capture-refresh.js). The old poll forced a capture of every pinned window every
+  // 1.5 s, on screen or not, changed or not (the power pass, 2026-12-26).
   _ensurePolling() {
-    if (this._pollTimer) return;
-    this.cache?.addEventListener('update', this._onCacheUpdate);
-    this._pollTimer = setInterval(() => {
-      const ids = tmuxIds(this._wins.map((w) => w.windowId));
-      if (!ids.length || this.placement === 'parked') return;
-      this.cache?.request(ids, true);   // keep every preview live
-      this._checkStale();
-    }, POLL_MS);
+    if (!this._feed) {
+      this._feed = new CaptureFeed({
+        cache: this.cache,
+        clock: this.manager?.activityClock,
+        force: true,
+        quietPollMs: QUIET_POLL_MS,
+        visible: () => this._feedIds(),
+        // An ask left unanswered for STALE_MS tags its tile (_checkStale).
+        onAsk: () => { clearTimeout(this._staleTimer); this._staleTimer = setTimeout(() => this._checkStale(), STALE_MS + 50); },
+      });
+    }
+    if (!this._feedOn) {
+      this._feedOn = true;
+      this.cache?.addEventListener('update', this._onCacheUpdate);
+      this._feed.start();
+    } else this._feed.poke();
+    this._checkStale();
+  }
+
+  _stopPolling() {
+    clearTimeout(this._staleTimer);
+    if (this._feedOn) { this._feedOn = false; this._feed?.stop(); }
+    this.cache?.removeEventListener('update', this._onCacheUpdate);
+  }
+
+  // The window ids of the tiles on screen now (the grid's other pages, a hidden bar, a
+  // parked panel and a hidden page have none).
+  _feedIds() {
+    if (this.placement === 'parked' || !this._drawn) return [];
+    return tmuxIds(this.visibleWindowIds()).filter((id) => onScreen(this._tileEl(id)));
   }
 
   // Live feeds as the view declares them (view-feeds.js, plan-view-description.md 2.5): make
@@ -2553,8 +2587,7 @@ export class TmuxToGoPip extends LitElement {
   // Poll captures only while something is drawn.
   _syncPolling() {
     if (this._wins.length === 0 || !this._drawn) {
-      if (this._pollTimer) { clearInterval(this._pollTimer); this._pollTimer = null; }
-      this.cache?.removeEventListener('update', this._onCacheUpdate);
+      this._stopPolling();
     } else {
       this._ensurePolling();
     }

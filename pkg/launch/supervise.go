@@ -119,6 +119,10 @@ type supervisor struct {
 	// tmuxPath is the remote tmux for the services option read ("" = tmux).
 	tmuxPath string
 	kick     chan struct{}
+	// spareAfter is how long a foreground event's check of the SSH connection
+	// may take before a spare is dialled (spareIfSlow); zero means
+	// defaultSpareAfter. Tests shorten it.
+	spareAfter time.Duration
 	// traffic counts what the front carries (see traffic.go), reported every
 	// trafficEvery; zero means defaultTrafficEvery, negative never.
 	traffic      traffic
@@ -349,6 +353,12 @@ func (s *supervisor) run(ctx context.Context) error {
 		})
 	}
 	defer s.stopHealth()
+	var spare *time.Timer // spareIfSlow's wait, if one is under way
+	defer func() {
+		if spare != nil {
+			spare.Stop()
+		}
+	}()
 	s.runner.Event(ladder.Event{Kind: ladder.EventStart})
 	knockPending := false
 	for {
@@ -376,13 +386,11 @@ func (s *supervisor) run(ctx context.Context) error {
 				if s.runner.State().Phase != ladder.PhaseBackoff {
 					fmt.Fprintf(s.out, "\rback in the foreground; checking the connection%s\n", strings.Repeat(" ", 10))
 				}
-				// A spare connection dialled while the ladder checks the current
-				// one, so a check that fails costs no dial of its own.
-				if prewarm != nil {
-					prewarm.Prewarm(WithGrant(ctx, newGrant("rung 2: a spare for the next rebuild, on a foreground event")))
-				}
 			}
 			s.hostEvent(ev)
+			if ev.Kind == ladder.EventForeground && prewarm != nil {
+				spare = s.spareIfSlow(ctx, prewarm, spare)
+			}
 		case <-s.netReady:
 			if woke.Swap(false) {
 				s.event(ladder.EventWake)
@@ -414,6 +422,38 @@ func (s *supervisor) run(ctx context.Context) error {
 			}
 		}
 	}
+}
+
+// defaultSpareAfter is how long a foreground check of the SSH connection may
+// take before a spare connection is dialled. A live connection answers the
+// check (one forward opened and closed) in a round trip, well under a second
+// even on cellular; one that has not answered by then is likely gone, and the
+// spare's dial then overlaps the rest of the check (its deadline is 2 s).
+const defaultSpareAfter = time.Second
+
+// spareIfSlow dials a spare connection (Prewarmer) for the run a foreground
+// event started, only if that run has not verified the SSH connection
+// (rung 2) by spareAfter. It used to dial one on every foreground event, and
+// 78% of them were closed unused (the phone, 2026-12-25: 36 spare dials, 28
+// unused): a connection that answers needs none. It returns the wait's timer;
+// prev, a wait for an earlier event, is stopped (a newer run supersedes it).
+func (s *supervisor) spareIfSlow(ctx context.Context, p Prewarmer, prev *time.Timer) *time.Timer {
+	if prev != nil {
+		prev.Stop()
+	}
+	run := s.runner.State().Run
+	after := s.spareAfter
+	if after <= 0 {
+		after = defaultSpareAfter
+	}
+	return time.AfterFunc(after, func() {
+		st := s.runner.State()
+		if ctx.Err() != nil || st.Run != run || st.Phase != ladder.PhaseChecking || st.Verified >= 2 {
+			return // answered, rebuilding (which dials itself), or superseded
+		}
+		fmt.Fprintf(s.out, "\rthe connection has not answered in %s; dialling a spare%s\n", after, strings.Repeat(" ", 10))
+		p.Prewarm(WithGrant(ctx, newGrant("rung 2: a spare for the next rebuild, its foreground check slow")))
+	})
 }
 
 // absorbPageEvent drops a desktop page's socket-closed while the ladder backs

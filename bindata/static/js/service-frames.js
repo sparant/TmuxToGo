@@ -30,8 +30,12 @@ import { ResidentServices } from './service-residents.js';
 import { ServiceShots, snapshotMessage, SNAPSHOT_REQUEST, SHOT_REFRESH_MS } from './service-shots.js';
 import { queryFrame, parseAddress, frameAddress, fitLeft, leftService, scriptMessage } from './service-address.js';
 
-// How often the list (and each service's liveness) is asked again while the page runs.
+// How often the list (and each service's liveness) is asked again while the page is on
+// screen; on a network path the host says is expensive, less often (each ask is a command
+// over the launcher's SSH connection). Not at all while the page is hidden: it is asked
+// at once when the page is shown again (the power pass, 2026-12-26).
 export const SERVICES_POLL_MS = 30000;
+export const SERVICES_POLL_EXPENSIVE_MS = 90000;
 export const SERVICES_RETRY_MS = 3000;
 
 // The host injected the launch token (the iPhone app defines it before config.js runs, not replaceable).
@@ -146,12 +150,48 @@ export class ServiceFrames {
     return this.shots.put(id, image, { force: true });
   }
 
-  // While the page runs, every shown service is asked again now and then.
-  _startShotTimer() {
+  // While a service is shown on a page on screen, it is asked for a picture now and then;
+  // with none shown (the app draws its services in its own views) or the page hidden, no
+  // timer runs at all. Re-checked whenever an entry is shown or hidden (_apply) and when
+  // the page's visibility changes.
+  _syncShotTimer() {
+    const want = this._pageShown() && this.residents.entries().some((e) => e.shown);
+    if (!want) {
+      if (this._shotTimer) { this.win.clearInterval?.(this._shotTimer); this._shotTimer = null; }
+      return;
+    }
     if (this._shotTimer || typeof this.win.setInterval !== 'function') return;
     this._shotTimer = this.win.setInterval(() => {
       for (const e of this.residents.entries()) if (e.shown) this.requestShot(e);
     }, SHOT_REFRESH_MS);
+  }
+
+  _pageShown() {
+    return this.win.document?.visibilityState !== 'hidden';
+  }
+
+  // The services list's own poll: SERVICES_POLL_MS (SERVICES_POLL_EXPENSIVE_MS on an
+  // expensive path) while the page is shown, none while it is hidden.
+  _armPoll() {
+    if (this._timer) { this.win.clearInterval?.(this._timer); this._timer = null; }
+    if (!this._started || !this._pageShown() || typeof this.win.setInterval !== 'function') return;
+    this._timer = this.win.setInterval(() => this._refreshAndRetry(), this._expensive ? SERVICES_POLL_EXPENSIVE_MS : SERVICES_POLL_MS);
+  }
+
+  // The host's word on the network path (SplitManager.setNetworkPath).
+  setExpensivePath(expensive) {
+    const e = expensive === true;
+    if (e === !!this._expensive) return;
+    this._expensive = e;
+    this._armPoll();
+  }
+
+  _onVisibility() {
+    this._syncShotTimer();
+    const was = !!this._timer;
+    this._armPoll();
+    // Shown again after a while: the list may have moved meanwhile, ask now.
+    if (!was && this._timer) this._refreshAndRetry();
   }
 
   _shotsChanged() {
@@ -163,10 +203,13 @@ export class ServiceFrames {
   }
 
   start() {
-    this._startShotTimer();
+    this._started = true;
+    this._syncShotTimer();
     this._refreshAndRetry();
-    if (!this._timer && typeof this.win.setInterval === 'function') {
-      this._timer = this.win.setInterval(() => this._refreshAndRetry(), SERVICES_POLL_MS);
+    this._armPoll();
+    if (!this._watchingVisibility) {
+      this._watchingVisibility = true;
+      this.win.document?.addEventListener?.('visibilitychange', () => this._onVisibility());
     }
   }
 
@@ -324,6 +367,7 @@ export class ServiceFrames {
   // Draw one entry's visible state: shown (placed over its pane) or hidden (kept, unreachable).
   _apply(e) {
     const shown = !!e.shown;
+    this._syncShotTimer();
     e.el.dataset.shown = shown ? '1' : '0';
     e.el.inert = !shown;
     if (shown) e.el.removeAttribute('aria-hidden'); else e.el.setAttribute('aria-hidden', 'true');

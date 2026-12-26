@@ -43,6 +43,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -82,6 +83,12 @@ type traffic struct {
 	last       time.Time
 	awaiting   bool // the browser sent something and has had no answer yet
 	awaitSince time.Time
+
+	// The reporter's wake-up (reportTraffic): it sleeps with no timer while
+	// nothing moves, and the next byte wakes it. wakeArmed says it is asleep.
+	wake      chan struct{}
+	wakeArmed bool
+	wakeups   atomic.Int64 // the reporter's turns, for tests
 
 	conns   int64           // connections seen, for their ids
 	anon    *trafficConn    // the connection add counts on
@@ -168,6 +175,13 @@ func (t *traffic) addOn(c *trafficConn, n int, upward bool, what []reqReason) {
 		t.awaiting = false
 	}
 	e.lastByte = now
+	if t.wakeArmed {
+		t.wakeArmed = false
+		select {
+		case t.wake <- struct{}{}:
+		default:
+		}
+	}
 	if !t.keep {
 		return
 	}
@@ -248,6 +262,50 @@ func (t *traffic) cut() (trafficSnap, []trafficRecord) {
 	return t.snapLocked(), recs
 }
 
+// wakeChan is the channel addOn wakes the reporter on.
+func (t *traffic) wakeChan() <-chan struct{} {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.wake == nil {
+		t.wake = make(chan struct{}, 1)
+	}
+	return t.wake
+}
+
+// armWake asks the next byte to wake the reporter, unless one moved since it
+// saw seen bytes in all (then false: it looks again).
+func (t *traffic) armWake(seen int64) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.down+t.up != seen {
+		return false
+	}
+	t.wakeArmed = true
+	return true
+}
+
+// firstLoadDue is when the first load's line could next be due: when what has
+// moved would have been quiet for settle, or loadMax after the first byte,
+// whichever is sooner; zero before the first byte.
+func (t *traffic) firstLoadDue(settle, loadMax time.Duration) time.Time {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.first.IsZero() {
+		return time.Time{}
+	}
+	at := t.last.Add(settle)
+	if t.awaiting {
+		// quiet counts nothing while an answer is awaited (up to responseWait).
+		if w := t.awaitSince.Add(responseWait + time.Millisecond); w.After(at) {
+			at = w
+		}
+	}
+	if c := t.first.Add(loadMax); c.Before(at) {
+		at = c
+	}
+	return at
+}
+
 // quiet is how long nothing has moved or been awaited; zero before any byte.
 func (t *traffic) quiet(now time.Time) time.Duration {
 	t.mu.Lock()
@@ -318,13 +376,15 @@ func trafficSetting(flag time.Duration) time.Duration {
 // first byte, then a line every `every` that had traffic, and the totals once
 // ctx ends if anything moved. Each line but the total also goes to debug, if
 // any, with the exchanges and pushes behind it.
+//
+// It keeps no ticker (the phone, 2026-12-25: a 250 ms tick for the whole session
+// woke the app four times a second to count bytes that were not moving). It
+// sleeps until the next moment a line could be due — the first load's settle or
+// cap, the end of a busy interval — and with nothing moving it sleeps until the
+// next byte wakes it (traffic.wake, from addOn). A quiet stretch is skipped
+// whole: the interval a new byte lands in starts a whole number of intervals
+// after the last line, as it did when the ticker watched every interval go by.
 func reportTraffic(ctx context.Context, out io.Writer, t *traffic, every, settle, loadMax time.Duration, debug *trafficLog) {
-	poll := min(every, settle, loadMax) / 4
-	if poll < 5*time.Millisecond {
-		poll = 5 * time.Millisecond
-	}
-	tick := time.NewTicker(poll)
-	defer tick.Stop()
 	per := every.String()
 	if every == time.Minute {
 		per = "minute"
@@ -335,10 +395,40 @@ func reportTraffic(ctx context.Context, out io.Writer, t *traffic, every, settle
 			debug.record(at, line, recs)
 		}
 	}
+	wake := t.wakeChan()
+	timer := time.NewTimer(time.Hour)
+	timer.Stop()
+	defer timer.Stop()
 	began := t.clock()
 	lastAt, last := began, trafficSnap{}
 	firstDone := false
 	for {
+		// When could a line next be due? None: only a byte can make one, and the
+		// next byte wakes this loop.
+		now := t.clock()
+		s := t.snap()
+		var due time.Time
+		if !firstDone {
+			due = t.firstLoadDue(settle, loadMax)
+		}
+		if s.bytes() > last.bytes() {
+			if gap := now.Sub(lastAt); gap >= every {
+				// Whole intervals of quiet went by unprinted: this traffic is in
+				// the one that began a whole number of intervals after the last.
+				lastAt = lastAt.Add(gap / every * every)
+			}
+			if at := lastAt.Add(every); due.IsZero() || at.Before(due) {
+				due = at
+			}
+		}
+		if due.IsZero() {
+			if !t.armWake(s.bytes()) {
+				continue // a byte moved meanwhile
+			}
+		} else {
+			timer.Reset(max(due.Sub(now), time.Millisecond))
+		}
+		t.wakeups.Add(1)
 		select {
 		case <-ctx.Done():
 			if s := t.snap(); s.bytes() > 0 {
@@ -347,9 +437,11 @@ func reportTraffic(ctx context.Context, out io.Writer, t *traffic, every, settle
 					rate(s.bytes(), t.clock().Sub(began)), roundDuration(t.clock().Sub(began)), pad)
 			}
 			return
-		case <-tick.C:
+		case <-wake:
+			continue
+		case <-timer.C:
 		}
-		now := t.clock()
+		now = t.clock()
 		if settled, capped := t.quiet(now) >= settle, t.sinceFirst(now) >= loadMax; !firstDone && (settled || capped) {
 			s, recs := t.cut()
 			what := "first load"

@@ -132,6 +132,8 @@ import { bindDoubleTap } from './double-tap.js';
 import { findKeep } from './find-keep.js';
 import { normalizeSwipeOrder, swipeStops, stripStops, runFor } from './swipe-order.js';
 import { tmuxIdOf } from './item-ref.js';
+import { IDLE_PROBE_MS, IDLE_PROBE_EXPENSIVE_MS } from './link-health.js';
+import { ActivityClock } from './capture-refresh.js';
 import {
   OTHER_SECTION, INITIAL_OTHER, isSwapPick, nextOtherState, otherPlacement, keyboardInsetUp, otherStartWindow, storedOther, otherSectionPatch, normalizeOtherArgs,
   closeViewCommand,
@@ -141,6 +143,9 @@ export class SplitManager {
   constructor(container) {
     this.container = container;   // #app — holds .region elements, .divider bars, and the shared sidebar
     this.units = [];
+    // Every window's #{window_activity} as last heard (capture-refresh.js): what the
+    // capture surfaces (pinned tiles, Exposé, the sidebar's warming) refresh by.
+    this.activityClock = new ActivityClock();
     // Scrollback readers (reader-view.js) on screen: each is what a pane shows, in
     // a pane of its own or over a pane's live view (see "views" below) — no tmux
     // client, no session, never saved in the shared split. Their reads are
@@ -740,6 +745,7 @@ export class SplitManager {
     // restored on load would otherwise idle-probe from a tab nobody is looking at.
     if (document.visibilityState !== 'visible') unit.noteHidden();
     if (navigator.onLine === false) unit.noteOnline(false);
+    if (this._expensivePath) unit.setIdleProbeMs?.(IDLE_PROBE_EXPENSIVE_MS);
     // The server's write authority, learned from the preferences frame at connect
     // (webtty/authority.go). Every region's connection carries the same answer;
     // applying it from whichever arrives first is idempotent.
@@ -2013,7 +2019,32 @@ export class SplitManager {
     unit.region.remove();
     const idx = this.units.indexOf(unit);
     if (idx >= 0) this.units.splice(idx, 1);
+    this._syncProber();
   }
+
+  // ONE region of the page idle-probes its link: the focused one, while it is on screen;
+  // else the first region that is (link-health.js setProber). A parked region (the other
+  // terminal off, the main one under \`replace\`) and the other regions of a split probe
+  // only when used or woken (the power pass, 2026-12-26: every region pinged every 6 s).
+  _syncProber() {
+    const shown = this.units.filter((u) => !this._isParked(u));
+    const prober = shown.includes(this.focusedUnit) ? this.focusedUnit : (shown[0] || null);
+    for (const u of this.units) u.setProber?.(u === prober);
+  }
+
+  // The host's word on the network path (host bridge \`networkPath\`): on an expensive one
+  // (cellular, a hotspot, Low Data Mode) the idle probe waits IDLE_PROBE_EXPENSIVE_MS and
+  // the services list is asked less often. Returns whether it changed.
+  setNetworkPath({ expensive = false } = {}) {
+    const e = expensive === true;
+    if (e === !!this._expensivePath) return false;
+    this._expensivePath = e;
+    for (const u of this.units) u.setIdleProbeMs?.(e ? IDLE_PROBE_EXPENSIVE_MS : IDLE_PROBE_MS);
+    this.services?.setExpensivePath?.(e);
+    return true;
+  }
+
+  get expensivePath() { return !!this._expensivePath; }
 
   // ---- scrollback readers ---------------------------------------------------
   //
@@ -3197,6 +3228,7 @@ export class SplitManager {
       if (pane && pane !== this.focusedUnit) {
         // The pane is the navigation target; its hidden window is no visit.
         this.focusedUnit = pane;
+        this._syncProber();
         window.tmuxtogo = pane;
         this.sidebar.unit = pane;
         this._pushLayout(pane);
@@ -3213,6 +3245,7 @@ export class SplitManager {
       return;
     }
     this.focusedUnit = unit;
+    this._syncProber();
     if (reaim) this._findFollowsFocus();
     // Compat shim: mobile-controls + any global shortcut target the focused unit.
     window.tmuxtogo = unit;
@@ -5528,6 +5561,9 @@ export class SplitManager {
     }
     // The views' header strips draw the same light (see _paintHead).
     this._work = { workingById, workingSinceById, activityById };
+    // The activity clocks drive which captures are asked for (capture-refresh.js): a
+    // window on screen somewhere is asked for again when it printed, not on a timer.
+    if (activityById.size) this.activityClock.note(activityById);
     for (const v of this._allViews()) this._paintHead(v);
     // Raise/clear the attention flashes across the WHOLE server before anything is
     // rendered, so every surface below reads one settled answer.
@@ -7396,6 +7432,7 @@ export class SplitManager {
   _setPark(unit) {
     if (!unit) {
       if (this._park) { this._park.remove(); this._park = null; this.splitRoot.style.position = ''; }
+      this._syncProber();
       return;
     }
     if (!this._park) {
@@ -7406,6 +7443,7 @@ export class SplitManager {
     this.splitRoot.style.position = 'relative';
     unit.region.style.flex = '1 1 0';
     if (this._park.firstChild !== unit.region || this._park.childNodes.length !== 1) this._park.replaceChildren(unit.region);
+    this._syncProber();
   }
 
   // The other terminal in the panel region (a book split's right pane), or none.

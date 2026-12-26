@@ -49,6 +49,7 @@ import { renderServicesGroup } from './services-group.js';
 import { hostInput } from '../host-input.js';
 import { PICK_SOURCE } from '../pick-focus.js';
 import { emptyTapAction, PressKind } from '../empty-tap.js';
+import { CaptureFeed, onScreen } from '../capture-refresh.js';
 
 // How many renders revealWindow's "scroll this row into view" waits for its row to
 // appear. A cross-session reveal needs the new session's window list to arrive, which
@@ -1307,6 +1308,9 @@ class TmuxToGoSidebar extends LitElement {
   }
 
   updated(changedProperties) {
+    // Rows may have come into view (a new window, a section unfolded): warm them, once
+    // the renders of a burst have settled.
+    if (this._capFeed) this._onCapScroll?.();
     if ((changedProperties.has('editingWindow') || changedProperties.has('editingSession') || changedProperties.has('editingCapture'))
         && !this.editingWindow && !this.editingSession && !this.editingCapture) this._stopRenameWatch();
     this._fitTimeCols();
@@ -1695,22 +1699,51 @@ class TmuxToGoSidebar extends LitElement {
     this._itemMenu.dispose();
   }
 
-  // While the panel is open, keep this focused region's capture buffers warm so
-  // optimistic paint always has something fresh to blit: one refresh after 2s,
-  // then every 5s. The shared client debounce + server freshness TTL keep this
-  // from stampeding tmux even when the Exposé overlay is polling concurrently
-  // (both drive the SAME CaptureCache).
+  // While the panel is open, keep the capture buffers warm for the window rows IN VIEW
+  // only, so optimistic paint has something fresh to blit when one is picked: a row is
+  // asked for as it comes into view (opening, scrolling, a re-render), and again when tmux
+  // says its window printed (the activity clock), never all windows on a timer
+  // (capture-refresh.js; the user, 2026-12-26: "thumbnails only need updating when
+  // visible … Not all windows"). Rows out of view are fetched when scrolled to.
   _startCapturePoll() {
     this._stopCapturePoll();
-    this._captureWarmTimer = setTimeout(() => {
-      this.unit?.captureCache?.request('all');
-      this._captureInterval = setInterval(() => this.unit?.captureCache?.request('all'), 5000);
-    }, 2000);
+    const cache = this.unit?.captureCache;
+    if (!cache) return;
+    this._capFeed = new CaptureFeed({
+      cache,
+      clock: this.unit?.manager?.activityClock,
+      visible: () => this._rowIdsInView(),
+      // No thumbnails here, only warming: a busy row is asked again when its clock moves
+      // (about every 5 s), not on the live tiles' 1.5 s.
+      pollMs: Infinity,
+    });
+    this._capFeed.start();
+    this._onCapScroll ??= () => {
+      if (this._capScrollT) return;
+      this._capScrollT = setTimeout(() => { this._capScrollT = null; this._capFeed?.poke(); }, 150);
+    };
+    // The list scrolls inside the shadow root or the element itself: hear both.
+    this.renderRoot?.addEventListener?.('scroll', this._onCapScroll, true);
+    this.addEventListener('scroll', this._onCapScroll, true);
   }
 
   _stopCapturePoll() {
-    if (this._captureWarmTimer) { clearTimeout(this._captureWarmTimer); this._captureWarmTimer = null; }
-    if (this._captureInterval) { clearInterval(this._captureInterval); this._captureInterval = null; }
+    this._capFeed?.stop();
+    this._capFeed = null;
+    this.renderRoot?.removeEventListener?.('scroll', this._onCapScroll, true);
+    this.removeEventListener('scroll', this._onCapScroll, true);
+    clearTimeout(this._capScrollT); this._capScrollT = null;
+  }
+
+  // The window ids of the rows in view now.
+  _rowIdsInView() {
+    if (this.collapsed) return [];
+    const ids = [];
+    for (const el of this.renderRoot?.querySelectorAll?.('.window-tab[data-win]') || []) {
+      const id = el.dataset.win;
+      if (id && id.startsWith('@') && onScreen(el)) ids.push(id);
+    }
+    return ids;
   }
 
   // Does not run while a host forces float + auto-hide (the button is not drawn).

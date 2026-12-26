@@ -45,7 +45,16 @@ type ladderRig struct {
 	hang     atomic.Bool
 	listens  atomic.Int32
 	listenOK atomic.Bool
+	prewarms atomic.Int32 // spares asked for (Prewarmer)
 }
+
+// prewarmTarget is the fake target as a Prewarmer that only counts.
+type prewarmTarget struct {
+	*fakeTarget
+	n *atomic.Int32
+}
+
+func (p prewarmTarget) Prewarm(context.Context) { p.n.Add(1) }
 
 // listen is the front's relisten: it fails until listenOK.
 func (r *ladderRig) listen(_ Grant, addr string) (net.Listener, error) {
@@ -64,7 +73,8 @@ func newLadderRigWith(t *testing.T, host *LadderHost) *ladderRig {
 	r.listenOK.Store(true)
 	front := freePortForTest(t)
 	r.s = &supervisor{
-		ssh:          r.f,
+		ssh:          prewarmTarget{r.f, &r.prewarms},
+		spareAfter:   150 * time.Millisecond,
 		local:        front,
 		url:          fmt.Sprintf("http://127.0.0.1:%d/", front),
 		out:          r.out,

@@ -22,6 +22,7 @@ import { UI_FONT_CSS } from '../ui-font.js';
 import { Terminal } from '@xterm/xterm';
 import { writeTracked, writesStuck } from '../term-write.js';
 import { CaptureCache, placementKey } from '../capture-cache.js';
+import { CaptureFeed, onScreen } from '../capture-refresh.js';
 import { matchesWords, appendChar, backspace, phraseText } from '../search.js';
 import { stateStore } from '../state-store.js';
 import { settings } from '../settings-registry.js';
@@ -1086,11 +1087,51 @@ class TmuxToGoExpose extends LitElement {
       if (w > 0 && h > 0) this._box = { w, h };
     }
     this._announce();
-    // Force a fresh capture of every window, then paint whatever's cached now.
+    // A fresh capture of every window once: the tiles are the windows the reply lists.
     this.cache?.request('all', true);
-    this.updateComplete.then(() => this._rebuild());
-    // Optional light poll so tiles stay live while the overlay is open.
-    this._pollTimer = setInterval(() => this.cache?.request('all', false), 1500);
+    this.updateComplete.then(() => { this._rebuild(); this._startFeed(); });
+  }
+
+  // While open, the tiles on screen stay live by the capture-refresh.js rule (in view,
+  // printed since, or busy) instead of asking for every window every 1.5 s; a window made
+  // or closed (the activity clock's membership) asks for all of them once, so the tile set
+  // follows tmux's own change events. Scrolling or turning a page asks for what came into
+  // view. (The power pass, 2026-12-26.)
+  _startFeed() {
+    if (!this.open) return;
+    this._feed ||= new CaptureFeed({
+      cache: this.cache,
+      clock: this.manager?.activityClock,
+      visible: () => this._feedIds(),
+      onMembership: () => this.cache?.request('all', true),
+    });
+    this._feed.reset();
+    this._feed.start();
+    this._onFeedScroll ??= () => {
+      if (this._feedScrollT) return;
+      this._feedScrollT = setTimeout(() => { this._feedScrollT = null; this._feed?.poke(); }, 150);
+    };
+    // The list scrolls inside the shadow root or the element itself: hear both.
+    this.renderRoot?.addEventListener?.('scroll', this._onFeedScroll, true);
+    this.addEventListener('scroll', this._onFeedScroll, true);
+  }
+
+  _stopFeed() {
+    this._feed?.stop();
+    this.renderRoot?.removeEventListener?.('scroll', this._onFeedScroll, true);
+    this.removeEventListener('scroll', this._onFeedScroll, true);
+    clearTimeout(this._feedScrollT); this._feedScrollT = null;
+  }
+
+  // The window ids of the tiles on screen now.
+  _feedIds() {
+    if (!this.open || this.mode === 'queue') return [];
+    const ids = [];
+    for (const el of this.renderRoot?.querySelectorAll?.('.tile[data-window]') || []) {
+      const id = el.dataset.window;
+      if (id && id.startsWith('@') && onScreen(el)) ids.push(id);
+    }
+    return ids;
   }
 
   setMode(mode) {
@@ -1127,10 +1168,7 @@ class TmuxToGoExpose extends LitElement {
       window.removeEventListener('tmuxtogo-full-layout', this._onClear);
     }
     this._announce();
-    if (this._pollTimer) {
-      clearInterval(this._pollTimer);
-      this._pollTimer = null;
-    }
+    this._stopFeed();
     this._disposeTiles();
     this._sheet = false;
   }
@@ -1445,7 +1483,7 @@ class TmuxToGoExpose extends LitElement {
           viewWidth: Math.round(globalThis.innerWidth || 0), viewHeight: Math.round(globalThis.innerHeight || 0),
         },
       }),
-      onPage: () => this._syncPageHead(),
+      onPage: () => { this._syncPageHead(); this._feed?.poke(); },
       laidOut: () => {
         this._syncPageHead();
         for (const rec of this._recs.values()) this._rescale(rec);

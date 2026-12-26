@@ -154,6 +154,30 @@ func TestHostEventsStartRuns(t *testing.T) {
 	}
 }
 
+// A foreground event dials a spare connection only when its check of the SSH
+// connection is slow: one that answers gets none (the phone, 2026-12-25: 36
+// spares dialled on foreground events, 28 closed unused).
+func TestForegroundSpareOnlyForASlowCheck(t *testing.T) {
+	h := newHostRig(t)
+	for i := 0; i < 3; i++ {
+		h.send(ladder.Event{Kind: ladder.EventForeground})
+		h.waitLog("(foreground) 1 listener ok", 5*time.Second)
+		h.waitRunning(4)
+	}
+	time.Sleep(300 * time.Millisecond) // past spareAfter
+	if n := h.prewarms.Load(); n != 0 {
+		t.Fatalf("%d spares dialled for checks that answered", n)
+	}
+	h.hang.Store(true) // the ssh check's forward hangs until its deadline
+	h.send(ladder.Event{Kind: ladder.EventForeground})
+	waitUntil(t, h.out, "a spare for the slow check", 5*time.Second, func() bool { return h.prewarms.Load() == 1 })
+	if !strings.Contains(h.out.String(), "dialling a spare") {
+		t.Errorf("the console does not say why a spare was dialled:\n%s", h.out.String())
+	}
+	h.hang.Store(false)
+	h.waitRunning(4)
+}
+
 // A page check that never answers fails at its deadline and the page is
 // rebuilt; a newer event ends a hung check's context as superseded, not as
 // a deadline.

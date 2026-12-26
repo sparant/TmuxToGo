@@ -136,10 +136,11 @@ export class CaptureCache extends EventTarget {
 
   // Ask the server to (re)capture. windows: 'all' or an array of window ids.
   // A non-forced request within debounceMs of the last is dropped (server
-  // coalescing already keeps buffers fresh); force always sends.
+  // coalescing already keeps buffers fresh); force always sends. Returns false when
+  // dropped that way (capture-refresh.js CaptureFeed then asks again just after).
   request(windows = 'all', force = false) {
     const now = Date.now();
-    if (!force && now - this._lastReqAt < this.debounceMs) return;
+    if (!force && now - this._lastReqAt < this.debounceMs) return false;
     this._lastReqAt = now;
     // Name the screens already held, so an unchanged one comes back as `same`
     // (a few bytes) rather than again in full. The server keeps no record of
@@ -155,6 +156,7 @@ export class CaptureCache extends EventTarget {
     } catch (e) {
       /* no connected unit yet — ignore; the next trigger retries */
     }
+    return true;
   }
 
   // Feed a decoded TmuxCaptureData payload ({captures:[...], full}) into the cache.

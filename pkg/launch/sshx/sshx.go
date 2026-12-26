@@ -21,7 +21,9 @@
 //
 // Keepalives: keepalive@openssh.com every 15 s; a client that has three
 // unanswered in a row is closed (ssh's ServerAliveInterval=15,
-// ServerAliveCountMax=3).
+// ServerAliveCountMax=3). On a path the front-end says is expensive (cellular,
+// a personal hotspot: SetExpensivePath) every 45 s instead: each keepalive
+// wakes the radio, and an idle phone on cellular spent its battery on them.
 //
 // Host keys: a pinned key must match exactly (Config.HostKey); with none
 // pinned, Config.ConfirmHostKey decides (trust on first use), and a key it
@@ -49,9 +51,15 @@ import (
 
 // Defaults for the zero values in Config.
 const (
-	DefaultKeepaliveEvery  = 15 * time.Second
-	DefaultKeepaliveMisses = 3
-	DefaultDialTimeout     = 10 * time.Second
+	DefaultKeepaliveEvery = 15 * time.Second
+	// DefaultExpensiveKeepaliveEvery is the keepalive period on an expensive
+	// path (SetExpensivePath). A dead link is still found by the keepalives
+	// within 3 × 45 s, and sooner by whatever the person does: the ladder checks
+	// the connection on every foreground, and the page probes its link when it
+	// is used after a quiet spell.
+	DefaultExpensiveKeepaliveEvery = 45 * time.Second
+	DefaultKeepaliveMisses         = 3
+	DefaultDialTimeout             = 10 * time.Second
 	// handshakeTimeout bounds the SSH handshake (not counting the time a
 	// person spends confirming a host key).
 	handshakeTimeout = 20 * time.Second
@@ -76,7 +84,9 @@ type Config struct {
 	// Zero values mean the defaults above; tests shorten them.
 	KeepaliveEvery  time.Duration
 	KeepaliveMisses int
-	DialTimeout     time.Duration
+	// ExpensiveKeepaliveEvery is the period while SetExpensivePath(true).
+	ExpensiveKeepaliveEvery time.Duration
+	DialTimeout             time.Duration
 
 	// Trace, when set, is told what the transport does (connection diagnostics log):
 	// category and a short message. It must return quickly and never block; it is
@@ -122,9 +132,16 @@ type Transport struct {
 	epoch uint64
 	// attempts numbers Start calls, for the trace.
 	attempts atomic.Int64
+	// expensive: the path is expensive (SetExpensivePath); kaChange is closed
+	// (and replaced) when it changes, so every keepalive loop re-arms at once.
+	expensive atomic.Bool
+	kaChange  chan struct{}
 }
 
-var _ launch.Transport = (*Transport)(nil)
+var (
+	_ launch.Transport = (*Transport)(nil)
+	_ launch.PathAware = (*Transport)(nil)
+)
 
 // spareKeep is how long a spare connection (Prewarm) waits to be taken
 // before it is closed.
@@ -146,13 +163,49 @@ func New(cfg Config) (*Transport, error) {
 	if cfg.KeepaliveEvery <= 0 {
 		cfg.KeepaliveEvery = DefaultKeepaliveEvery
 	}
+	if cfg.ExpensiveKeepaliveEvery <= 0 {
+		cfg.ExpensiveKeepaliveEvery = DefaultExpensiveKeepaliveEvery
+	}
 	if cfg.KeepaliveMisses <= 0 {
 		cfg.KeepaliveMisses = DefaultKeepaliveMisses
 	}
 	if cfg.DialTimeout <= 0 {
 		cfg.DialTimeout = DefaultDialTimeout
 	}
-	return &Transport{cfg: cfg, pinned: cfg.HostKey}, nil
+	return &Transport{cfg: cfg, pinned: cfg.HostKey, kaChange: make(chan struct{})}, nil
+}
+
+// SetExpensivePath says whether the network path is expensive (the front-end's
+// reading: on iOS NWPath.isExpensive, cellular or a personal hotspot) or
+// constrained (Low Data Mode). On one, keepalives go every
+// Config.ExpensiveKeepaliveEvery instead of KeepaliveEvery. It applies to the
+// connection up now (its next keepalive is re-timed at once) and to every one
+// dialled after. Safe from any goroutine; repeating a value changes nothing.
+func (t *Transport) SetExpensivePath(expensive bool) {
+	if t.expensive.Swap(expensive) == expensive {
+		return
+	}
+	t.mu.Lock()
+	ch := t.kaChange
+	t.kaChange = make(chan struct{})
+	t.mu.Unlock()
+	close(ch)
+	t.trace("keepalive", "network path %s: keepalives every %s", map[bool]string{true: "expensive", false: "not expensive"}[expensive], t.keepaliveEvery())
+}
+
+// keepaliveEvery is the keepalive period for the path as last told.
+func (t *Transport) keepaliveEvery() time.Duration {
+	if t.expensive.Load() {
+		return t.cfg.ExpensiveKeepaliveEvery
+	}
+	return t.cfg.KeepaliveEvery
+}
+
+// keepaliveChange is closed when the period changes next.
+func (t *Transport) keepaliveChange() <-chan struct{} {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.kaChange
 }
 
 // trace tells Config.Trace, if any.
@@ -424,8 +477,8 @@ func (t *Transport) connect(ctx context.Context, g launch.Grant) (*conn, error) 
 }
 
 // Prewarm dials a spare connection in the background (launch.Prewarmer): the
-// supervisor asks for one when the app comes back to the foreground, while it
-// checks the current connection, so a check that fails costs no dial of its
+// supervisor asks for one when the app comes back to the foreground and the
+// check of the current connection is slow to answer, while that check runs on, so a check that fails costs no dial of its
 // own — the next attempt takes the spare (client waits for one under way). Only
 // with the host key pinned (no question can come up), one at a time, and a
 // spare not taken within spareKeep is closed.
@@ -656,20 +709,29 @@ func ifaceOf(ip net.IP) string {
 	return "?"
 }
 
-// keepalive sends keepalive@openssh.com every KeepaliveEvery and closes the
+// keepalive sends keepalive@openssh.com every keepaliveEvery and closes the
 // client once KeepaliveMisses in a row have gone unanswered. Any reply counts
 // (servers answer an unknown request with a failure, which is still an answer).
+// A change of path (SetExpensivePath) re-times the wait under way: the next
+// keepalive is due one new period after the last one went.
 func (t *Transport) keepalive(c *conn) {
-	tick := time.NewTicker(t.cfg.KeepaliveEvery)
+	tick := time.NewTimer(t.keepaliveEvery())
 	defer tick.Stop()
+	sent := time.Now()
 	var pending chan struct{}
 	misses := 0
 	for {
+		changed := t.keepaliveChange()
 		select {
 		case <-c.done:
 			return
+		case <-changed:
+			tick.Reset(max(time.Until(sent.Add(t.keepaliveEvery())), 0))
+			continue
 		case <-tick.C:
 		}
+		sent = time.Now()
+		tick.Reset(t.keepaliveEvery())
 		if pending != nil {
 			select {
 			case <-pending:

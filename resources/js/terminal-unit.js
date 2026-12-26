@@ -303,6 +303,11 @@ const CLOCK_GAP_MS = 7500;
 // How long after a picture of another window was painted the terminal's output ends it.
 const PICTURE_MS = 1500;
 
+// The cursor stops blinking after this long with nothing typed and nothing printed, and
+// starts again at the next key (the power pass, 2026-12-26: an endless 1 s blink keeps
+// the renderer drawing a frame a second on an idle phone). See _cursorAwake.
+export const BLINK_QUIET_MS = 5000;
+
 // Map any stored/legacy value onto a valid mode. The old two-state setting used
 // 'passthrough' for what is now 'app'.
 import { defaultScrollMode, onScrollDefaultChange } from './scroll-default.js';
@@ -641,6 +646,10 @@ export class TerminalUnit {
     // Open terminal
     const container = this.terminalEl;
     this.terminal.open(container);
+    this._cursorAwake(true);
+    // A tap or click after a quiet spell probes this region's link at once (link-health.js
+    // touched): the idle probe is rare now (one region per page, 30 s on cellular).
+    container.addEventListener('pointerdown', () => this.noteTouch(), { capture: true, passive: true });
     this._bindImagePaste(container);
     // A native host that supplies the keyboard (host bridge hostInput): the page
     // then never focuses this terminal by itself (host-input.js).
@@ -887,6 +896,7 @@ export class TerminalUnit {
     this.terminal.onData((data) => {
       const reply = tellsUserInput && !this._userInputNext;
       this._userInputNext = false;
+      if (!reply) this._cursorAwake(true);
       // While a hover preview borrows this terminal, the screen shows ANOTHER
       // window but keyboard focus (and this handler) still belong to the region's
       // real, hidden one. Sending would type into a window the user can't see —
@@ -2747,6 +2757,7 @@ export class TerminalUnit {
 
     switch (type) {
       case MSG.Output:
+        this._cursorAwake(false);
         // Decode base64 to Uint8Array for proper UTF-8 handling
         const binaryString = atob(payload);
 
@@ -3420,6 +3431,7 @@ export class TerminalUnit {
     this._settleOpen({ ok: false, reason: 'destroyed' });
     this._settlePings({ ok: false, reason: 'destroyed' });
     this._stopLiveness();    // else a closed region keeps pinging a dead socket forever
+    if (this._blinkTimer) { clearTimeout(this._blinkTimer); this._blinkTimer = null; }
     if (this.onRecovery) this.onRecovery('forget', this);
     if (this._unsubScrollDefault) { try { this._unsubScrollDefault(); } catch (e) {} this._unsubScrollDefault = null; }
     if (this._unsubState) { try { this._unsubState(); } catch (e) {} this._unsubState = null; }
@@ -3788,6 +3800,42 @@ export class TerminalUnit {
 
   noteHidden() {
     this.link.setActive(false);
+    this._judge();
+  }
+
+  // Is this region the page's one idle prober (SplitManager._syncProber: the focused
+  // region on screen)? The others probe only when used or woken (link-health.js).
+  setProber(v) {
+    if (this.link.setProber(v)) this._judge();
+  }
+
+  // The idle probe's period for the network path the host reported (setNetworkPath).
+  setIdleProbeMs(ms) {
+    if (this.link.setIdleProbeMs(ms)) this._judge();
+  }
+
+  // The cursor blinks while something happens: input (true) starts it again, output only
+  // keeps a blinking one going; BLINK_QUIET_MS after the last of either it stops. One
+  // timer, re-armed only when it fires early (not on every frame).
+  _cursorAwake(input) {
+    const t = this.terminal;
+    if (!t || this.destroyed) return;
+    this._blinkLast = Date.now();
+    if (input && !t.options.cursorBlink) t.options.cursorBlink = true;
+    if (t.options.cursorBlink && !this._blinkTimer) this._blinkTimer = setTimeout(() => this._cursorQuiet(), BLINK_QUIET_MS);
+  }
+
+  _cursorQuiet() {
+    this._blinkTimer = null;
+    if (this.destroyed || !this.terminal) return;
+    const left = this._blinkLast + BLINK_QUIET_MS - Date.now();
+    if (left > 0) { this._blinkTimer = setTimeout(() => this._cursorQuiet(), left); return; }
+    this.terminal.options.cursorBlink = false;
+  }
+
+  // A tap or click on this terminal: after a quiet spell, probe its link now.
+  noteTouch() {
+    this.link.touched(Date.now());
     this._judge();
   }
 

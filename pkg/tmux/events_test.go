@@ -391,6 +391,54 @@ func TestAnOptionWriteRefreshesEveryWatcherAtOnce(t *testing.T) {
 	b.waitSend(t) // and another connection in this process
 }
 
+func TestAnnouncesBuffers(t *testing.T) {
+	for v, want := range map[string]bool{
+		"3.4": true, "3.4\n": true, "3.5a": true, "next-3.6": true, "4.0": true,
+		"3.3a": false, "3.2": false, "2.9a": false, "": false, "master": false,
+	} {
+		if got := announcesBuffers(v); got != want {
+			t.Errorf("announcesBuffers(%q) = %v, want %v", v, got, want)
+		}
+	}
+}
+
+// A tmux that announces paste buffers (3.4+) is never asked for its list: the
+// notifications are the event (item 304's once-a-second listing only stands in
+// for them on an older tmux).
+func TestWatcherNeverListsBuffersOnATmuxThatAnnouncesThem(t *testing.T) {
+	srv := oneSessionServer()
+	var lists atomic.Int32
+	ctrl := newControllerWithRunner("services", false, "", func(args ...string) (string, error) {
+		switch {
+		case len(args) > 0 && args[0] == "list-buffers":
+			lists.Add(1)
+		case len(args) > 2 && args[0] == "display-message" && args[2] == "#{version}":
+			return "3.4\n", nil
+		}
+		return srv.run(args...)
+	})
+	if err := ctrl.Start(); err != nil {
+		t.Fatal(err)
+	}
+	sends := make(chan struct{}, 64)
+	w := NewLayoutWatcher(ctrl, func() { sends <- struct{}{} })
+	w.Safety, w.BufferCheck, w.Debounce = time.Hour, 10*time.Millisecond, 5*time.Millisecond
+	w.start = func(string) (controlConn, error) { return newFakeConn(), nil }
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { w.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	<-sends // the attach catch-up
+	before := lists.Load()
+	time.Sleep(150 * time.Millisecond)
+	if n := w.BufferChecks.Load(); n != 0 {
+		t.Fatalf("%d buffer listings on a tmux that announces buffers", n)
+	}
+	if n := lists.Load() - before; n != 0 {
+		t.Fatalf("%d list-buffers while idle", n)
+	}
+}
+
 // Item 304: until tmux has announced a paste buffer, the watcher lists them and
 // refreshes when the list differs from the layout's; once announced it stops.
 func TestWatcherListsBuffersUntilTmuxAnnouncesThem(t *testing.T) {
