@@ -133,6 +133,7 @@ import { findKeep } from './find-keep.js';
 import { normalizeSwipeOrder, swipeStops, stripStops, runFor } from './swipe-order.js';
 import { tmuxIdOf } from './item-ref.js';
 import { IDLE_PROBE_MS, IDLE_PROBE_EXPENSIVE_MS } from './link-health.js';
+import { ActivityClock } from './capture-refresh.js';
 import {
   OTHER_SECTION, INITIAL_OTHER, isSwapPick, nextOtherState, otherPlacement, keyboardInsetUp, otherStartWindow, storedOther, otherSectionPatch, normalizeOtherArgs,
   closeViewCommand,
@@ -142,6 +143,9 @@ export class SplitManager {
   constructor(container) {
     this.container = container;   // #app — holds .region elements, .divider bars, and the shared sidebar
     this.units = [];
+    // Every window's #{window_activity} as last heard (capture-refresh.js): what the
+    // capture surfaces (pinned tiles, Exposé, the sidebar's warming) refresh by.
+    this.activityClock = new ActivityClock();
     // Scrollback readers (reader-view.js) on screen: each is what a pane shows, in
     // a pane of its own or over a pane's live view (see "views" below) — no tmux
     // client, no session, never saved in the shared split. Their reads are
@@ -5557,6 +5561,9 @@ export class SplitManager {
     }
     // The views' header strips draw the same light (see _paintHead).
     this._work = { workingById, workingSinceById, activityById };
+    // The activity clocks drive which captures are asked for (capture-refresh.js): a
+    // window on screen somewhere is asked for again when it printed, not on a timer.
+    if (activityById.size) this.activityClock.note(activityById);
     for (const v of this._allViews()) this._paintHead(v);
     // Raise/clear the attention flashes across the WHOLE server before anything is
     // rendered, so every surface below reads one settled answer.
