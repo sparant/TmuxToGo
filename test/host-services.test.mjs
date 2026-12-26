@@ -326,3 +326,41 @@ test('hosted: the shown service is the sidebar\'s focused view at once, so no wi
   assert.ok(refreshes > n, 'the close redraws them');
   assert.equal(sidebarCover(m.services.hostShownItem(), under), '');
 });
+
+// The power pass (2026-12-26): the services list is asked every 30 s only while the page
+// is on screen (90 s on an expensive path), never while hidden, and at once when shown
+// again; the pictures' timer runs only while a service is shown in the page.
+test('services poll: on screen only, slower on an expensive path; no picture timer with none shown', async () => {
+  const timers = new Map(); let nextId = 1;
+  const listeners = {};
+  const doc = { visibilityState: 'visible', addEventListener: (t, f) => { (listeners[t] ||= []).push(f); } };
+  const win = {
+    document: doc,
+    setInterval: (fn, ms) => { const id = nextId++; timers.set(id, { fn, ms }); return id; },
+    clearInterval: (id) => { timers.delete(id); },
+    setTimeout: () => 0,
+  };
+  let refreshes = 0;
+  const model = stubModel([{ name: 'nb', url: 'http://127.0.0.1:40124/', frameable: true, alive: true }]);
+  model.refresh = async () => { refreshes++; };
+  model.failures = 0;
+  const m = fakeManager();
+  const sf = new ServiceFrames(m, { win, model, store: memStore(), strip: {} });
+  sf.start();
+  await tick();
+  const periods = () => [...timers.values()].map((t) => t.ms).sort((a, b) => a - b);
+  assert.deepEqual(periods(), [30000], 'only the list poll: no service is shown, so no picture timer');
+  assert.equal(refreshes, 1);
+  sf.setExpensivePath(true);
+  assert.deepEqual(periods(), [90000]);
+  doc.visibilityState = 'hidden';
+  for (const f of listeners.visibilitychange) f();
+  assert.deepEqual(periods(), [], 'hidden: no timer at all');
+  doc.visibilityState = 'visible';
+  for (const f of listeners.visibilitychange) f();
+  await tick();
+  assert.deepEqual(periods(), [90000]);
+  assert.equal(refreshes, 2, 'shown again: asked at once');
+  sf.setExpensivePath(false);
+  assert.deepEqual(periods(), [30000]);
+});
