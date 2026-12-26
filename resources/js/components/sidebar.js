@@ -1722,13 +1722,16 @@ class TmuxToGoSidebar extends LitElement {
       if (this._capScrollT) return;
       this._capScrollT = setTimeout(() => { this._capScrollT = null; this._capFeed?.poke(); }, 150);
     };
+    // The list scrolls inside the shadow root or the element itself: hear both.
     this.renderRoot?.addEventListener?.('scroll', this._onCapScroll, true);
+    this.addEventListener('scroll', this._onCapScroll, true);
   }
 
   _stopCapturePoll() {
     this._capFeed?.stop();
     this._capFeed = null;
     this.renderRoot?.removeEventListener?.('scroll', this._onCapScroll, true);
+    this.removeEventListener('scroll', this._onCapScroll, true);
     clearTimeout(this._capScrollT); this._capScrollT = null;
   }
 

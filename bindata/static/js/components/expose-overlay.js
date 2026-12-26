@@ -1111,12 +1111,15 @@ class TmuxToGoExpose extends LitElement {
       if (this._feedScrollT) return;
       this._feedScrollT = setTimeout(() => { this._feedScrollT = null; this._feed?.poke(); }, 150);
     };
+    // The list scrolls inside the shadow root or the element itself: hear both.
     this.renderRoot?.addEventListener?.('scroll', this._onFeedScroll, true);
+    this.addEventListener('scroll', this._onFeedScroll, true);
   }
 
   _stopFeed() {
     this._feed?.stop();
     this.renderRoot?.removeEventListener?.('scroll', this._onFeedScroll, true);
+    this.removeEventListener('scroll', this._onFeedScroll, true);
     clearTimeout(this._feedScrollT); this._feedScrollT = null;
   }
 
