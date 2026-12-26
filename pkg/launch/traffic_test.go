@@ -152,6 +152,39 @@ func TestReportTraffic(t *testing.T) {
 	}
 }
 
+// The reporter keeps no ticker: once a line is out and nothing moves, it does
+// not wake at all (the phone, 2026-12-25: a 250 ms tick for the whole session),
+// and the next byte still gets its line.
+func TestReportTrafficSleepsWhileNothingMoves(t *testing.T) {
+	var out syncBuffer
+	tr := &traffic{}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		reportTraffic(ctx, &out, tr, 60*time.Millisecond, 20*time.Millisecond, time.Hour, nil)
+	}()
+	defer func() { cancel(); <-done }()
+	time.Sleep(100 * time.Millisecond)
+	if n := tr.wakeups.Load(); n > 1 {
+		t.Fatalf("woke %d times before the first byte", n)
+	}
+	tr.add(100, true)
+	tr.add(1000, false)
+	waitFor(t, func() bool { return strings.Contains(out.String(), "first load") })
+	time.Sleep(50 * time.Millisecond)
+	before := tr.wakeups.Load()
+	time.Sleep(400 * time.Millisecond) // more than six intervals of quiet
+	if n := tr.wakeups.Load() - before; n != 0 {
+		t.Fatalf("woke %d times in 400ms with nothing moving", n)
+	}
+	tr.add(500, false)
+	waitFor(t, func() bool { return strings.Contains(out.String(), "last 60ms: 0 requests, 500 B down") })
+	if n := tr.wakeups.Load() - before; n > 3 {
+		t.Errorf("%d wake-ups for one late byte, want a wake and its line", n)
+	}
+}
+
 // A page that never goes quiet still gets its first line, loadMax in.
 func TestReportTrafficFirstLoadCapped(t *testing.T) {
 	var out syncBuffer
