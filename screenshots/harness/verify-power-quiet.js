@@ -61,9 +61,9 @@ const VISIBLE = `(el) => {
 async function main() {
   // Everything quiet: the harness's printing panes (a rolling build, a request log, htop)
   // would defer the idle probe for ever (any frame does) and keep their windows busy.
-  for (const l of tmux(`list-panes -a -F '#{pane_id} #{pane_current_command}'`).split('\n')) {
-    const [pane, cmd] = l.split(' ');
-    if (pane && !['bash', 'sh', 'zsh', 'sleep'].includes(cmd)) tmux(`respawn-pane -k -t ${pane} 'sleep 100000'`);
+  // (The scripts run as bash, so every pane goes, not only the obvious ones.)
+  for (const pane of tmux(`list-panes -a -F '#{pane_id}'`).split('\n')) {
+    if (pane) tmux(`respawn-pane -k -t ${pane} 'sleep 100000'`);
   }
   // 40 quiet windows.
   for (let i = 0; i < 40; i++) tmux(`new-window -d -t dev -n quiet${i} 'sleep 100000'`);
@@ -92,11 +92,19 @@ async function main() {
   await mgr((m, q) => { const u = m.units[1]; u.selectWindowAs?.('pick', q); }, quiet[1]);
   await mgr((m) => m.focus(m.units[0]));
   await sleep(3000);
-  const p0 = await mgr((m) => m.units.map((u) => u._pingsSent));
+  const p0 = await mgr((m) => {
+    const u = m.units[0];
+    u.__frames = {};
+    const h = u.handleMessage.bind(u);
+    u.handleMessage = (d) => { u.__frames[d[0]] = (u.__frames[d[0]] || 0) + 1; return h(d); };
+    return m.units.map((x) => x._pingsSent);
+  });
   await sleep(14000);
   const p1 = await mgr((m) => m.units.map((u) => u._pingsSent));
+  const why = await mgr((m) => { const u = m.units[0], l = u.link, t = Date.now();
+    return JSON.stringify({ frames: u.__frames, prober: l._prober, active: l._active, open: l._open, sinceInbound: t - l._lastInboundAt, next: l.nextEventAt(t) ? l.nextEventAt(t) - t : 0, timer: !!u._liveTimer }); });
   check('setup: two views', p0.length === 2, JSON.stringify(p0));
-  check('the focused view idle-probes', p1[0] - p0[0] >= 1, `pings ${p0[0]} -> ${p1[0]} in 14 s`);
+  check('the focused view idle-probes', p1[0] - p0[0] >= 1, `pings ${p0[0]} -> ${p1[0]} in 14 s; ${why}`);
   check('the other view does not', p1[1] - p0[1] === 0, `pings ${p0[1]} -> ${p1[1]} in 14 s (each pinged every 6 s before)`);
   const box = await mgr((m) => { const r = m.units[1].terminalEl.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
   const before = (await mgr((m) => m.units[1]._pingsSent));

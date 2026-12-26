@@ -96,3 +96,16 @@ test('a quiet pinned tile is asked again only every QUIET_POLL_MS', () => {
   assert.deepEqual(dueCaptures(['@1'], { clock: c, asked, now: T + 5000, quietPollMs: 5000 }), ['@1']);
   assert.deepEqual(dueCaptures(['@1'], { clock: c, asked, now: T + 60_000 }), [], 'without it: never');
 });
+
+test('a re-render does not push the next ask later', async () => {
+  const vis = { ids: ['@1'] };
+  const r = rig(vis);
+  r.feed.quietPollMs = 5000;
+  r.clock.note({ '@1': 'a' });
+  r.feed.start();
+  assert.equal([...r.timers.values()][0].ms, 5000);
+  await new Promise((res) => setTimeout(res, 30));
+  r.feed.poke();
+  const ms = [...r.timers.values()][0].ms;
+  assert.ok(ms <= 4975, `re-armed for ${ms} ms, not a fresh 5000`);
+});

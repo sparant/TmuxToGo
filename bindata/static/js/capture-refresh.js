@@ -178,9 +178,17 @@ export class CaptureFeed {
         try { this.onAsk?.(due); } catch (e) { /* the surface's own */ }
       }
     }
-    const wait = retry ? (this.cache?.debounceMs || 200) + 10
-      : anyBusy(ids, this.clock, now) ? this.pollMs
-      : ids.length && this.quietPollMs > 0 ? this.quietPollMs : 0;
+    // The next moment one of them comes due again (a re-render must not push it later).
+    let wait = 0;
+    if (retry) wait = (this.cache?.debounceMs || 200) + 10;
+    else {
+      for (const id of ids) {
+        const period = this.clock?.busy?.(id, now) ? this.pollMs : this.quietPollMs;
+        if (!(period > 0) || !Number.isFinite(period)) continue;
+        const left = Math.max(1, (this.asked.get(id) || now) + period - now);
+        if (!wait || left < wait) wait = left;
+      }
+    }
     if (wait) this._timer = this.timers.setTimeout(() => { this._timer = null; this.poke(); }, wait);
   }
 }
