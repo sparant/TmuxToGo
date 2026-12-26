@@ -14,8 +14,9 @@
 //     printed since it was last asked (its #{window_activity} clock moved: ActivityClock,
 //     fed from every layout and activity update), and, while it keeps printing (busy:
 //     its clock moved within BUSY_MS), again every pollMs, so a live tile stays live;
-//   - a quiet window on screen is not asked again at all: the server would only answer
-//     `same`. With nothing busy on screen no timer runs.
+//   - a quiet window on screen is not asked again (the server would only answer `same`),
+//     except a pinned tile, every QUIET_POLL_MS (see there). With nothing busy on screen
+//     (and no pinned tile) no timer runs.
 // Window metadata (which windows exist, their names) comes from the layout pushes that
 // tmux's change events drive; a surface that lists windows from captures (Exposé) asks
 // for all of them once more only when that set changes (ActivityClock `membership`).
@@ -25,6 +26,12 @@
 
 // How often a busy window on screen is asked again.
 export const LIVE_POLL_MS = 1500;
+// A pinned tile is a live preview: tmux's activity clock does not move for everything a
+// window shows (typing at a prompt in the window a client is on left it still for 14 s and
+// more in the harness), and only a forced capture sees past the server's own reuse of a
+// capture whose clock did not move. So a QUIET pinned tile on screen is still asked for,
+// every QUIET_POLL_MS rather than every 1.5 s; Exposé and the sidebar ask quiet ones never.
+export const QUIET_POLL_MS = 5000;
 // How long after its activity clock last moved a window counts as busy. The clocks reach
 // the page with the server's layout refreshes (an event, or the 5 s safety refresh), so a
 // window that keeps printing moves at least every ~5 s: two of those, and a little.
@@ -66,12 +73,14 @@ export class ActivityClock {
 }
 
 // Which of `ids` (on screen) to ask for now. `asked` maps id -> when it was last asked.
-export function dueCaptures(ids, { clock, asked, now = Date.now(), pollMs = LIVE_POLL_MS }) {
+// quietPollMs (0: never) asks a quiet one again after that long.
+export function dueCaptures(ids, { clock, asked, now = Date.now(), pollMs = LIVE_POLL_MS, quietPollMs = 0 }) {
   return ids.filter((id) => {
     const t = asked.get(id);
     if (!t) return true;                          // just came into view
     if (clock && clock.movedAt(id) > t) return true;   // printed since
-    return !!clock && clock.busy(id, now) && now - t >= pollMs;
+    if (!!clock && clock.busy(id, now)) return now - t >= pollMs;
+    return quietPollMs > 0 && now - t >= quietPollMs;
   });
 }
 
@@ -109,12 +118,13 @@ export function onScreen(el) {
 // `visible()` returns, whenever poke() is called (a render, a scroll, a page turn), when
 // the activity clock moves, and on a timer only while a visible window is busy.
 export class CaptureFeed {
-  constructor({ cache, clock, visible, force = false, pollMs = LIVE_POLL_MS, onMembership = null, onAsk = null, timers = globalThis }) {
+  constructor({ cache, clock, visible, force = false, pollMs = LIVE_POLL_MS, quietPollMs = 0, onMembership = null, onAsk = null, timers = globalThis }) {
     this.cache = cache;
     this.clock = clock;
     this.visible = visible;
     this.force = force;
     this.pollMs = pollMs;
+    this.quietPollMs = quietPollMs;
     this.onMembership = onMembership;
     this.onAsk = onAsk;
     this.timers = timers;
@@ -158,7 +168,7 @@ export class CaptureFeed {
     let ids = [];
     try { ids = [...new Set(this.visible() || [])]; } catch (e) { ids = []; }
     const now = Date.now();
-    const due = dueCaptures(ids, { clock: this.clock, asked: this.asked, now, pollMs: this.pollMs });
+    const due = dueCaptures(ids, { clock: this.clock, asked: this.asked, now, pollMs: this.pollMs, quietPollMs: this.quietPollMs });
     let retry = false;
     if (due.length) {
       const sent = this.cache?.request?.(due, this.force);
@@ -168,7 +178,9 @@ export class CaptureFeed {
         try { this.onAsk?.(due); } catch (e) { /* the surface's own */ }
       }
     }
-    const wait = retry ? (this.cache?.debounceMs || 200) + 10 : anyBusy(ids, this.clock, now) ? this.pollMs : 0;
+    const wait = retry ? (this.cache?.debounceMs || 200) + 10
+      : anyBusy(ids, this.clock, now) ? this.pollMs
+      : ids.length && this.quietPollMs > 0 ? this.quietPollMs : 0;
     if (wait) this._timer = this.timers.setTimeout(() => { this._timer = null; this.poke(); }, wait);
   }
 }

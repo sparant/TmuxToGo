@@ -87,3 +87,12 @@ test('a capture that came anyway counts as asked', () => {
   r.feed.poke();
   assert.equal(r.asks.length, 1, '@5 arrived (another surface asked): not asked again');
 });
+
+test('a quiet pinned tile is asked again only every QUIET_POLL_MS', () => {
+  const c = new ActivityClock();
+  c.note({ '@1': 'a' }, T);
+  const asked = new Map([['@1', T]]);
+  assert.deepEqual(dueCaptures(['@1'], { clock: c, asked, now: T + 4999, quietPollMs: 5000 }), []);
+  assert.deepEqual(dueCaptures(['@1'], { clock: c, asked, now: T + 5000, quietPollMs: 5000 }), ['@1']);
+  assert.deepEqual(dueCaptures(['@1'], { clock: c, asked, now: T + 60_000 }), [], 'without it: never');
+});

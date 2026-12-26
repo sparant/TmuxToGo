@@ -1713,6 +1713,9 @@ class TmuxToGoSidebar extends LitElement {
       cache,
       clock: this.unit?.manager?.activityClock,
       visible: () => this._rowIdsInView(),
+      // No thumbnails here, only warming: a busy row is asked again when its clock moves
+      // (about every 5 s), not on the live tiles' 1.5 s.
+      pollMs: Infinity,
     });
     this._capFeed.start();
     this._onCapScroll ??= () => {

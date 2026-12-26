@@ -79,7 +79,7 @@ import { xtermTheme, loadTheme } from '../term-theme.js';
 import { FALLBACK_STACK } from '../font-family.js';
 import { bindDoubleTap } from '../double-tap.js';
 import { emptyTapAction, PressKind } from '../empty-tap.js';
-import { CaptureFeed, onScreen } from '../capture-refresh.js';
+import { CaptureFeed, onScreen, QUIET_POLL_MS } from '../capture-refresh.js';
 import {
   terminalContentBox, cropBox, fitTransform, CropTracker, sameBox,
 } from '../content-bounds.js';
@@ -2490,8 +2490,8 @@ export class TmuxToGoPip extends LitElement {
   }
 
   // Captures for the tiles on screen only, asked when a tile comes into view, when its
-  // window printed (the activity clock), and every LIVE_POLL_MS while it keeps printing
-  // (capture-refresh.js). The old poll forced a capture of every pinned window every
+  // window printed (the activity clock), every LIVE_POLL_MS while it keeps printing, and
+  // every QUIET_POLL_MS while it does not (capture-refresh.js). The old poll forced a capture of every pinned window every
   // 1.5 s, on screen or not, changed or not (the power pass, 2026-12-26).
   _ensurePolling() {
     if (!this._feed) {
@@ -2499,6 +2499,7 @@ export class TmuxToGoPip extends LitElement {
         cache: this.cache,
         clock: this.manager?.activityClock,
         force: true,
+        quietPollMs: QUIET_POLL_MS,
         visible: () => this._feedIds(),
         // An ask left unanswered for STALE_MS tags its tile (_checkStale).
         onAsk: () => { clearTimeout(this._staleTimer); this._staleTimer = setTimeout(() => this._checkStale(), STALE_MS + 50); },
