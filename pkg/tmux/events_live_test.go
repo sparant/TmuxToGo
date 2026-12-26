@@ -259,10 +259,14 @@ func TestLiveWatcherIsSilentWhenIdle(t *testing.T) {
 	if sf < 2 || sf > 5 {
 		t.Fatalf("%d safety refreshes in 2.5s at %v", sf, safety)
 	}
-	// Beside the refreshes: one list-buffers a second at most (checkBuffers).
+	// Beside the refreshes: one list-buffers a second at most (checkBuffers), and
+	// none on a tmux that announces buffers itself (3.4+).
 	bc := r.w.BufferChecks.Load() - bc0
 	if bc > 3 {
 		t.Fatalf("%d paste buffer listings in 2.5s", bc)
+	}
+	if v, _ := r.ext("display-message", "-p", "#{version}"); announcesBuffers(v) && bc != 0 {
+		t.Fatalf("%d paste buffer listings in 2.5s on tmux %s, which announces buffers", bc, strings.TrimSpace(v))
 	}
 	if calls > sf*(per+1)+bc {
 		t.Fatalf("%d tmux commands while idle, more than %d safety refreshes account for", calls, sf)

@@ -248,7 +248,8 @@ func (c *execConn) Close() {
 //   - ttg-state: the shared options a layout carries (UI state blobs, scrollback
 //     marks, the clipboard ring, the application rules).
 //
-// Paste buffers are NOT subscribed (see checkBuffers): tmux 3.2a's server exits
+// Paste buffers are NOT subscribed (tmux 3.4 announces them, older ones are
+// listed: see checkBuffers): tmux 3.2a's server exits
 // when a subscription reads #{buffer_created} while it holds no buffer.
 func (c *Controller) subscriptions() []string {
 	opts := append([]string{}, c.stateReadOrder()...)
@@ -295,6 +296,9 @@ type LayoutWatcher struct {
 	// goroutine only).
 	checkedID string
 	checkedOK bool
+	// versionKnown / bufferNotes cache tmuxAnnouncesBuffers (Run's goroutine only).
+	versionKnown bool
+	bufferNotes  bool
 
 	// Counters, for tests and the latency measurements.
 	EventRefreshes  atomic.Int64
@@ -344,7 +348,14 @@ func removeWatcher(ch chan struct{}) {
 	watchers.mu.Unlock()
 }
 
-// DefaultSafety is the safety refresh period.
+// DefaultSafety is the safety refresh period. It stays (2026-12-26, the power
+// pass): it is the only thing that carries #{window_activity} to the page while
+// tmux is otherwise quiet (control mode sends no notification for pane output
+// with no-output set, and a subscription to every window's activity clock would
+// fire once a second for every printing window, sending more, not less), and the
+// page's activity-driven capture refreshes and work lights read those clocks. It
+// costs the server one layout read every 5 s and sends the browser only what
+// changed (layout_delta.go): nothing at all while every window is idle.
 const DefaultSafety = 5 * time.Second
 
 // DefaultBufferCheck is the paste buffer listing period.
@@ -353,13 +364,39 @@ const DefaultBufferCheck = time.Second
 // checkBuffers reports whether tmux's paste buffer list differs from the one the
 // layout carries. tmux older than 3.4 sends no %paste-buffer-changed or -deleted,
 // so there a buffer set outside tmuxtogo would wait for the safety refresh (item
-// 304). The rule: until the control client has announced a paste buffer once, the
-// watcher lists them itself.
+// 304). The rule: on a tmux that announces buffers (3.4 and later, by its
+// #{version}: announcesBuffers) the watcher never lists them, the notifications
+// are the event; on an older or unknown one, until the control client has
+// announced a paste buffer once, the watcher lists them itself.
 func (w *LayoutWatcher) checkBuffers() bool {
 	w.BufferChecks.Add(1)
 	refs, err := w.ctrl.ListBuffers()
 	l := w.ctrl.GetLayout()
 	return err == nil && l != nil && !slices.Equal(refs, l.Buffers)
+}
+
+// announcesBuffers reports whether a tmux of this #{version} sends
+// %paste-buffer-changed and %paste-buffer-deleted (3.4 and later). Versions look
+// like "3.4", "3.3a" or "next-3.5"; anything else is not known to, and false.
+func announcesBuffers(version string) bool {
+	v := strings.TrimPrefix(strings.TrimSpace(version), "next-")
+	var major, minor int
+	if n, _ := fmt.Sscanf(v, "%d.%d", &major, &minor); n != 2 {
+		return false
+	}
+	return major > 3 || major == 3 && minor >= 4
+}
+
+// tmuxAnnouncesBuffers asks the server its version once per watcher (Run's
+// goroutine only); a failed ask is asked again at the next attach.
+func (w *LayoutWatcher) tmuxAnnouncesBuffers() bool {
+	if !w.versionKnown {
+		out, err := w.ctrl.runTmux("display-message", "-p", "#{version}")
+		if err == nil && strings.TrimSpace(out) != "" {
+			w.versionKnown, w.bufferNotes = true, announcesBuffers(out)
+		}
+	}
+	return w.bufferNotes
 }
 
 // NewLayoutWatcher watches ctrl's server through its own socket. send pushes the
@@ -442,7 +479,7 @@ func (w *LayoutWatcher) Run(ctx context.Context) {
 		parser   NoteParser
 		attached string // session id the control client sits on
 		heard    bool   // the current client has said anything at all
-		told     bool   // the current client has announced a paste buffer
+		told     bool   // buffers are announced: by this tmux's version, or the client has announced one
 		failures int    // consecutive attaches that died silent
 		retryAt  time.Time
 		backoff  = time.Second
@@ -514,7 +551,7 @@ func (w *LayoutWatcher) Run(ctx context.Context) {
 		if conn == nil && w.start != nil && failures < 5 && !time.Now().Before(retryAt) {
 			if id, ok := w.target(); ok {
 				if c, err := w.start(id); err == nil {
-					conn, lines, attached, heard, told = c, c.Lines(), id, false, false
+					conn, lines, attached, heard, told = c, c.Lines(), id, false, w.tmuxAnnouncesBuffers()
 					parser = NoteParser{}
 					w.Attaches.Add(1)
 					for _, s := range w.ctrl.subscriptions() {
