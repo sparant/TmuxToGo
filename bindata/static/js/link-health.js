@@ -47,7 +47,19 @@
 // something, and with it a wholly idle tab talks to the server forever. Six seconds is
 // the compromise — any inbound frame defers it, so a window that is doing anything at
 // all never probes, and a hidden tab does not probe at all (see setActive).
+//
+// One prober per page (the power pass, 2026-12-26: the phone used 37% of its battery
+// in 2.5 h, about 24 exchanges a minute while idle, most of them these probes, one per
+// terminal, the parked one included). Only the region the page names (setProber: the
+// focused region on screen) idle-probes; the others still probe on everything listed
+// under "WHAT COUNTS AS AN ASK" and on a wake. On a path the host says is expensive
+// (cellular: setIdleProbeMs(IDLE_PROBE_EXPENSIVE_MS)) the idle probe waits 30 s.
 export const IDLE_PROBE_MS = 6000;
+export const IDLE_PROBE_EXPENSIVE_MS = 30000;
+// A keystroke or a tap after this long with nothing from the server probes AT ONCE
+// rather than after the grace below: with the idle probe rarer (one region, 30 s on
+// cellular), the moment you come back to a quiet link is when its state is least known.
+export const QUIET_ASK_MS = 6000;
 // How long after an interaction we wait for the shell to answer on its own before
 // spending a Ping. Long enough that ordinary echo beats us to it (so typing does not
 // generate a probe per keystroke), short enough that a dead link is caught while you
@@ -100,6 +112,7 @@ export class LinkHealth {
     this._everOpen = false;
     this._online = true;      // navigator.onLine
     this._active = true;      // is the tab visible? (hidden tabs do not idle-probe)
+    this._prober = true;      // is this the page's one idle prober? (setProber)
     this._lastInboundAt = 0;  // any frame from the server: defers the idle probe
     this._awaitingSince = 0;  // oldest ask we have not been answered for (0 = none)
     this._probeAt = 0;        // the most recent unanswered Ping (0 = none outstanding)
@@ -148,6 +161,31 @@ export class LinkHealth {
   // is not trusted on the way back in, either: see resumed().
   setActive(v) { this._active = !!v; }
 
+  // Is this the page's one idle prober? Only one region of a page idle-probes (the
+  // focused one on screen); the rest are asked about only when used or woken. Returns
+  // whether it changed.
+  setProber(v) {
+    const p = !!v;
+    if (p === this._prober) return false;
+    this._prober = p;
+    return true;
+  }
+
+  // The idle probe's period: IDLE_PROBE_MS, or IDLE_PROBE_EXPENSIVE_MS on a path the
+  // host says is expensive. Returns whether it changed.
+  setIdleProbeMs(ms) {
+    const v = Number(ms) > 0 ? Number(ms) : IDLE_PROBE_MS;
+    if (v === this.idleProbeMs) return false;
+    this.idleProbeMs = v;
+    return true;
+  }
+
+  // The user touched this region (a tap, a click). Nothing is asked of the server, so
+  // nothing is awaited; but after a quiet spell it is a reason to probe now.
+  touched(now) {
+    if (this._open && now - this._lastInboundAt >= QUIET_ASK_MS) this._suspect = true;
+  }
+
   // Our clock stopped, not theirs — a suspended laptop, a throttled background tab, or
   // simply the tab becoming visible again after a while.
   //
@@ -191,6 +229,8 @@ export class LinkHealth {
   // the question, and a burst of typing is one wait, not thirty.
   asked(now) {
     if (!this._awaitingSince) this._awaitingSince = now;
+    // After a quiet spell, do not wait out the grace for the echo: probe now.
+    if (now - this._lastInboundAt >= QUIET_ASK_MS) this._suspect = true;
   }
 
   // A Ping went out.
@@ -246,6 +286,7 @@ export class LinkHealth {
     if (this._suspect) return true;           // we have a reason; visibility doesn't gate it
     if (!this._active) return false;          // hidden: no probing on spec
     if (this._awaitingSince && now - this._awaitingSince >= this.graceMs) return true;
+    if (!this._prober) return false;          // another region idle-probes for the page
     return now - this._lastInboundAt >= this.idleProbeMs;
   }
 
@@ -272,7 +313,7 @@ export class LinkHealth {
       at.push(canProbe);
     } else {
       if (this._awaitingSince) at.push(Math.max(canProbe, this._awaitingSince + this.graceMs));
-      if (this._active) at.push(Math.max(canProbe, this._lastInboundAt + this.idleProbeMs));
+      if (this._active && this._prober) at.push(Math.max(canProbe, this._lastInboundAt + this.idleProbeMs));
     }
     if (this._awaitingSince) {
       const slow = this._awaitingSince + this.slowAfter();

@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import {
   LinkHealth, LIVE, SLOW, LOST,
   IDLE_PROBE_MS, INTERACTION_GRACE_MS, PROBE_SPACING_MS, MIN_SLOW_MS, STALL_MS,
+  IDLE_PROBE_EXPENSIVE_MS, QUIET_ASK_MS,
 } from '../resources/js/link-health.js';
 
 // A link that is up and has just been heard from. t is an arbitrary epoch.
@@ -236,4 +237,56 @@ test('a suspect link asks to be probed right now', () => {
   const h = open();
   h.resumed(T + 3600_000);
   assert.equal(h.nextEventAt(T + 3600_000), T + 3600_000, 'not on the next beat — now');
+});
+
+// ----- the power pass (2026-12-26): one idle prober per page, 30 s on cellular -----
+
+test('a region that is not the page\'s prober never idle-probes, and schedules nothing for it', () => {
+  // The phone: two terminals (one parked off screen) each pinged every 6 s.
+  const h = open();
+  assert.equal(h.setProber(false), true);
+  assert.equal(h.setProber(false), false, 'no change, no news');
+  assert.equal(h.dueProbe(T + 10 * IDLE_PROBE_MS), false);
+  assert.equal(h.nextEventAt(T), 0, 'quiescent: only an event can move it');
+  // …but what the user does to it is still checked (the grace, then a Ping)…
+  h.asked(T + 1000);
+  assert.equal(h.dueProbe(T + 1000 + INTERACTION_GRACE_MS), true);
+  // …and a wake still probes it at once.
+  const w = open(); w.setProber(false); w.resumed(T + 5000);
+  assert.equal(w.dueProbe(T + 5000), true);
+  // Made the prober again: back on the idle schedule.
+  const b = open(); b.setProber(false); b.setProber(true);
+  assert.equal(b.nextEventAt(T), T + IDLE_PROBE_MS);
+});
+
+test('on an expensive path the idle probe waits 30 s', () => {
+  const h = open();
+  assert.equal(h.setIdleProbeMs(IDLE_PROBE_EXPENSIVE_MS), true);
+  assert.equal(h.dueProbe(T + IDLE_PROBE_MS), false);
+  assert.equal(h.dueProbe(T + IDLE_PROBE_EXPENSIVE_MS), true);
+  assert.equal(h.nextEventAt(T), T + IDLE_PROBE_EXPENSIVE_MS);
+  h.setIdleProbeMs(0);   // back to the default
+  assert.equal(h.nextEventAt(T), T + IDLE_PROBE_MS);
+});
+
+test('a keystroke after a quiet spell probes at once; one during traffic waits for the echo', () => {
+  const h = open();
+  h.setIdleProbeMs(IDLE_PROBE_EXPENSIVE_MS);
+  const late = T + QUIET_ASK_MS + 1;
+  h.asked(late);
+  assert.equal(h.dueProbe(late), true, 'not after the grace: now');
+  const busy = open();
+  busy.inbound(T + 5000);
+  busy.asked(T + 5500);
+  assert.equal(busy.dueProbe(T + 5500), false, 'echo is expected to answer first');
+});
+
+test('a tap after a quiet spell probes at once, and a tap during traffic asks nothing', () => {
+  const h = open();
+  h.setProber(false);
+  h.touched(T + 1000);
+  assert.equal(h.dueProbe(T + 1000), false);
+  assert.equal(h.state(T + 60_000), LIVE, 'a tap is not an ask: nothing is awaited');
+  h.touched(T + QUIET_ASK_MS + 10);
+  assert.equal(h.dueProbe(T + QUIET_ASK_MS + 10), true);
 });

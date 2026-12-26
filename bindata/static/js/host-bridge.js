@@ -119,6 +119,11 @@
 // typed and the answer's `text` goes into the host's draft. Types: PNG, JPEG, GIF,
 // WebP. The answer is posted once per accepted command: pasteImageResult.
 //
+// The network path (feature `networkPath`, still bridge 2): the command networkPath
+// { expensive: true | false }, sent by the host after hello and on every path change
+// (iOS: NWPath.isExpensive || isConstrained). On an expensive path the page probes its idle
+// link every 30 s instead of 6 s and asks for the services list every 90 s instead of 30 s.
+//
 // Version 2 adds input (host-input.js): the commands key, text and paste, the
 // profile flag hostInput and the state field inputTarget. Nothing version 1
 // defined changed. The DOM side of key delivery and focus tracking is injected as
@@ -322,6 +327,15 @@ export const PASTE_IMAGE_COMMANDS = Object.freeze(['pasteImage']);
 // views) joins the clipboard ring as a copy, announced like a terminal's; the page writes
 // no clipboard (the host's already holds it). False for a non-string or empty text.
 export const ADOPT_COPY_FEATURE = 'adoptCopy';
+// With a manager that adapts to the network path (SplitManager.setNetworkPath; the power
+// pass, 2026-12-26): the feature and its command networkPath { expensive } — true on a path
+// that costs the phone (iOS NWPath.isExpensive or isConstrained: cellular, a personal
+// hotspot, Low Data Mode), false otherwise. The host sends it once after hello and again on
+// every path change. On an expensive path the page's idle link probe waits 30 s instead of
+// 6 s and the services list is asked every 90 s instead of 30 s. False when args is not
+// { expensive: boolean }. The launcher's own half is sshx Transport.SetExpensivePath.
+export const NETWORK_PATH_FEATURE = 'networkPath';
+export const NETWORK_PATH_COMMANDS = Object.freeze(['networkPath']);
 export const ADOPT_COPY_COMMANDS = Object.freeze(['adoptCopy']);
 // With a host-find source: a host draws the find field itself and drives the page's find
 // in scrollback (README § Host bridge, "Find driven by the host"): the commands, state.find,
@@ -1197,7 +1211,8 @@ export function createHostBridge({
         ...(findOn ? HOST_FIND_COMMANDS : []), ...(exFilterOn ? HOST_EXPOSE_FILTER_COMMANDS : []),
         ...(otherOn ? OTHER_TERMINAL_COMMANDS : []), ...(manager?.services ? SERVICES_COMMANDS : []),
         ...(typeof manager?.hostPasteImage === 'function' ? PASTE_IMAGE_COMMANDS : []),
-        ...(typeof manager?.adoptCopy === 'function' ? ADOPT_COPY_COMMANDS : [])],
+        ...(typeof manager?.adoptCopy === 'function' ? ADOPT_COPY_COMMANDS : []),
+        ...(typeof manager?.setNetworkPath === 'function' ? NETWORK_PATH_COMMANDS : [])],
     };
     hello.features = FEATURES.filter((f) => panels || !PANEL_FEATURES.includes(f));
     if (settings) hello.features.push(SETTINGS_FEATURE, OPEN_SETTINGS_FEATURE, HOST_HANDLES_FEATURE);
@@ -1210,6 +1225,7 @@ export function createHostBridge({
     if (composeOn) hello.features.push(COMPOSE_FEATURE);
     if (typeof manager?.hostPasteImage === 'function') hello.features.push(PASTE_IMAGE_FEATURE);
     if (typeof manager?.adoptCopy === 'function') hello.features.push(ADOPT_COPY_FEATURE);
+    if (typeof manager?.setNetworkPath === 'function') hello.features.push(NETWORK_PATH_FEATURE);
     if (manager?.services) hello.features.push(SERVICES_FEATURE, SERVICE_INSTANCES_FEATURE);
     if (typeof manager?.setApplicationProse === 'function') hello.features.push(APPLICATIONS_FEATURE);
     if (findOn) hello.features.push(HOST_FIND_FEATURE);
@@ -1693,6 +1709,12 @@ export function createHostBridge({
           return manager.pasteFromHost(args) === true;
         // Settings: change one option through the registry (the page's own buttons
         // call the same settings.set), or run one action.
+        case 'networkPath':
+          // Feature networkPath: what the network path costs (NETWORK_PATH_FEATURE). True
+          // when taken, changed or not.
+          if (typeof manager.setNetworkPath !== 'function' || !isObj(args) || typeof args.expensive !== 'boolean') return false;
+          manager.setNetworkPath({ expensive: args.expensive });
+          return true;
         case 'redraw':
           // The host showed its kept web view again: every terminal re-fits and tmux
           // repaints it (SplitManager.repairViews). True when the page will do so.
