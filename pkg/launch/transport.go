@@ -92,3 +92,13 @@ var ErrNoForward = errors.New("tmuxtogo runs on this machine; there is no forwar
 type Prewarmer interface {
 	Prewarm(ctx context.Context)
 }
+
+// PathAware is a Transport that adapts to what the network path costs. A
+// front-end that knows (the iPhone app reads NWPath.isExpensive and
+// isConstrained) calls SetExpensivePath on every path change; the SSH
+// transport (sshx) then spaces its keepalives out (45 s instead of 15 s), as
+// each one wakes the cellular radio. A transport that does not know the path
+// simply does not implement it.
+type PathAware interface {
+	SetExpensivePath(expensive bool)
+}

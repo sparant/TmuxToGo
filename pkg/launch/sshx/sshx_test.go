@@ -223,6 +223,42 @@ func TestHostKeys(t *testing.T) {
 	})
 }
 
+// On an expensive path (cellular) keepalives go at the longer period, and the
+// wait under way is re-timed at once both ways: the phone's radio is woken
+// for a keepalive at most every ExpensiveKeepaliveEvery.
+func TestExpensivePathSpacesKeepalives(t *testing.T) {
+	srv, tr := fixture(t, func(c *Config) {
+		c.KeepaliveEvery = 40 * time.Millisecond
+		c.ExpensiveKeepaliveEvery = time.Hour
+	})
+	ctx := ctxT(t)
+	a, err := tr.Start(ctx, launch.AttemptSpec{Grant: launch.TestingGrant(t), ForwardTo: "127.0.0.1:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if n := srv.Keepalives(); n < 4 {
+		t.Fatalf("%d keepalives in 300ms at 40ms", n)
+	}
+	tr.SetExpensivePath(true)
+	time.Sleep(50 * time.Millisecond) // one already on its way may land
+	n0 := srv.Keepalives()
+	time.Sleep(400 * time.Millisecond)
+	if n := srv.Keepalives() - n0; n != 0 {
+		t.Fatalf("%d keepalives in 400ms on an expensive path (period an hour)", n)
+	}
+	tr.SetExpensivePath(false)
+	time.Sleep(300 * time.Millisecond)
+	if n := srv.Keepalives() - n0; n < 4 {
+		t.Fatalf("%d keepalives in 300ms back on a cheap path", n)
+	}
+	select {
+	case <-waitChan(a):
+		t.Fatal("the connection ended")
+	default:
+	}
+}
+
 // A server that stops answering keepalives is dropped after the misses.
 func TestKeepaliveDropsDeadConnection(t *testing.T) {
 	srv, tr := fixture(t, func(c *Config) { c.KeepaliveEvery = 100 * time.Millisecond })

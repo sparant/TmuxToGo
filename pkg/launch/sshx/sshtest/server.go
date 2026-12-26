@@ -33,15 +33,16 @@ type Server struct {
 	ln     net.Listener
 	config *ssh.ServerConfig
 
-	mu      sync.Mutex
-	conns   map[*ssh.ServerConn]struct{}
-	execs   []string
-	auths   []string
-	closed  bool
-	refuse  bool
-	silent  bool
-	wg      sync.WaitGroup
-	accepts atomic.Int64
+	mu         sync.Mutex
+	conns      map[*ssh.ServerConn]struct{}
+	execs      []string
+	auths      []string
+	closed     bool
+	refuse     bool
+	silent     bool
+	keepalives int
+	wg         sync.WaitGroup
+	accepts    atomic.Int64
 }
 
 // NewKey returns a fresh ed25519 signer.
@@ -112,6 +113,13 @@ func (s *Server) Auths() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string(nil), s.auths...)
+}
+
+// Keepalives counts the keepalive@openssh.com requests received so far.
+func (s *Server) Keepalives() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.keepalives
 }
 
 // Drop closes every open connection, as a server going away would.
@@ -191,6 +199,9 @@ func (s *Server) handle(nc net.Conn) {
 		for r := range reqs {
 			s.mu.Lock()
 			silent := s.silent
+			if r.Type == "keepalive@openssh.com" {
+				s.keepalives++
+			}
 			s.mu.Unlock()
 			if silent {
 				continue // never answered
