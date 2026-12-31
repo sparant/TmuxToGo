@@ -175,6 +175,11 @@ export const LADDER_FEATURE = 'ladder';
 // flip — one tap to the previous window at once, more taps (the host keeps the time)
 // stepping a highlight back through the Last used overlay, then a commit or a cancel
 // (SplitManager.hostLastUsedStep; README § Host bridge, "Last used as a quick flip").
+// lastUsedRevert (feature lastUsedRevert): a host that keeps the flip's sequence open for
+// its quick-succession window ({ back: 1, seq }, its commit when the window runs out) sends
+// { revert: true, seq } for a second tap in it: the view goes back to where the sequence
+// started and the Last used overlay opens as the picker in the order from before the flip;
+// only a pick from it is recorded (SplitManager._hostRevert).
 // reconnect (feature reconnect): the host's tunnel is back; every terminal's socket is
 // made live now (SplitManager.reconnectAll), and state.reconnecting says while one is
 // being opened or retried.
@@ -248,9 +253,11 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // coordinates, `floating` true when it floats over them rather than mounted beside them; null
 // while it is closed, in the panel region or full screen; sent again whenever it changes. A host
 // drawing over the terminal's area keeps beside a mounted one and leaves a floating one showing
-// through; hosted-sidebar.js sidebarFrame).
+// through; hosted-sidebar.js sidebarFrame), lastUsedRevert (the `lastUsedStep` command takes
+// `{ revert: true, seq }`: a second tap of a flip the host has not committed yet goes back to
+// where the sequence started and opens the Last used picker there, recording only a pick).
 // Not the host's layout `profile` above: that is hello.profile.
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences', 'appTrace', 'sequenceGroups', 'viewToolsTray', 'cornerCover', 'viewKeys', 'panelClear', 'pinnedBarFrame', 'sidebarFrame']);
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences', 'appTrace', 'sequenceGroups', 'viewToolsTray', 'cornerCover', 'viewKeys', 'panelClear', 'pinnedBarFrame', 'sidebarFrame', 'lastUsedRevert']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -1666,10 +1673,12 @@ export function createHostBridge({
         // { back: n ≥ 2 } / { back: 'next' } open the Last used overlay as a picker and
         // move its highlight (refused while a panel region is shown: the overlay is not
         // offered there); { commit: true } selects the highlighted window or records the
-        // flip; { cancel: true } closes the picker where the flip landed.
+        // flip; { cancel: true } closes the picker where the flip landed; { revert: true }
+        // (feature lastUsedRevert) the second tap of an open flip: back to where it started,
+        // the picker over it (refused in a panel region too).
         case 'lastUsedStep': {
           if (!isObj(args) || typeof manager.hostLastUsedStep !== 'function') return false;
-          const step = args.back === 'next' || (Number.isInteger(args.back) && args.back >= 2);
+          const step = args.back === 'next' || (Number.isInteger(args.back) && args.back >= 2) || args.revert === true;
           if (step && panels && panels.panel !== null) return false;
           return manager.hostLastUsedStep(args) === true;
         }

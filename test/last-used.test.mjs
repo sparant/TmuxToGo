@@ -3,6 +3,7 @@
 // Run with: node --test test/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   PAGE_SIZE, HOLD_MS, lastUsedWindows, lastUsedStops, isCaptureStop, captureStamp, captureTileName, captureTileRows,
   mayReorder,
@@ -301,4 +302,168 @@ test('a service is a Last used stop (item 106), drawn from its own copy', async 
   assert.equal(stops[1].kind, 'svcinst');
   assert.ok(isServiceStop({ id: 'svcinst:nb' }) && isItemStop({ id: 'svcinst:nb' }) && isItemStop({ id: 'cap:1' }));
   assert.ok(!isItemStop({ id: '@1' }));
+});
+
+// ---- the second tap's picker, reverted (feature lastUsedRevert) ---------------------
+//
+// The host sends only the flip on the first tap and keeps its sequence open for its
+// quick-succession window; a second tap in it is { revert: true, seq }. The model below is
+// SplitManager.hostLastUsedStep's bookkeeping reduced to its decisions (hostStepGate, the
+// picker's order, hostEndPlan, hostIdleCommits), with one recorder: the only thing that
+// records a visit, as the page's visit recorder is. A sequence only defers the moment.
+
+import { hostEndPlan, hostIdleCommits, REVERT_HIGHLIGHT } from '../resources/js/last-used.js';
+
+function hostModel(start) {
+  let visits = [...start];          // newest first; visits[0] is on screen at the start
+  let shown = visits[0];
+  let newest = 0, ended = 0, open = null;
+  const record = (id) => { visits = [id, ...visits.filter((v) => v !== id)]; };
+  const end = (mode, picked = false) => {
+    const c = open;
+    if (!c) return false;
+    open = null;
+    ended = Math.max(ended, c.seq);
+    if (c.picker) {
+      const t = mode === 'commit' ? c.list[c.pick] : '';
+      const plan = hostEndPlan({ mode, picker: true, revert: c.revert, picked, pickId: t, here: c.landed || shown });
+      if (plan.nothing) return true;
+      if (plan.select) { shown = plan.select; record(plan.select); return true; }
+    }
+    if (c.landed) record(c.landed);
+    return true;
+  };
+  const m = {
+    get visits() { return [...visits]; },
+    get shown() { return shown; },
+    get picker() { return open?.picker ? { list: [...open.list], highlighted: open.list[open.pick], revert: !!open.revert } : null; },
+    step(args) {
+      const kind = args.commit ? 'commit' : args.cancel ? 'cancel' : args.revert ? 'revert' : args.back === 1 ? 'flip' : '';
+      const g = hostStepGate({ seq: args.seq, kind, newest, ended, open: !!open, openSeq: open?.seq ?? null, picker: !!open?.picker });
+      if (g.action === 'refuse') return false;
+      if (g.newest !== undefined) newest = g.newest;
+      if (g.commitOpen) end('commit');
+      if (g.action === 'repeat') return true;
+      if (kind === 'commit' || kind === 'cancel') return end(kind);
+      if (kind === 'flip') {
+        const order = [shown, ...visits.filter((v) => v !== shown)];
+        open = { seq: args.seq, order, origin: shown, landed: order[1], picker: false };
+        shown = order[1];   // on screen at once; no visit yet
+        return true;
+      }
+      // revert: back to the origin, the picker in the order from before the flip
+      shown = open.origin;
+      open.landed = '';
+      open.list = [...open.order];
+      open.pick = REVERT_HIGHLIGHT % open.list.length;
+      open.picker = open.revert = true;
+      return true;
+    },
+    tile(id) { if (!open?.picker) return false; open.pick = open.list.indexOf(id); return end('commit', true); },
+    closed() { return open?.picker ? end('cancel') : false; },   // Escape, the scrim, the view closing it
+    idle() { return open && hostIdleCommits(open) ? end('commit') : false; },
+  };
+  return m;
+}
+
+test('reverted picker: the view goes back to the origin, the order as before the flip, the flip\'s window highlighted', () => {
+  const m = hostModel(['tests', 'server', 'build', 'editor']);
+  assert.equal(m.step({ back: 1, seq: 1 }), true);
+  assert.equal(m.shown, 'server', 'the flip shows at once');
+  assert.deepEqual(m.visits, ['tests', 'server', 'build', 'editor'], 'no visit while the sequence is open');
+  assert.equal(m.step({ revert: true, seq: 1 }), true);
+  assert.equal(m.shown, 'tests', 'back on the origin');
+  assert.deepEqual(m.picker, { list: ['tests', 'server', 'build', 'editor'], highlighted: 'server', revert: true });
+  assert.equal(REVERT_HIGHLIGHT, 1);
+});
+
+test('reverted picker: a cancel records nothing and leaves the order unchanged (every way it closes)', () => {
+  const ways = {
+    'the host\'s cancel': (m) => m.step({ cancel: true, seq: 1 }),
+    'Escape / the scrim / the view closing it': (m) => m.closed(),
+    'a commit that is no pick': (m) => m.step({ commit: true, seq: 1 }),
+  };
+  for (const [why, close] of Object.entries(ways)) {
+    const m = hostModel(['tests', 'server', 'build', 'editor']);
+    m.step({ back: 1, seq: 1 });
+    m.step({ revert: true, seq: 1 });
+    assert.equal(close(m), true, why);
+    assert.equal(m.picker, null, why);
+    assert.equal(m.shown, 'tests', `${why}: the view stays on the origin`);
+    assert.deepEqual(m.visits, ['tests', 'server', 'build', 'editor'], `${why}: nothing recorded`);
+  }
+  // A newer sequence ends it the same way: nothing recorded, and its flip starts from the origin.
+  const m = hostModel(['tests', 'server', 'build', 'editor']);
+  m.step({ back: 1, seq: 1 });
+  m.step({ revert: true, seq: 1 });
+  assert.equal(m.step({ back: 1, seq: 2 }), true);
+  assert.deepEqual(m.visits, ['tests', 'server', 'build', 'editor'], 'a newer sequence: nothing recorded');
+  assert.equal(m.shown, 'server', 'its flip goes from the origin to the previous window');
+});
+
+test('reverted picker: only the pick is recorded, never the pass-through', () => {
+  const m = hostModel(['tests', 'server', 'build', 'editor']);
+  m.step({ back: 1, seq: 1 });
+  m.step({ revert: true, seq: 1 });
+  assert.equal(m.tile('build'), true);
+  assert.equal(m.shown, 'build');
+  assert.deepEqual(m.visits, ['build', 'tests', 'server', 'editor'], 'the pick first; server (passed through) not moved');
+  // And the next single tap, committed by the host's window, comes back to tests.
+  m.step({ back: 1, seq: 2 });
+  m.step({ commit: true, seq: 2 });
+  assert.equal(m.shown, 'tests');
+  assert.deepEqual(m.visits.slice(0, 2), ['tests', 'build']);
+});
+
+test('reverted picker: the page\'s idle commit never picks from it; a plain open flip it does commit', () => {
+  const m = hostModel(['tests', 'server', 'build']);
+  m.step({ back: 1, seq: 1 });
+  m.step({ revert: true, seq: 1 });
+  assert.equal(m.idle(), false, 'the person is looking at it: no idle end');
+  assert.ok(m.picker, 'still up');
+  assert.deepEqual(m.visits, ['tests', 'server', 'build']);
+  assert.equal(hostIdleCommits({ picker: true }), false);
+  assert.equal(hostIdleCommits({ picker: false }), true);
+  const f = hostModel(['tests', 'server']);
+  f.step({ back: 1, seq: 1 });
+  assert.equal(f.idle(), true, 'a host gone mid-flip: the flip is recorded');
+  assert.deepEqual(f.visits, ['server', 'tests']);
+});
+
+test('reverted picker: a stale or foreign seq is refused and changes nothing', () => {
+  const m = hostModel(['tests', 'server', 'build']);
+  m.step({ back: 1, seq: 4 });
+  assert.equal(m.step({ revert: true, seq: 3 }), false, 'an older sequence');
+  assert.equal(m.step({ revert: true, seq: 5 }), false, 'a sequence whose flip is not open');
+  assert.equal(m.step({ revert: true }), false, 'no seq: nothing to go back from');
+  assert.equal(m.shown, 'server', 'the flip still on screen');
+  assert.equal(m.step({ revert: true, seq: 4 }), true);
+  assert.equal(m.step({ revert: true, seq: 4 }), true, 'a repeat of it: ignored');
+  assert.equal(m.step({ cancel: true, seq: 4 }), true);
+  for (const late of [{ revert: true, seq: 4 }, { commit: true, seq: 4 }, { cancel: true, seq: 4 }, { back: 1, seq: 4 }]) {
+    assert.equal(m.step(late), false, `ended: ${JSON.stringify(late)}`);
+  }
+  assert.deepEqual(m.visits, ['tests', 'server', 'build']);
+  assert.equal(m.shown, 'tests');
+  // The gate itself.
+  assert.deepEqual(hostStepGate({ seq: 4, kind: 'revert', newest: 4, ended: 3, open: true, openSeq: 4 }), { action: 'go' });
+  assert.deepEqual(hostStepGate({ seq: 4, kind: 'revert', newest: 4, ended: 3, open: true, openSeq: 4, picker: true }), { action: 'repeat' });
+  assert.deepEqual(hostStepGate({ seq: 4, kind: 'revert', newest: 4, ended: 4, open: false }), { action: 'refuse' });
+  assert.deepEqual(hostStepGate({ kind: 'revert', open: true, openSeq: null }), { action: 'refuse' });
+});
+
+test('hostEndPlan: the other pickers keep their ends (the commit picks, a cancel records the flip)', () => {
+  assert.deepEqual(hostEndPlan({ mode: 'commit', picker: false }), { record: true });
+  assert.deepEqual(hostEndPlan({ mode: 'commit', picker: true, pickId: 'b', here: 'a' }), { select: 'b' });
+  assert.deepEqual(hostEndPlan({ mode: 'commit', picker: true, pickId: 'a', here: 'a' }), { record: true });
+  assert.deepEqual(hostEndPlan({ mode: 'cancel', picker: true, pickId: '', here: 'a' }), { record: true });
+  assert.deepEqual(hostEndPlan({ mode: 'commit', picker: true, revert: true, picked: false, pickId: 'b' }), { nothing: true });
+  assert.deepEqual(hostEndPlan({ mode: 'commit', picker: true, revert: true, picked: true, pickId: 'a', here: 'a' }), { select: 'a' });
+});
+
+test('split-manager ends every host sequence through hostEndPlan and has no flag that suppresses recording', () => {
+  const src = readFileSync(new URL('../resources/js/split-manager.js', import.meta.url), 'utf8');
+  assert.ok(/const plan = hostEndPlan\(/.test(src));
+  assert.ok(/hostIdleCommits\(c\)/.test(src));
+  assert.ok(!/noRecord|suppressRecord|skipRecord|dontRecord/i.test(src));
 });

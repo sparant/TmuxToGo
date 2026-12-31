@@ -158,8 +158,11 @@ class TmuxToGoLastUsed extends TmuxToGoPip {
   }
 
   // The overlay: one picker over the terminal, so an open Exposé goes. `order` (a host's
-  // step, SplitManager._hostStep): the tiles in that order, kept until it closes.
+  // step, SplitManager._hostStep / _hostRevert): the tiles in that order, kept until it
+  // closes. Asked open again without an order while a host's step holds one (the app's view
+  // carrying the same picker, setLastUsed): it is that picker already, left as it is.
   showOverlay({ order = null } = {}) {
+    if (!Array.isArray(order) && this.overlayOpen && this._fixed) return;
     const ex = this.manager?.expose;
     if (ex?.open && !ex.region) ex.closeOverlay();
     this._fixed = Array.isArray(order) ? order : null;

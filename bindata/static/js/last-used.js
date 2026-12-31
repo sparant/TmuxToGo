@@ -169,14 +169,24 @@ export const HOST_AIM_MS = 5000;
 // the highest seq whose sequence has ended; `open` whether a host sequence is open and
 // `openSeq` its seq (null for one opened without a seq).
 //
-//   { action: 'refuse' }  a step of an older or ended sequence, or a commit / cancel of a
-//                         sequence that is not the open one: nothing changes;
-//   { action: 'repeat' }  a second flip of the open sequence: ignored;
+//   { action: 'refuse' }  a step of an older or ended sequence, a commit / cancel of a
+//                         sequence that is not the open one, or a revert ('revert': the
+//                         second tap's picker, feature lastUsedRevert) of a sequence whose
+//                         flip is not the open one: nothing changes;
+//   { action: 'repeat' }  a second flip of the open sequence, or a second revert of it
+//                         (`picker`: the open one shows its picker already): ignored;
 //   { action: 'go', newest, commitOpen }  act; `newest` the new highest seq (absent when
 //                         unchanged), `commitOpen` an older sequence still open is to be
 //                         committed first.
 // A step with no whole-number seq (a host from before generations) always goes.
-export function hostStepGate({ seq, kind, newest = 0, ended = 0, open = false, openSeq = null } = {}) {
+//
+// A revert always names its sequence: one without a seq, or with no flip of it open, is
+// refused (there is nothing to go back from).
+export function hostStepGate({ seq, kind, newest = 0, ended = 0, open = false, openSeq = null, picker = false } = {}) {
+  if (kind === 'revert') {
+    if (!Number.isInteger(seq) || seq < newest || seq <= ended || !open || openSeq !== seq) return { action: 'refuse' };
+    return picker ? { action: 'repeat' } : { action: 'go' };
+  }
   if (!Number.isInteger(seq)) return { action: 'go' };
   if (seq < newest || seq <= ended) return { action: 'refuse' };
   if (kind === 'commit' || kind === 'cancel') return open && openSeq === seq ? { action: 'go' } : { action: 'refuse' };
@@ -211,4 +221,37 @@ export function stepOrder(windows, landedId = '') {
   const i = list.findIndex((e) => e.id === landedId);
   if (i <= 0) return list;
   return [list[i], ...list.slice(0, i), ...list.slice(i + 1)];
+}
+
+// ---- the second tap's picker, reverted (feature lastUsedRevert) ----
+//
+// A host whose first tap sends only the flip ({ back: 1, seq }) and keeps the sequence open
+// for its quick-succession window: a second tap in it sends { revert: true, seq }. The view
+// goes back to the window the sequence started from (the origin), and the Last used overlay
+// opens as the picker with the order as it was before the flip (origin first) and the window
+// the flip went to (index REVERT_HIGHLIGHT) highlighted. The pass-through was never a visit:
+// a sequence only defers its visit to its end (SplitManager._endHostLastUsed, the one
+// recorder), and this form's ends record only what the person picked.
+export const REVERT_HIGHLIGHT = 1;
+
+// What a host sequence's end does (SplitManager._endHostLastUsed). `mode` 'commit' | 'cancel';
+// `picker` its picker is up; `revert` that picker is the reverted form; `picked` the end is
+// the person's tile tap (pickHostLastUsed); `pickId` the highlighted (or tapped) tile; `here`
+// the window the view is on (or going to). Answers
+//   { select: id }   select that window (the panel's tap: its visit is recorded);
+//   { record: true } record where the flip landed (the chord's release);
+//   { nothing: true } record nothing: the view stays where it is.
+// In the reverted form only a pick is recorded: a cancel (Escape, the scrim, the host's
+// cancel, the picker closed by the view) and a commit that is no pick (a newer sequence
+// ending it, the host's commit) leave the view on the origin with nothing recorded.
+export function hostEndPlan({ mode, picker = false, revert = false, picked = false, pickId = '', here = '' } = {}) {
+  if (revert) return picked && pickId ? { select: pickId } : { nothing: true };
+  if (picker && mode === 'commit' && pickId && pickId !== here) return { select: pickId };
+  return { record: true };
+}
+
+// The page's own idle commit (HOST_STEP_IDLE_MS) applies to a flip with no picker only: a
+// picker, the reverted one included, stays until the person or the host ends it.
+export function hostIdleCommits({ picker = false } = {}) {
+  return !picker;
 }

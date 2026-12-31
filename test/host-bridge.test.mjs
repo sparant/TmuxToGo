@@ -131,7 +131,7 @@ test('hello carries the version, every command and the state the toolbar drew', 
   assert.deepEqual(h.msgs[0], {
     type: 'hello', bridge: 2,
     commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar', 'windowStep', 'setWorkQueue', 'windowSwipe', 'windowSwipeBack', 'swipeRunEnd', 'setAppRules', 'setServerSequences', 'appTrace', 'setSequenceGroups'],
-    features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences', 'appTrace', 'sequenceGroups', 'viewToolsTray', 'cornerCover', 'viewKeys', 'panelClear', 'pinnedBarFrame', 'sidebarFrame'],
+    features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences', 'appTrace', 'sequenceGroups', 'viewToolsTray', 'cornerCover', 'viewKeys', 'panelClear', 'pinnedBarFrame', 'sidebarFrame', 'lastUsedRevert'],
     viewProfile: { platform: 'desktop', name: 'default', key: 'desktop-default' },
     state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false, workQueueOpen: false, lastUsedOpen: false, sidebarSection: 'all', reconnecting: false, pinnedBarFrame: null, sidebarFrame: null },
     profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false, sidebar: 'saved', pins: 'saved', toolbarPlace: 'terminals', toolbarHidden: false, panelOverlay: false, findKeepsSize: false, panelFull: false, hardwareKeyboard: false, twoFingerSwipe: false, tapKeyboard: false, cursorTap: false, appearance: null, fieldKeyboard: 0 },
@@ -295,7 +295,7 @@ test('with panels injected: profile, showPanel, attach and state.panel go to the
   assert.deepEqual(root.vars, {});
   assert.deepEqual(seen.applied.at(-1).panelRegion, region);
   assert.equal(h.msgs[0].type, 'hello');
-  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences', 'appTrace', 'sequenceGroups', 'viewToolsTray', 'cornerCover', 'viewKeys', 'panelClear', 'pinnedBarFrame', 'sidebarFrame'], 'hello advertises the panel region (and the later additions)');
+  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences', 'appTrace', 'sequenceGroups', 'viewToolsTray', 'cornerCover', 'viewKeys', 'panelClear', 'pinnedBarFrame', 'sidebarFrame', 'lastUsedRevert'], 'hello advertises the panel region (and the later additions)');
   assert.equal(h.msgs[0].state.panel, 'none');
   assert.equal(b.command('showPanel', 'sidebar'), true);
   assert.equal(b.command('showPanel', { name: 'expose' }), true);
@@ -1305,6 +1305,9 @@ test('lastUsedStep is listed and hands each well-formed step to the manager', as
   assert.deepEqual(got, [{ back: 1 }, { back: 2 }, { back: 'next' }, { commit: true }, { cancel: true }]);
   assert.equal(b.command('lastUsedStep', { back: 2, seq: 7 }), true);
   assert.deepEqual(got.pop(), { back: 2, seq: 7 }, 'the generation reaches the manager as sent');
+  assert.ok(h.msgs[0].features.includes('lastUsedRevert'), 'the reverted picker is offered');
+  assert.equal(b.command('lastUsedStep', { revert: true, seq: 8 }), true, 'the second tap of an open flip');
+  assert.deepEqual(got.pop(), { revert: true, seq: 8 });
   manager.alone = true;
   assert.equal(b.command('lastUsedStep', { back: 1 }), false, 'nowhere to go: the manager\'s false');
   for (const bad of [undefined, null, 1, 'next', [1], true]) assert.equal(b.command('lastUsedStep', bad), false, String(bad));
@@ -1326,8 +1329,11 @@ test('lastUsedStep: no picker step while a panel region is shown; the flip, comm
   assert.equal(b.command('lastUsedStep', { commit: true }), true);
   assert.equal(b.command('lastUsedStep', { cancel: true }), true);
   assert.deepEqual(got, [{ back: 1 }, { commit: true }, { cancel: true }]);
+  assert.equal(b.command('lastUsedStep', { revert: true, seq: 3 }), false, 'the reverted picker is a picker step: refused in a region');
   panels.panel = null;
   assert.equal(b.command('lastUsedStep', { back: 2 }), true, 'no region: the picker step goes');
+  assert.equal(b.command('lastUsedStep', { revert: true, seq: 3 }), true, 'no region: the reverted picker goes');
+  assert.deepEqual(got.pop(), { revert: true, seq: 3 });
   const plain = fakePage();
   const b2 = createHostBridge({ handler: recorder(), schedule: frames().schedule });
   b2.attach(plain.manager);
