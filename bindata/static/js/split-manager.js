@@ -6673,8 +6673,11 @@ export class SplitManager {
   _restoreMruOrigin(c) {
     const o = c.origin;
     if (!o?.id) return;
-    // A reader the first tap put over the view goes (goToWindowIn shows the window).
-    if (kindOf(o) === KIND.WINDOW && this._shownWindowId(c.unit) === o.id && !c.unit.cover) return;
+    // A reader the first tap put over the view goes (goToWindowIn shows the window), and so does
+    // a service the app's region shows over it (the flip went onto one): the window under it is
+    // not what is on screen.
+    if (kindOf(o) === KIND.WINDOW && this._shownWindowId(c.unit) === o.id && !c.unit.cover
+      && !this.services?.hostShownInstance?.()) return;
     this._showItemQuiet(o, c.unit);
   }
 

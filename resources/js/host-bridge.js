@@ -310,6 +310,10 @@ export const OTHER_TERMINAL_COMMANDS = Object.freeze(['otherTerminal']);
 // (bool), focusedItem (the item ref the focused terminal shows: 'tmux:@N', a capture...).
 // While the app shows an instance, a new sign-in address for it in the launcher's list (a new launcher
 // after a resume: ticket or port) is posted again as openService with renewed: true, once per change.
+// A service the host's own Last used flip or revert shows or leaves (lastUsedStep { back: 1, seq } or
+// { revert: true, seq }) is posted with hop: seq on openService or closeService: the view passing
+// through it, not a pick (no visit is counted for it either), so the host keeps that sequence open
+// and a picker the revert opens stays up.
 export const SERVICES_FEATURE = 'services';
 // With the profile field serviceInstances (item 292): state.serviceInstances is the live instances
 // [{ id: 'svcinst:<id>', service, name, order }] in list order, and the commands
@@ -982,6 +986,11 @@ export function createHostBridge({
   let lastSent = null;     // JSON of the last state the host was told
   let pending = false;     // a state message is scheduled for the next frame
   let announced = false;
+  // The host's flip or revert being applied (lastUsedStep { back: 1 | revert, seq }): its seq while
+  // the manager runs it, else null. A service the step's hop shows or leaves is posted with
+  // hop: seq (openService / closeService), so the host tells the view passing through it from a
+  // pick: the sequence stays open, and a picker it reverted under stays up.
+  let hop = null;
   let lastSettings = null; // JSON of the last settings snapshot the host was told
   let lastTheme = null;    // JSON of the last theme the host was told
   // The applied theme as the host sees it (themeEcho), or null without a source.
@@ -1441,10 +1450,11 @@ export function createHostBridge({
               type: 'openService', name: sv.name, url: sv.open || sv.url, frameable: !!sv.frameable,
               ...(profile.serviceInstances === true && instanceId ? { instance: `svcinst:${instanceId}` } : {}),
               ...(renewed ? { renewed: true } : {}),
+              ...(hop !== null && !renewed ? { hop } : {}),
             });
             return true;
           },
-          close: () => { if (!announced) return false; post({ type: 'closeService' }); return true; },
+          close: () => { if (!announced) return false; post({ type: 'closeService', ...(hop !== null ? { hop } : {}) }); return true; },
         };
         m.services.model?.subscribe?.(() => scheduleState());
         m.services.instances?.subscribe?.(() => scheduleState());
@@ -1680,7 +1690,14 @@ export function createHostBridge({
           if (!isObj(args) || typeof manager.hostLastUsedStep !== 'function') return false;
           const step = args.back === 'next' || (Number.isInteger(args.back) && args.back >= 2) || args.revert === true;
           if (step && panels && panels.panel !== null) return false;
-          return manager.hostLastUsedStep(args) === true;
+          // A flip or a revert moves the view: what it shows or leaves of a service is that step's hop.
+          const moves = (args.back === 1 || args.revert === true) && Number.isInteger(args.seq);
+          hop = moves ? args.seq : null;
+          try {
+            return manager.hostLastUsedStep(args) === true;
+          } finally {
+            hop = null;
+          }
         }
         // Version 2: input. Each takes one argument and answers false for a bad one.
         case 'key': {
