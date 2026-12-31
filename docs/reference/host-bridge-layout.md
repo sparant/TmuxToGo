@@ -239,11 +239,28 @@ which is the chord's and the panel's (`SplitManager.mruWalkOrder`). Code:
   time: it stays until a tile tap, Escape or the scrim, or the host's commit or cancel. A
   chord pressed meanwhile commits the open flip first. A blur does not end it (a tap on the
   host's button may blur the page).
-- The simplest host use (the iPhone app since 2026-11-17): every tap of its button is a
-  flip, `{ back: 1, seq }` followed at once by `{ commit: true, seq }`, so two quick taps
-  flip and flip back; the previews are the *Last used* overlay opened with `setLastUsed`
+- The simplest host use (the iPhone app from 2026-11-17 until it used `lastUsedRevert`): every
+  tap of its button is a flip, `{ back: 1, seq }` followed at once by `{ commit: true, seq }`,
+  so two quick taps flip and flip back; the previews are the *Last used* overlay opened with `setLastUsed`
   (it stays open until a pick, Escape, the scrim or `setLastUsed(false)`). The steps
   (`back: n`, `'next'`) stay for hosts that use them.
+- *`{ revert: true, seq }`* (feature `lastUsedRevert`), for a host that sends only
+  `{ back: 1, seq }` on the first tap and keeps that sequence open for its quick-succession
+  window (it sends `{ commit: true, seq }` when the window runs out, and only then does the
+  window the flip landed on count as a visit): a second tap within the window. The view goes
+  back, quietly, to the window the sequence started from (the origin), and the *Last used*
+  overlay opens over it as the picker with the order as it stood before the flip (the origin
+  first) and the window the flip went to highlighted. The window the flip passed through is
+  never a visit (held out of the visits as below). The picker then ends only by its own ends:
+  a tile tap selects that window and records it; Escape, the scrim, `{ cancel: true, seq }`,
+  `setLastUsed(false)` (or the view closing it) or a newer sequence leave the view on the
+  origin and record nothing; a `{ commit: true, seq }` that is no pick records nothing too.
+  The page's idle commit never picks from it: it stays until the person acts. `false` when
+  that sequence's flip is not the one open (an older or ended `seq`, none at all, no `seq`),
+  while a usable `panelRegion` is shown, or with fewer than two windows to show; a second
+  revert of the same sequence is ignored (`true`). `setLastUsed(true)` while it is up leaves
+  it as it is (the app's view carries the same picker). Code: `SplitManager._hostRevert`,
+  `resources/js/last-used.js` (`hostEndPlan`, `hostIdleCommits`).
 - `lastUsedOpen` follows the picker as it follows the overlay.
 - *Service instances* (item 292, with a launcher): they are stops too. One the app shows in its
   own region (the page drew no cover, so its view still holds the window under it) is where the

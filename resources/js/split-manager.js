@@ -69,7 +69,7 @@ import { captureStamp, captureSource } from './capture-head.js';
 import { workBadge } from './stoplight.js';
 import { buildMruOrder, pickSplitWindow, pickSessionWindow, mergeViewItems } from './mru-order.js';
 import { returnIsVisit, feedIsVisit, focusCommitsPreview, focusIsVisit } from './visit-rule.js';
-import { lastUsedWindows, lastUsedStops, captureTileName, isCaptureStop, isServiceStop, HOST_STEP_IDLE_MS, HOST_TRANSIT_MS, HOST_AIM_MS, stepIndex, stepOrder, hostStepGate } from './last-used.js';
+import { lastUsedWindows, lastUsedStops, captureTileName, isCaptureStop, isServiceStop, HOST_STEP_IDLE_MS, HOST_TRANSIT_MS, HOST_AIM_MS, stepIndex, stepOrder, hostStepGate, hostEndPlan, hostIdleCommits, REVERT_HIGHLIGHT } from './last-used.js';
 import { SplitPersistence, readSplitState, storedView } from './split-state.js';
 import {
   pageViewId, pageStartWindow, viewSection, viewSession, ViewBeats, otherViewWindows, anyLiveView, prunableSections,
@@ -6317,6 +6317,14 @@ export class SplitManager {
   //                     picker, the flip is recorded — so the next flip comes back;
   //   { cancel: true }  the picker closes and the view stays where the flip landed (which
   //                     is then recorded, as a commit of the flip alone).
+  //   { revert: true }  (feature lastUsedRevert) a second tap of the SAME sequence while its
+  //                     flip is still open (the host has not committed it): the view goes
+  //                     back to where the sequence started, and the Last used overlay opens
+  //                     as the picker in the order from before the flip, the window the flip
+  //                     went to highlighted (_hostRevert). Its ends: a tile tap selects and
+  //                     records that window; Escape, the scrim, the host's cancel, the view
+  //                     closing it, or a newer sequence leave the view on the origin and
+  //                     record nothing. No idle commit picks from it.
   //
   // Stepping only moves the highlight: nothing is switched or recorded until the commit.
   // Windows other views show are no stops (one view per window); readers and marks are
@@ -6340,12 +6348,14 @@ export class SplitManager {
   hostLastUsedStep(args) {
     if (!args || typeof args !== 'object') return false;
     const kind = args.commit === true ? 'commit' : args.cancel === true ? 'cancel'
-      : args.back === 1 ? 'flip'
-        : (args.back === 'next' || (Number.isInteger(args.back) && args.back >= 2)) ? 'step' : '';
+      : args.revert === true ? 'revert'
+        : args.back === 1 ? 'flip'
+          : (args.back === 'next' || (Number.isInteger(args.back) && args.back >= 2)) ? 'step' : '';
     if (!kind) return false;
     const open = this._mruCycle?.host ? this._mruCycle : null;
     const gate = hostStepGate({
       seq: args.seq, kind, newest: this._hostSeq || 0, ended: this._hostEnded || 0, open: !!open, openSeq: open ? (open.seq ?? null) : null,
+      picker: !!open?.picker,
     });
     const stale = gate.action === 'refuse';
     if (stale) return false;
@@ -6356,7 +6366,42 @@ export class SplitManager {
     if (kind === 'commit') return this._endHostLastUsed('commit');
     if (kind === 'cancel') return this._endHostLastUsed('cancel');
     if (kind === 'flip') return this._hostFlip(seq);
+    if (kind === 'revert') return this._hostRevert();
     return this._hostStep(args.back, seq);
+  }
+
+  // The second tap's picker, reverted (feature lastUsedRevert; last-used.js hostEndPlan): the
+  // open flip's view goes back, quietly, to where the sequence started, and the Last used
+  // overlay opens over it with the flip's snapshot in its own order (the origin first, as the
+  // order stood before the flip), the window the flip went to highlighted. The window the flip
+  // passed through is still held out of the visits (navigateMru suppressed it; its release at
+  // the end holds it HOST_TRANSIT_MS). Nothing is recorded here: the sequence's end records,
+  // or not (_endHostLastUsed). False when no flip of this sequence is open or the overlay
+  // cannot open (the flip then stays open for the host's commit).
+  _hostRevert() {
+    const c = this._mruCycle;
+    if (!c?.host || c.picker || !c.last) return false;
+    const el = typeof this.ensureLastUsedPanel === 'function' ? this.ensureLastUsedPanel() : null;
+    if (!el?.showOverlay) return false;
+    const wins = lastUsedStops(c.order).filter((e, i) => i === 0 || this._hostKeeps(e));
+    const list = this.lastUsedWindows(stepOrder(wins, ''));
+    if (list.length < 2) return false;
+    // Back to the origin, as the chord's switcher takes its first hop back (_stepMruSwitcher).
+    if (!this.units.includes(c.unit)) c.unit = this.focusedUnit;
+    if (c.unit !== this.focusedUnit) this.focus(c.unit, { quiet: true });
+    this._restoreMruOrigin(c);
+    if (c.origin?.id && kindOf(c.origin) === KIND.WINDOW) this._aimHost(c.unit, c.origin.id);
+    c.passed = c.last;
+    c.last = null;
+    c.landed = null;
+    clearTimeout(c.idle);
+    c.list = list;
+    c.pick = REVERT_HIGHLIGHT % list.length;
+    c.picker = true;
+    c.revert = true;
+    el.showOverlay({ order: c.list });
+    el.stepHighlight?.(c.list[c.pick]?.id || '');
+    return true;
   }
 
   // The window a host's walk starts from: the one the focused view was last sent to by a
@@ -6449,13 +6494,15 @@ export class SplitManager {
   // host gone mid-flip leaves it recorded. Never while a picker is up.
   _armHostStep(c) {
     clearTimeout(c.idle);
-    c.idle = setTimeout(() => { if (this._mruCycle === c && !c.picker) this._endHostLastUsed('commit'); }, HOST_STEP_IDLE_MS);
+    c.idle = setTimeout(() => { if (this._mruCycle === c && hostIdleCommits(c)) this._endHostLastUsed('commit'); }, HOST_STEP_IDLE_MS);
   }
 
   // End a host's quick flip: 'commit' selects the highlighted window (a picker) or
-  // records the flip; 'cancel' closes the picker and records the flip. False with no
-  // flip open.
-  _endHostLastUsed(mode) {
+  // records the flip; 'cancel' closes the picker and records the flip. The reverted picker
+  // (_hostRevert) records only the person's pick: any other end leaves the view on the
+  // origin with nothing recorded (last-used.js hostEndPlan). False with no flip open.
+  // `picked`: the end is the person's tile tap (pickHostLastUsed).
+  _endHostLastUsed(mode, { picked = false } = {}) {
     const c = this._mruCycle;
     if (!c?.host) return false;
     clearTimeout(c.idle);
@@ -6467,7 +6514,14 @@ export class SplitManager {
       const t = mode === 'commit' ? c.list?.[c.pick] : null;
       if (this.lastUsedPanel?.overlayOpen) this.lastUsedPanel.hide();
       const here = landed || c.current || this._shownWindowId(c.unit) || '';
-      if (t && t.id !== here) {
+      const plan = hostEndPlan({ mode, picker: true, revert: !!c.revert, picked, pickId: t?.id || '', here });
+      if (plan.nothing) {
+        // The reverted picker closed without a pick: the view is on the origin, and nothing
+        // is a visit (the window the flip passed through stays held HOST_TRANSIT_MS).
+        this._releaseMruSuppress(c, null, HOST_TRANSIT_MS);
+        return true;
+      }
+      if (plan.select) {
         // Another window picked: the one the flip passed through is never a visit, even
         // when its switch lands after this one was asked for (held HOST_TRANSIT_MS); the
         // pick's own landing is (its id is no longer held back).
@@ -6490,7 +6544,7 @@ export class SplitManager {
     let i = (c.list || []).findIndex((e) => e.id === id);
     if (i < 0) { c.list.push({ id, session }); i = c.list.length - 1; }
     c.pick = i;
-    return this._endHostLastUsed('commit');
+    return this._endHostLastUsed('commit', { picked: true });
   }
 
   // The Last used overlay closed by itself (Escape, the scrim, Exposé opening, a panel

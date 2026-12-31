@@ -109,7 +109,8 @@ nothing version 1 defined. This page says `bridge: 2`.
     `setLastUsed` command and the `lastUsedOpen` state field; see *Last used as an
     overlay*), `panelOverlay` (the profile field acts; see *Panel over the
     terminals*), `viewControls` (`hostControls` takes `expose` and `pinned`) and `lastUsedStep`
-    (the `lastUsedStep` command; see *Last used as a quick flip*), `panelFull` (the
+    (the `lastUsedStep` command; see *Last used as a quick flip*) and `lastUsedRevert`
+    (its `{ revert: true, seq }` step; the same section), `panelFull` (the
     profile field acts; see *Full-screen panels*) and `sidebarSections` (the sidebar
     shown as one section; see *Sidebar sections*) and `pinsMode` (the `pins` profile field
     acts; see *Pinned bar placement*) and `viewProfile` (`hello.viewProfile`, always
