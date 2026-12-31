@@ -265,7 +265,11 @@ which is the chord's and the panel's (`SplitManager.mruWalkOrder`). Code:
 - *Service instances* (item 292, with a launcher): they are stops too. One the app shows in its
   own region (the page drew no cover, so its view still holds the window under it) is where the
   walk starts: a flip from it goes back to the window (the app is posted `closeService`), or to
-  another instance (`openService` naming it); a flip to one posts `openService`.
+  another instance (`openService` naming it); a flip to one posts `openService`. Each of these,
+  and the one a revert posts going back to where the sequence started, carries `hop: <seq>` (the
+  step's sequence): the view passing through, not a pick. An app keeps that sequence open (a
+  quick second tap is still its revert) and keeps the reverted picker up over the instance; a
+  service message without `hop` is a pick, or the page's own close.
 - *Generations*: send `seq`, a whole number raised for each new sequence of taps, with every
   step of it (`{ back: 1, seq: 12 }`, `{ back: 2, seq: 12 }`, `{ commit: true, seq: 12 }`). A
   step of an older sequence than the newest seen, or of one that has ended (committed,

@@ -364,3 +364,43 @@ test('services poll: on screen only, slower on an expensive path; no picture tim
   sf.setExpensivePath(false);
   assert.deepEqual(periods(), [30000]);
 });
+
+// The host's flip or revert passing through a service (lastUsedStep with a seq): the service it shows
+// or leaves is posted with hop: seq, so the app tells the view passing through from a pick (its open
+// flip sequence stays open, a reverted picker stays up). A pick, a commit or a cancel posts no hop.
+test('hosted: a service the host\'s flip or revert shows or leaves carries hop: seq; a pick carries none', async () => {
+  const { h, m, b } = await hostedPage();
+  const inst = () => {
+    m.services.openService('grafana');
+    return m.services.instances.all()[0];
+  };
+  const first = inst();   // a pick: no hop
+  assert.equal(h.msgs.filter((x) => x.type === 'openService').at(-1).hop, undefined, 'a pick has no hop');
+  m.services.closeHosted();
+  assert.equal(h.msgs.filter((x) => x.type === 'closeService').at(-1).hop, undefined, 'a page close has no hop');
+  const item = instanceItem(first.id, { name: first.name, service: 'grafana' });
+  let flips = 0;
+  m.hostLastUsedStep = (args) => {
+    if (args.back === 1) { flips += 1; return flips % 2 ? m.services.open(item, { quiet: true }) : m.services.closeHosted(); }
+    if (args.revert === true) return m.services.open(item, { quiet: true });
+    if (args.commit === true || args.cancel === true) { m.services.closeHosted(); return true; }
+    return false;
+  };
+  const visits = m.visits.length;
+  assert.equal(b.command('lastUsedStep', { back: 1, seq: 4 }), true);
+  assert.equal(h.msgs.filter((x) => x.type === 'openService').at(-1).hop, 4, 'the flip onto the service');
+  assert.equal(b.command('lastUsedStep', { back: 1, seq: 5 }), true);
+  assert.equal(h.msgs.filter((x) => x.type === 'closeService').at(-1).hop, 5, 'the flip off it');
+  assert.equal(b.command('lastUsedStep', { revert: true, seq: 5 }), true);
+  assert.equal(h.msgs.filter((x) => x.type === 'openService').at(-1).hop, 5, 'the revert back onto it');
+  assert.equal(m.visits.length, visits, 'no hop is a visit');
+  assert.equal(b.command('lastUsedStep', { commit: true, seq: 5 }), true);
+  assert.equal(h.msgs.filter((x) => x.type === 'closeService').at(-1).hop, undefined, 'a commit is no hop');
+  // After the step, the bridge forgets the seq: the next pick has none.
+  inst();
+  assert.equal(h.msgs.filter((x) => x.type === 'openService').at(-1).hop, undefined, 'a pick after the step');
+  // A step without seq (an older host): no hop.
+  m.services.closeHosted();
+  assert.equal(b.command('lastUsedStep', { back: 1 }), true);
+  assert.equal(h.msgs.filter((x) => x.type === 'openService').at(-1).hop, undefined, 'no seq, no hop');
+});
