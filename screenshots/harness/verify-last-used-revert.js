@@ -30,7 +30,8 @@
 //      origin, and its commit records it.
 //
 // BREAK=revertorigin serves split-manager.js without the return to the origin: step 3 fails.
-// BREAK=revertidle serves it with the idle commit allowed over a picker: step 7 fails.
+// BREAK=revertidle serves it with the flip's idle timer left running under the picker and the idle
+// commit allowed over one: step 7 fails.
 //
 // Run exactly like run.sh does, with DRIVER=verify-last-used-revert.js.
 const { chromium } = require('playwright');
@@ -63,17 +64,23 @@ async function main() {
     httpCredentials: { username: 'wt', password: 'wt' },
     viewport: { width: 382, height: 678 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true,
   });
-  const swap = async (glob, from, to) => ctx.route(glob, async (route) => {
+  // Each [from, to] pair replaced in the served file.
+  const swap = async (glob, ...pairs) => ctx.route(glob, async (route) => {
     const res = await route.fetch();
-    const text = await res.text();
-    if (!text.includes(from)) console.log(`BREAK pattern not found in ${glob}`);
-    await route.fulfill({ response: res, body: text.replace(from, to) });
+    let text = await res.text();
+    for (const [from, to] of pairs) {
+      if (!text.includes(from)) console.log(`BREAK pattern not found in ${glob}`);
+      text = text.replace(from, to);
+    }
+    await route.fulfill({ response: res, body: text });
   });
   if (process.env.BREAK === 'revertorigin') {
-    await swap('**/js/split-manager.js', '    this._restoreMruOrigin(c);\n    if (c.origin?.id', '    if (c.origin?.id');
+    await swap('**/js/split-manager.js', ['    this._restoreMruOrigin(c);\n    if (c.origin?.id', '    if (c.origin?.id']);
   }
   if (process.env.BREAK === 'revertidle') {
-    await swap('**/js/split-manager.js', 'if (this._mruCycle === c && hostIdleCommits(c))', 'if (this._mruCycle === c)');
+    // The flip's idle timer kept running under the picker, and the idle commit allowed over one.
+    await swap('**/js/split-manager.js', ['    c.landed = null;\n    clearTimeout(c.idle);', '    c.landed = null;'],
+      ['if (this._mruCycle === c && hostIdleCommits(c))', 'if (this._mruCycle === c)']);
   }
   await ctx.addInitScript(fakeHost, HOSTED);
   const page = await ctx.newPage();
